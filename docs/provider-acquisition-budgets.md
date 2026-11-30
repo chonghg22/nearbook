@@ -1,14 +1,14 @@
 # 정보나루 취득 예산과 공유 캐시
 
-항목27 구현. 운영 미반영이며 main 병합·배포는 별도 승인 대상이다. 조사 표본의 17초 ISBN 순회와 도서관 부가 조회가 전체500을 소진하므로, 일반 초·분 요청 제한과 프로세스 single-flight에만 의존하지 않는다.
+항목27·46의 정보나루 취득 정책이다. 조사 표본의 ISBN 순회와 도서관 부가 조회가 전체 한도를 소진한 뒤, DB 장부로 전체와 용도별 예약을 제한한다.
 
 ## 읽기와 취득
 
 - 기본 설정에서 공개 `GET /books/:isbn`과 책 SSR·metadata·미들웨어는 DB 메타데이터만 읽는다. 만료 데이터도 읽을 수 있으며 이 경로는 새 정보나루 메타데이터를 취득하지 않는다. 새로운 ISBN을 계속 바꿔도 외부 메타데이터 예산은0이다. 운영자가 SSR 상한을 명시적으로 올리면 LOW 우선순위로 별도 ssr 예산과 전체 예산 안에서만 취득한다.
-- 아직 가져오지 않은 책은 API409 `BOOK_NOT_ACQUIRED`, 공개 페이지503과 가져오기 안내를 반환한다. 빈 도서 페이지를200으로 내보내지 않는다. 기존 정상 캐시 도서는200과 기존 index/follow·canonical을 유지한다.
+- 아직 가져오지 않은 책은 API 409 `BOOK_NOT_ACQUIRED`를 반환한다. 웹 GET과 HEAD는 같은 책 URL에서 200과 `X-Robots-Tag: noindex`를 반환한다. GET 본문에는 ‘도서 정보 준비 중’ 문구, robots noindex 메타 태그, 로그인 사용자의 가져오기 버튼이 있다. 기존 메타데이터가 있는 책과 API 404는 각각 정상 상세와 기존 not-found UI에서 처리한다.
 - `/book-request?isbn=...`는 noindex인 조작 화면이다. 화면을 열기만 해서는 취득하지 않는다. 버튼을 누르면 기존 로그인 세션으로 `POST /books/:isbn/acquire`를 호출한다. 계정별3회/분·10회/연속24시간 요청 제한을 DB에서 직렬화한다. 신뢰 헤더·User-Agent·사설IP만으로 허용하지 않는다. 인증은 기존 AuthGuard의 서명/세션 검증을 따른다.
 - 명시 취득은 메타데이터만 우선 가져온다. 이후 공개 페이지의 부가 분석은 공유 갱신 예산으로 별도 제한한다. 정상 빈 공급자 응답은900초 저장하며 API404로 구별한다. 장애·quota는503으로 안내하고 부재로 저장하지 않는다.
-- 운영 cron의 `getBookByIsbnAsCron`은 여전히 명시적으로 LOW 취득을 허용하며 아래 refresh 예산과 전체 예산을 적용한다. 공개 ISBN 검색은 기본 cache-only 메타데이터 조회이므로 미취득 ISBN의 우회 취득 경로가 되지 않는다.
+- KST 05:15에 미취득 채우기 작업이 실행된다. 공개 사이트맵에 실린 책, 저장된 인기 대출 목록, 최근 7일의 상세 화면 조회 순으로 후보를 고른다. ISBN 체크섬을 검증하고, 메타데이터가 있는 ISBN과 최근 실패(2일)·정상 빈 응답(7일) 이력이 있는 ISBN을 건너뛴다. 최근 조회는 기존 분석 이벤트를 사용한다. 공개 ISBN 검색은 cache-only다.
 
 ## 공유 캐시 정책
 
@@ -36,21 +36,25 @@ DB lease는40초이며 HTTP timeout 상한30초보다 길다. 같은 키는 한 
 | 설정 | 시작값 | 범위 |
 |---|---:|---|
 | `JEONGBONARU_DAILY_LIMIT` | 기존500 | 기존 검증 상한500 유지 |
-| `JEONGBONARU_REFRESH_DAILY_LIMIT` | 100 | 자동 도서관·분석 갱신과 cron·검색 보충·보유 조회 등 명시 취득 이외 client 호출 전체의 하루 예약 상한 |
+| `JEONGBONARU_REFRESH_DAILY_LIMIT` | 300 | 일반 갱신과 미취득 채우기를 합한 하루 예약 상한 |
+| `JEONGBONARU_BACKFILL_DAILY_LIMIT` | 50 | refresh 안의 미취득 채우기 몫. 미설정 시 refresh의 1/6(내림), 최대 50이며 0이면 배치를 중지한다 |
 | `JEONGBONARU_EXPLICIT_DAILY_LIMIT` | 50 | 로그인 사용자의 명시 메타데이터 취득 하루 예약 상한 |
 | `JEONGBONARU_SSR_DAILY_LIMIT` | 0 | 공개 읽기·SSR·metadata·ISBN 검색의 새 메타데이터 취득 상한. 0 유지를 권고 |
+| `BOOK_BACKFILL_SITEMAP_URL` | 운영 사이트맵 | 배치가 읽을 사이트맵. 실패하면 저장된 인기와 최근 조회 후보를 사용한다 |
 
-새 scope 상한은0~500 정수만 허용하고0은 해당 취득을 중단한다. 환경 설정이 잘못되면 취득을 허용하지 않는다. 100·50·0은 최적 트래픽 추정이 아닌 보수적 시작값이며 모두 전체500 안에서만 쓴다. 기본으로는 하루 최대150 예약이며, 기존 예산보다 적게 활용한다. 이를 늘리려면 가용성과 비용을 보고 설정을 조정해야 한다. SSR 상한을 올리면 봇의 ISBN 순회도 그 상한까지 사용할 수 있으므로 기본0 유지를 권고한다. 이미 누적된 scope 없는 장부도 전체500에는 계속 포함한다. 상태 `/naru/status`와 `/operations/status`의 quota에 `budgets.refresh/explicit/ssr` 사용·상한을 추가한다.
+scope 상한은 0~500 정수이며, 미취득 채우기 몫은 refresh 총량 이하다. 상태 `/naru/status`와 `/operations/status`에서 `budgets.refresh`는 합계이고 `budgets.regularRefresh`와 `budgets.backfill`이 하위 몫이다. `budgets.explicit`과 `budgets.ssr`도 각각 확인할 수 있다. 기존 scope 미지정 장부는 전체 한도에 포함한다.
 
-refresh의 적용 범위가 도서관/분석보다 넓으므로 정기 큐레이션·보유 상태 갱신도100에 도달하면 멈출 수 있다. 저장된 큐레이션·메타데이터와 성공 shared cache는 계속 읽는다. scope 예산이 남아 있어도 전체 LOW/HIGH 한도가 우선한다.
+일반 갱신에는 도서관·분석 갱신, 정기 큐레이션, 검색 보충, 보유 조회가 포함된다. 기본 몫은 일반 250, 미취득 50이며 서로 차용하지 않는다. 저장된 큐레이션·메타데이터와 성공 shared cache는 계속 읽을 수 있다. scope 예산이 남아 있어도 전체 LOW/HIGH 한도가 우선한다.
 
 ## 공개 프록시와 우회 경로
 
 `/naru/*` 테스트 프록시의 공급자 호출 handler는 guard에서404로 비활성화한다. `/naru/status`만 전체/범주 장부를 읽고 공급자를 호출하지 않는다. 운영용 비밀 기본값·공개 키·신뢰 헤더 우회는 추가하지 않았다. 저장소 앱은 `/naru/*` 호출에 의존하지 않으며 서비스와 client를 직접 사용한다. 이 경로를 쓰던 저장소 밖의 도구는 작동하지 않으므로 운영 전 의존성 확인이 필요하다.
 
-책 `/with-libraries`는 메타데이터 읽기가 성공한 후에만 보유/제휴를 조회한다. 공개 `/analysis`도 저장된 메타데이터가 없는 ISBN의 취득을 시작하지 않는다. 검색의 ISBN 보충도 cache-only다. 키워드 정보나루 검색 보충·보유 API·cron 등 남은 정보나루 경로는 refresh100과 전체500으로 제한한다. 알라딘은 기존 별도 공급자이며 ISBN 검색은 알라딘 fallback을 하지 않는다. 새 취득 기능을 알라딘이나 `/naru/*` 우회로에 연결하지 않았다.
+책 `/with-libraries`는 메타데이터 읽기가 성공한 후에만 보유/제휴를 조회한다. 공개 `/analysis`도 저장된 메타데이터가 없는 ISBN의 취득을 시작하지 않는다. 키워드 정보나루 검색 보충·보유 API·큐레이션은 일반 갱신 몫과 전체 500 안에서 호출된다. 알라딘은 기존 별도 공급자이고 ISBN 검색에는 사용하지 않는다.
 
-## 운영 반영 순서와 되돌리기
+## 항목 27 최초 반영 기록
+
+아래는 2026-11-26 최초 반영 당시의 절차다. 항목 46에는 마이그레이션이나 권한 변경이 필요 없다.
 
 1. PR 체크·리뷰 완료 뒤 오너가 merge·운영 반영을 별도로 승인한다. 이 PR 자체로 배포하지 않았다.
 2. 기존 DB 백업·backend 역할 권한을 확인한 뒤 **API 코드 배포 전에** `packages/db/src/migrations/0012_provider_acquisition.sql`을 적용한다. 기존 마이그레이션처럼 수동 SQL 파일이며 앱 startup에서 실행하지 않는다. 새 nullable scope 열과 두 테이블·인덱스·RLS를 추가한다. 직접 브라우저/anon 권한은 주지 않고 backend 역할만 사용한다.
@@ -64,5 +68,5 @@ refresh의 적용 범위가 도서관/분석보다 넓으므로 정기 큐레이
 
 - `NEARBOOK_QUOTA_TEST_DATABASE_URL`은 **localhost의 `nearbook_quota_test`**만 허용한다. 전용 빈 PostgreSQL DB에 대해 `pnpm --filter @nearbook/api exec jest --runInBand`를 실행하면 실제 SQL 예약 경쟁·일 경계·프로세스 간 lease/재시작·stale/오류 구분을 검증한다. 이 테스트는 해당 DB의 fixture 테이블을 초기화하므로 다른 DB URL을 허용하지 않는다. 라이브 공급자는 fake 함수로 대체한다.
 - 위 환경 변수가 없으면 PostgreSQL 통합 suite는 명시적으로 skip한다. 기존 CI workflow는 변경하지 않았으므로 SQL 동시성 검증은 로컬 격리 DB 실행 결과와 CI의 일반 단위 테스트 결과를 구분해서 읽어야 한다.
-- Web 단위 테스트는 `pnpm --filter @nearbook/web test`, 프로덕션 번들 브라우저 검증은 `pnpm --filter @nearbook/web test:e2e`다. E2E는 loopback fixture API만 사용하고 브라우저의 외부 트래픽을 차단한다. 미취득503 → 명시 조작 → 정상 책200과 기존 검색·보유·로그인 회귀를 포함한다.
+- Web 단위 테스트는 `pnpm --filter @nearbook/web test`, 프로덕션 번들 브라우저 검증은 `pnpm --filter @nearbook/web test:e2e`다. E2E는 loopback fixture API와 브라우저를 사용한다. 미취득 GET/HEAD 200·noindex, 명시 조작 후 정상 책 200, 기존 not-found·일시 장애 및 검색·보유·로그인 회귀를 확인한다.
 - 일반 `pnpm build`는 기존 정적 홈 목록 생성 때문에 기본 API URL을 읽는다. 운영을 호출하지 않는 빌드 검증은 로컬 fixture를 시작하고 `INTERNAL_API_URL=http://127.0.0.1:4101`, `NEXT_PUBLIC_API_BASE_URL=/api`, `APP_ENV=test`를 설정해서 수행한다. 새 ISBN을 운영에 보내거나 한도를 강제로 바꾸는 검증은 사용하지 않는다.

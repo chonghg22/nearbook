@@ -1,9 +1,29 @@
 import { ConfigService } from '@nestjs/config'
+import { QuotaAccountingUnavailableError } from './quota.errors'
 
 // Account owner confirmed 500/day on 2026-10-15. Raising this requires a new account-limit decision.
 export const VERIFIED_ACCOUNT_LIMIT = 500
 export type Priority = 'HIGH' | 'LOW'
 export type QuotaMode = 'normal' | 'warn' | 'critical' | 'blocked'
+export type AcquisitionScope = 'refresh' | 'backfill' | 'explicit' | 'ssr'
+
+export function acquisitionBudgets(config: ConfigService) {
+  const limit = (key: string, fallback: number, max = VERIFIED_ACCOUNT_LIMIT) => {
+    const value = Number(config.get(key) ?? fallback)
+    if (!Number.isSafeInteger(value) || value < 0 || value > max)
+      throw new QuotaAccountingUnavailableError()
+    return value
+  }
+  const refresh = limit('JEONGBONARU_REFRESH_DAILY_LIMIT', 300)
+  const backfill = limit('JEONGBONARU_BACKFILL_DAILY_LIMIT', Math.min(50, Math.floor(refresh / 6)), refresh)
+  return {
+    refresh,
+    backfill,
+    regularRefresh: refresh - backfill,
+    explicit: limit('JEONGBONARU_EXPLICIT_DAILY_LIMIT', 50),
+    ssr: limit('JEONGBONARU_SSR_DAILY_LIMIT', 0),
+  }
+}
 
 export function positiveInteger(value: unknown, fallback: number): number {
   if (value === undefined || value === null || value === '') return fallback

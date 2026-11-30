@@ -121,13 +121,35 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(50)
     const status = await defaults().getStatus()
     expect(status.budgets.explicit).toEqual({ called: 50, limit: 50 })
-    expect(status.budgets.refresh).toEqual({ called: 0, limit: 100 })
+    expect(status.budgets.refresh).toEqual({ called: 0, limit: 300 })
     await expect(defaults().acquire('jeongbonaru', 'LOW', '/fixture', 'ssr')).rejects.toThrow('API_LIMIT_EXCEEDED')
     const enabled = () => new QuotaService(new ConfigService({ JEONGBONARU_SSR_DAILY_LIMIT: 2 }))
     const optional = await Promise.allSettled(Array.from({ length: 10 }, () =>
       enabled().acquire('jeongbonaru', 'LOW', '/fixture', 'ssr')))
     expect(optional.filter((r) => r.status === 'fulfilled')).toHaveLength(2)
     expect((await enabled().getStatus()).budgets.ssr).toEqual({ called: 2, limit: 2 })
+  })
+
+  it('reserves a backfill share after early refresh saturates, counting earlier reservations under a changed split', async () => {
+    const instance = (backfill: number) => new QuotaService(new ConfigService({
+      JEONGBONARU_REFRESH_DAILY_LIMIT: 6, JEONGBONARU_BACKFILL_DAILY_LIMIT: backfill,
+    }))
+    const racing = await Promise.allSettled(Array.from({ length: 12 }, () =>
+      instance(2).acquire('jeongbonaru', 'LOW', '/usageTrend', 'refresh')))
+    expect(racing.filter(({ status }) => status === 'fulfilled')).toHaveLength(4)
+    const backfill = await Promise.allSettled(Array.from({ length: 8 }, () =>
+      instance(2).acquire('jeongbonaru', 'LOW', '/srchBooks', 'backfill')))
+    expect(backfill.filter(({ status }) => status === 'fulfilled')).toHaveLength(2)
+    expect((await instance(2).getStatus()).budgets).toMatchObject({
+      refresh: { called: 6, limit: 6 },
+      regularRefresh: { called: 4, limit: 4 },
+      backfill: { called: 2, limit: 2 },
+    })
+    await expect(instance(1).acquire('jeongbonaru', 'LOW', '/usageTrend', 'refresh'))
+      .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    await expect(instance(3).acquire('jeongbonaru', 'LOW', '/srchBooks', 'backfill'))
+      .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    await expect(instance(2).acquire('jeongbonaru', 'HIGH', '/srchBooks', 'explicit')).resolves.toBeGreaterThan(0)
   })
 
   it('uses KST boundaries and retains failures/unresolved scope usage across restart', async () => {
