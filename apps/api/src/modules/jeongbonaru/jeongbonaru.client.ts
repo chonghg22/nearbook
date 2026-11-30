@@ -6,6 +6,7 @@ import { ProviderCacheService } from './provider-cache.service'
 import { Priority, positiveInteger } from '../quota/quota-policy'
 
 type RequestOptions = { timeoutMs?: number; priority?: Priority; scope?: AcquisitionScope }
+export const bookMetadataParams = (isbn: string) => ({ isbn13: isbn, pageNo: 1, pageSize: 1 })
 const SHARED_TTL: Record<string, number> = {
   '/srchBooks': 900, '/usageAnalysisList': 86400, '/usageTrend': 21600, '/loanItemSrch': 21600,
 }
@@ -125,7 +126,11 @@ export class JeongbonaruClient implements OnModuleInit {
 
   peekBook(isbn: string) {
     return this.shared.peek<import('./jeongbonaru.types').JeongbonaruDocsResponse>(
-      '/srchBooks', { isbn13: isbn, pageNo: 1, pageSize: 1 })
+      '/srchBooks', bookMetadataParams(isbn))
+  }
+
+  bookMetadataCacheKey(isbn: string) {
+    return this.shared.key('/srchBooks', bookMetadataParams(isbn))
   }
 
   private validateCacheable(endpoint: string, data: unknown, params: Record<string, unknown>) {

@@ -3,8 +3,8 @@ import { ConfigService } from '@nestjs/config'
 import { HOLDING_TTL_MS, observeHolding } from '../libraries/holding-observation'
 import { db, bookCache, eq, sql, searchStats } from '@nearbook/db'
 import { CacheService } from '../../common/cache/cache.service'
-import { JeongbonaruClient } from './jeongbonaru.client'
-import { Priority } from '../quota/quota-policy'
+import { bookMetadataParams, JeongbonaruClient } from './jeongbonaru.client'
+import { AcquisitionScope, Priority } from '../quota/quota-policy'
 import {
   BookCacheRow,
   JeongbonaruBookDoc,
@@ -29,15 +29,27 @@ export class JeongbonaruService {
    * 만료된 캐시도 API 실패 시 fallback으로 반환 (graceful degradation).
    */
   async getBookByIsbn(isbn: string, priority: Priority = 'HIGH', acquire = false): Promise<BookCacheRow | null> {
+    return this.lookupBookMetadata(isbn, acquire ? priority : 'LOW', !acquire ? 'ssr' : priority === 'LOW' ? 'refresh' : 'explicit')
+  }
+
+  async backfillBookMetadata(isbn: string): Promise<BookCacheRow | null> {
+    return this.lookupBookMetadata(isbn, 'LOW', 'backfill')
+  }
+
+  private async lookupBookMetadata(
+    isbn: string,
+    priority: Priority,
+    scope: AcquisitionScope
+  ): Promise<BookCacheRow | null> {
     // 1. DB 캐시 우선
     const cached = await db.query.bookCache.findFirst({
       where: eq(bookCache.isbn, isbn),
     })
-    if (cached && (!acquire || cached.expiresAt > new Date())) {
+    if (cached && (scope === 'ssr' || scope === 'backfill' || cached.expiresAt > new Date())) {
       return cached as BookCacheRow
     }
 
-    if (!acquire) {
+    if (scope === 'ssr') {
       const known = await this.client.peekBook(isbn)
       if (known?.response?.docs?.length === 0) return null
       const limit = Number(this.config.get('JEONGBONARU_SSR_DAILY_LIMIT') ?? 0)
@@ -51,12 +63,8 @@ export class JeongbonaruService {
     try {
       const response = await this.client.get<JeongbonaruDocsResponse>(
         '/srchBooks',
-        {
-          isbn13: isbn,
-          pageNo: 1,
-          pageSize: 1,
-        },
-        { priority: acquire ? priority : 'LOW', scope: !acquire ? 'ssr' : priority === 'LOW' ? 'refresh' : 'explicit' }
+        bookMetadataParams(isbn),
+        { priority, scope }
       )
 
       if (!Array.isArray(response.response?.docs)) {
@@ -97,7 +105,8 @@ export class JeongbonaruService {
         })
 
       return book
-    } catch {
+    } catch (error) {
+      if (scope === 'backfill') throw error
       // graceful: 만료된 캐시라도 반환
       this.logger.warn(
         `정보나루 조회 실패: ${isbn} (${cached ? 'stale cache fallback' : 'no cached metadata'})`

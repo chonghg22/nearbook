@@ -18,7 +18,7 @@ import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
 import { PendingLookupCron } from '../jeongbonaru/pending-lookup.cron'
 import { QuotaService } from '../quota/quota.service'
 import { QuotaCron } from '../quota/quota.cron'
-import { quotaPolicy, quotaMode } from '../quota/quota-policy'
+import { acquisitionBudgets, quotaPolicy, quotaMode } from '../quota/quota-policy'
 import { QuotaBlockedError } from '../quota/quota.errors'
 import { CURATION_JOBS, JobStatusService } from './job-status.service'
 import { OperationsController } from './operations.controller'
@@ -33,7 +33,7 @@ describe('operational policy and runtime evidence', () => {
     expect(() => quotaPolicy(new ConfigService({ JEONGBONARU_DAILY_LIMIT: value }))).toThrow()
   })
   it('defaults to verified 500, accepts lower budgets and caps old 30000 defaults', () => {
-    expect(quotaPolicy(new ConfigService())).toMatchObject({ limit: 500, lowPriorityLimit: 475 })
+    expect(quotaPolicy(new ConfigService())).toMatchObject({ limit: 500, lowPriorityLimit: 475, warnAt: 400 })
     expect(quotaPolicy(new ConfigService({ JEONGBONARU_DAILY_LIMIT: '100' }))).toMatchObject({
       limit: 100,
       lowPriorityLimit: 95,
@@ -42,6 +42,17 @@ describe('operational policy and runtime evidence', () => {
       limit: 500,
       limitClamped: true,
     })
+  })
+  it('reserves part of refresh for metadata without changing explicit or SSR defaults', () => {
+    expect(acquisitionBudgets(new ConfigService())).toEqual({
+      refresh: 300, regularRefresh: 250, backfill: 50, explicit: 50, ssr: 0,
+    })
+    expect(acquisitionBudgets(new ConfigService({
+      JEONGBONARU_REFRESH_DAILY_LIMIT: '100', JEONGBONARU_BACKFILL_DAILY_LIMIT: '0',
+    }))).toMatchObject({ refresh: 100, regularRefresh: 100, backfill: 0 })
+    expect(() => acquisitionBudgets(new ConfigService({
+      JEONGBONARU_REFRESH_DAILY_LIMIT: '10', JEONGBONARU_BACKFILL_DAILY_LIMIT: '11',
+    }))).toThrow('QUOTA_ACCOUNTING_UNAVAILABLE')
   })
   it.each([
     [399, 'normal'],
@@ -178,7 +189,7 @@ describe('actual module graph and named scheduler registration', () => {
       const jobs = app.get(SchedulerRegistry).getCronJobs()
       for (const key of Object.keys(CURATION_JOBS)) expect(jobs.has(key)).toBe(true)
       expect(jobs.has('quota:observe')).toBe(true)
-      expect(jobs.size).toBe(6)
+      expect(jobs.size).toBe(7)
       expect(() => app.get(PendingLookupCron)).toThrow()
       const quota = app.get(QuotaService)
       jest.spyOn(quota, 'getStatus').mockResolvedValue({ called: 4, limit: 500 } as never)

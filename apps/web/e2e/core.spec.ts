@@ -61,13 +61,16 @@ test('search → book → holding library → official link', async ({ page, req
   await expect(page.getByText('평일 09:00~18:00')).toBeVisible()
 })
 
-test('an unacquired book stays 503 until a signed-in user explicitly requests its information', async ({ page, context, request }) => {
+test('a signed-in user can acquire a book directly from its preparation page', async ({ page, context, request }) => {
   await signIn(context, 'acquisition-fixture')
   const response = await page.goto('/book/9788936434120')
-  expect(response?.status()).toBe(503)
-  expect(response?.headers()['retry-after']).toBe('3600')
-  await page.getByRole('link', { name: '도서 정보 가져오기', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '도서 정보 가져오기' })).toBeVisible()
+  expect(response?.status()).toBe(200)
+  await expect(page.getByRole('heading', { name: '도서 정보 준비 중' })).toBeVisible()
+  await expect(page).toHaveURL('/book/9788936434120')
+  await expect.poll(async () => (await (await request.get(`${fixture}/__state`)).json()).events)
+    .toEqual(expect.arrayContaining([expect.objectContaining({
+      type: 'book_preparing_view', pathname: '/book/9788936434120', payload: expect.objectContaining({ isbn: '9788936434120' }),
+    })]))
   expect((await (await request.get(`${fixture}/__state`)).json()).acquisitionWrites).toBe(0)
   await page.getByRole('button', { name: '도서 정보 가져오기', exact: true }).click()
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()

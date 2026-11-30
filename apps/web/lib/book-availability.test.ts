@@ -4,7 +4,6 @@ import {
   bookIsbnFromPath,
   bookUnavailableResponse,
   bookAvailability,
-  isBookTemporarilyUnavailable,
 } from './book-availability'
 
 describe('bookIsbnFromPath', () => {
@@ -18,7 +17,7 @@ describe('bookIsbnFromPath', () => {
   })
 })
 
-describe('isBookTemporarilyUnavailable', () => {
+describe('bookAvailability', () => {
   beforeEach(() => {
     vi.stubEnv('INTERNAL_API_URL', 'http://nearbook-api:3001')
     vi.stubEnv('NEXT_PUBLIC_API_BASE_URL', 'https://api.near-book.com')
@@ -28,35 +27,26 @@ describe('isBookTemporarilyUnavailable', () => {
   const respond = (status: number) => vi.fn(async () => new Response('{}', { status })) as unknown as typeof fetch
 
   it.each([200, 404])('lets the page render on %i', async (status) => {
-    expect(await isBookTemporarilyUnavailable('9788936434120', respond(status))).toBe(false)
+    expect(await bookAvailability('9788936434120', respond(status))).toBe('ready')
   })
 
   it.each([429, 500, 503])('reports unavailable on %i', async (status) => {
-    expect(await isBookTemporarilyUnavailable('9788936434120', respond(status))).toBe(true)
+    expect(await bookAvailability('9788936434120', respond(status))).toBe('unavailable')
   })
 
-  it('distinguishes an unacquired book and links to an explicit action without fetching in the page', async () => {
+  it('distinguishes an unacquired book', async () => {
     const unacquired = vi.fn(async () => Response.json({ code: 'BOOK_NOT_ACQUIRED' }, { status: 409 })) as unknown as typeof fetch
     expect(await bookAvailability('9788936434120', unacquired)).toBe('unacquired')
-    const response = bookUnavailableResponse('9788936434120', 'unacquired')
-    expect(response.status).toBe(503)
-    expect(await response.text()).toContain('/book-request?isbn=9788936434120')
   })
 
   it('does not reflect arbitrary path text into the HTML action', async () => {
-    expect(await bookUnavailableResponse('\"><script>alert(1)</script>', 'unacquired').text()).not.toContain('<script>')
-  })
-  it('maps only the explicit unacquired metadata contract to temporary unavailability', async () => {
-    const fetchImpl = vi.fn(async () => Response.json({
-      code: 'BOOK_NOT_ACQUIRED', message: '도서 정보를 아직 가져오지 않았습니다.',
-    }, { status: 409 })) as unknown as typeof fetch
-    expect(await isBookTemporarilyUnavailable('9788936434120', fetchImpl)).toBe(true)
+    expect(await bookUnavailableResponse('\"><script>alert(1)</script>').text()).not.toContain('<script>')
   })
 
   it.each(['{}', '{"code":"OTHER_CONFLICT"}', 'not json', 'null'])(
     'does not reinterpret an unrelated or malformed 409: %s', async (body) => {
       const fetchImpl = vi.fn(async () => new Response(body, { status: 409 })) as unknown as typeof fetch
-      expect(await isBookTemporarilyUnavailable('9788936434120', fetchImpl)).toBe(false)
+      expect(await bookAvailability('9788936434120', fetchImpl)).toBe('ready')
     },
   )
 
@@ -64,12 +54,12 @@ describe('isBookTemporarilyUnavailable', () => {
     const failing = vi.fn(async () => {
       throw new TypeError('fetch failed')
     }) as unknown as typeof fetch
-    expect(await isBookTemporarilyUnavailable('9788936434120', failing)).toBe(true)
+    expect(await bookAvailability('9788936434120', failing)).toBe('unavailable')
   })
 
   it('requests the encoded ISBN from the internal API without caching', async () => {
     const fetchImpl = respond(200)
-    await isBookTemporarilyUnavailable('978/../x', fetchImpl)
+    await bookAvailability('978/../x', fetchImpl)
     expect(fetchImpl).toHaveBeenCalledWith(
       'http://nearbook-api:3001/books/978%2F..%2Fx',
       expect.objectContaining({ cache: 'no-store' }),

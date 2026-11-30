@@ -6,6 +6,7 @@ export const CURATION_JOBS = {
   'curation:keywords': '30 3 1 * *',
   'curation:categories': '35 3 * * *',
   'curation:new-arrivals': '40 3 * * *',
+  'books:metadata-backfill': '15 5 * * *',
 } as const
 export type CurationJob = keyof typeof CURATION_JOBS
 type RefreshResult = {

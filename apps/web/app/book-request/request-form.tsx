@@ -1,15 +1,24 @@
 'use client'
 
 import Link from 'next/link'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { trackEvent } from '@/lib/analytics'
 import { personalApiFetch } from '@/lib/api-client'
 
-export function BookRequest({ isbn }: { isbn: string }) {
+export function BookRequest({ isbn, preparing = false }: { isbn: string; preparing?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [login, setLogin] = useState(false)
   const submitting = useRef(false)
-  if (!/^(?:97[89]\d{10}|\d{9}[\dXx])$/.test(isbn)) return <p className="mt-6">책을 다시 검색한 후 시도해 주세요.</p>
+  const validIsbn = /^(?:97[89]\d{10}|\d{9}[\dXx])$/.test(isbn)
+
+  useEffect(() => {
+    if (preparing && validIsbn && window.location.pathname === `/book/${isbn}`) {
+      void trackEvent('book_preparing_view', { isbn })
+    }
+  }, [isbn, preparing, validIsbn])
+
+  if (!validIsbn) return <p className="mt-6">책을 다시 검색한 후 시도해 주세요.</p>
   async function acquire() {
     if (submitting.current) return
     submitting.current = true

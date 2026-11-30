@@ -16,11 +16,16 @@ import { bookIsbnFromPath, bookUnavailableResponse, bookAvailability } from '@/l
 const REFRESH_BEFORE_SECONDS = 60
 
 export async function middleware(request: NextRequest) {
-  // 책 메타데이터를 잠시 가져올 수 없으면 페이지가 500을 내기 전에 503 + Retry-After로 답한다.
   const isbn = ['GET', 'HEAD'].includes(request.method) ? bookIsbnFromPath(request.nextUrl.pathname) : null
+  let preparingUrl: URL | undefined
   if (isbn) {
     const state = await bookAvailability(isbn)
-    if (state !== 'ready') return bookUnavailableResponse(isbn, state)
+    if (state === 'unavailable') return bookUnavailableResponse(isbn, request.method === 'HEAD')
+    if (state === 'unacquired') {
+      preparingUrl = new URL(request.url)
+      preparingUrl.pathname = '/book-preparing'
+      preparingUrl.searchParams.set('isbn', isbn)
+    }
   }
 
   const secure = isSecureRequest(request.url)
@@ -49,11 +54,13 @@ export async function middleware(request: NextRequest) {
   }
   for (const name of legacy) request.cookies.delete(name)
 
-  const response = NextResponse.next({ request: { headers: request.headers } })
+  const forwarded = { request: { headers: request.headers } }
+  const response = preparingUrl ? NextResponse.rewrite(preparingUrl, forwarded) : NextResponse.next(forwarded)
   if (issued) writeSessionCookies(response.cookies, issued, secure)
   if (clear) clearSessionCookies(response.cookies, secure)
   for (const name of legacy) response.cookies.set(name, '', { path: '/', maxAge: 0 })
-  if (issued || clear) response.headers.set('Cache-Control', 'private, no-store')
+  if (issued || clear || preparingUrl) response.headers.set('Cache-Control', 'private, no-store')
+  if (preparingUrl) response.headers.set('X-Robots-Tag', 'noindex')
   return response
 }
 

@@ -2,9 +2,8 @@ import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { db, apiUsage, eq, sql } from '@nearbook/db'
 import { QuotaAccountingUnavailableError, QuotaBlockedError } from './quota.errors'
-import { Priority, quotaMode, quotaPolicy } from './quota-policy'
-export type { Priority, QuotaMode } from './quota-policy'
-export type AcquisitionScope = 'refresh' | 'explicit' | 'ssr'
+import { acquisitionBudgets, AcquisitionScope, Priority, quotaMode, quotaPolicy } from './quota-policy'
+export type { AcquisitionScope, Priority, QuotaMode } from './quota-policy'
 
 @Injectable()
 export class QuotaService {
@@ -15,19 +14,13 @@ export class QuotaService {
       this.logger.warn('Configured provider budget exceeds verified account limit; capped at 500')
   }
 
-  private scopeLimit(scope: AcquisitionScope): number {
-    const settings = { refresh: ['JEONGBONARU_REFRESH_DAILY_LIMIT', 100], explicit: ['JEONGBONARU_EXPLICIT_DAILY_LIMIT', 50], ssr: ['JEONGBONARU_SSR_DAILY_LIMIT', 0] } as const
-    const [name, fallback] = settings[scope]
-    const value = Number(this.config.get(name) ?? fallback)
-    if (!Number.isSafeInteger(value) || value < 0 || value > 500) throw new QuotaAccountingUnavailableError()
-    return value
-  }
-
   /** Durable reservation before dispatch. No HTTP or notifications under the lock. */
   async acquire(provider: 'jeongbonaru', priority: Priority, endpoint: string, scope?: AcquisitionScope): Promise<number> {
     const policy = quotaPolicy(this.config)
     const budget = priority === 'LOW' ? policy.lowPriorityLimit : policy.limit
-    const scopedBudget = scope ? this.scopeLimit(scope) : policy.limit
+    const scopes = acquisitionBudgets(this.config)
+    const scopedBudget = scope === 'refresh' ? scopes.regularRefresh : scope ? scopes[scope] : policy.limit
+    const refreshScope = scope === 'refresh' || scope === 'backfill'
     try {
       return await db.transaction(
         async (tx) => {
@@ -40,7 +33,8 @@ export class QuotaService {
           const rows = await tx.execute(sql`
           WITH usage AS (
             SELECT count(*)::int AS called,
-              count(*) FILTER (WHERE acquisition_scope = ${scope ?? null})::int AS scoped_called
+              count(*) FILTER (WHERE acquisition_scope = ${scope ?? null})::int AS scoped_called,
+              count(*) FILTER (WHERE acquisition_scope IN ('refresh', 'backfill'))::int AS refresh_called
             FROM nearbook.api_usage
             WHERE provider = ${provider} AND cached_hit = false
               AND created_at >= (date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul') - interval '9 hours')
@@ -49,17 +43,20 @@ export class QuotaService {
             INSERT INTO nearbook.api_usage (provider, endpoint, status_code, cached_hit, created_at, acquisition_scope)
             SELECT ${provider}, ${endpoint}, 0, false, statement_timestamp() AT TIME ZONE 'UTC', ${scope ?? null}
             FROM usage WHERE called < ${budget} AND scoped_called < ${scopedBudget}
+              AND (NOT ${refreshScope} OR refresh_called < ${scopes.refresh})
             RETURNING id
           )
-          SELECT usage.called, usage.scoped_called, reservation.id FROM usage LEFT JOIN reservation ON true
+          SELECT usage.*, reservation.id FROM usage LEFT JOIN reservation ON true
         `)
-          const row = rows[0] as { called?: unknown; scoped_called?: unknown; id?: unknown } | undefined
+          const row = rows[0]
           const called = Number(row?.called)
           if (!row || !Number.isSafeInteger(called) || called < 0)
             throw new QuotaAccountingUnavailableError()
           if (row.id === null || row.id === undefined) {
+            const scopeExhausted = Number(row.scoped_called) >= scopedBudget ||
+              (refreshScope && Number(row.refresh_called) >= scopes.refresh)
             throw new QuotaBlockedError(
-              called >= policy.limit ? 'QUOTA_BLOCKED_ALL' : Number(row.scoped_called) >= scopedBudget ? 'QUOTA_BLOCKED_SCOPE' : 'QUOTA_BLOCKED_LOW'
+              called >= policy.limit ? 'QUOTA_BLOCKED_ALL' : scopeExhausted ? 'QUOTA_BLOCKED_SCOPE' : 'QUOTA_BLOCKED_LOW'
             )
           }
           const id = Number(row.id)
@@ -95,6 +92,7 @@ export class QuotaService {
           count(*) FILTER (WHERE status_code = 200)::int AS succeeded,
           count(*) FILTER (WHERE status_code IS NULL OR status_code = 0)::int AS unresolved,
           count(*) FILTER (WHERE acquisition_scope = 'refresh')::int AS refresh_called,
+          count(*) FILTER (WHERE acquisition_scope = 'backfill')::int AS backfill_called,
           count(*) FILTER (WHERE acquisition_scope = 'explicit')::int AS explicit_called,
           count(*) FILTER (WHERE acquisition_scope = 'ssr')::int AS ssr_called,
           to_char(statement_timestamp() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS day_key
@@ -109,6 +107,7 @@ export class QuotaService {
         unresolved: unknown
         day_key: string
         refresh_called?: unknown
+        backfill_called?: unknown
         explicit_called?: unknown
         ssr_called?: unknown
       }
@@ -122,6 +121,9 @@ export class QuotaService {
       ) {
         throw new QuotaAccountingUnavailableError()
       }
+      const limits = acquisitionBudgets(this.config)
+      const regularCalled = Number(row.refresh_called ?? 0)
+      const backfillCalled = Number(row.backfill_called ?? 0)
       const status = {
         provider: 'jeongbonaru',
         ...policy,
@@ -137,9 +139,11 @@ export class QuotaService {
         observedAt: new Date().toISOString(),
         source: 'database',
         budgets: {
-          refresh: { called: Number(row.refresh_called ?? 0), limit: this.scopeLimit('refresh') },
-          explicit: { called: Number(row.explicit_called ?? 0), limit: this.scopeLimit('explicit') },
-          ssr: { called: Number(row.ssr_called ?? 0), limit: this.scopeLimit('ssr') },
+          refresh: { called: regularCalled + backfillCalled, limit: limits.refresh },
+          regularRefresh: { called: regularCalled, limit: limits.regularRefresh },
+          backfill: { called: backfillCalled, limit: limits.backfill },
+          explicit: { called: Number(row.explicit_called ?? 0), limit: limits.explicit },
+          ssr: { called: Number(row.ssr_called ?? 0), limit: limits.ssr },
         },
       }
       this.snapshot = status
