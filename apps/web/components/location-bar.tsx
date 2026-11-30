@@ -16,7 +16,7 @@ export function LocationBar({ showDescription = false, changeButtonLabel = 'ì§€ì
     <>
       <div className="space-y-1.5 text-sm text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
-          <MapPin className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <MapPin className="h-4 w-4 shrink-0 text-foreground" aria-hidden="true" />
           <span>
             {description.title}:{' '}
             <span className="font-semibold text-foreground">{description.label}</span>
@@ -27,7 +27,7 @@ export function LocationBar({ showDescription = false, changeButtonLabel = 'ì§€ì
             disabled={!isLoaded}
             aria-haspopup="dialog"
             onClick={() => setIsModalOpen(true)}
-            className="ml-1 flex items-center gap-1 rounded-full border border-primary-200 px-3 py-1.5 font-medium text-primary hover:bg-primary-50 disabled:opacity-50"
+            className="ml-1 flex items-center gap-1 rounded-lg border border-border bg-white px-3 py-1.5 font-semibold text-foreground transition-colors duration-150 hover:border-gray-500 disabled:opacity-50"
           >
             {changeButtonLabel} <ChevronDown className="h-3 w-3" aria-hidden="true" />
           </button>

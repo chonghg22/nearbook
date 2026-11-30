@@ -147,13 +147,13 @@ export function SearchPageInner() {
   }, [pushParams, q, searchType, sort])
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8">
+    <div className="max-w-4xl mx-auto px-4 py-8 md:px-6 md:py-10">
       <SearchBar defaultValue={q} onSubmit={handleSearch} />
 
       {q ? (
         <>
           <div className="flex items-center gap-3 my-4">
-            <p className="min-w-0 text-sm text-gray-500 [overflow-wrap:anywhere]">
+            <p className="min-w-0 text-sm tabular-nums text-gray-700 [overflow-wrap:anywhere]">
               &ldquo;{q}&rdquo; {input.invalidIsbn ? 'ISBN 입력을 확인해 주세요' : resultError ? '검색 결과를 불러오지 못했습니다' : isLoading ? '검색 중...' : pending ? '추가 도서 정보를 확인 중입니다' : `검색결과 ${total}건`}
             </p>
           </div>

@@ -121,15 +121,15 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
   }
   return (
     <section>
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-bold text-foreground">📚 주변 도서관 보유 현황</h2>
+      <div className="section-head">
+        <h2 className="text-xl font-bold text-foreground">주변 도서관 보유 현황</h2>
         {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
       </div>
       <div className="mb-4">
         <LocationBar />
       </div>
       <fieldset className="mb-4" disabled={loading}>
-        <legend className="mb-2 text-sm font-medium">조회 반경</legend>
+        <legend className="mb-2 text-sm font-semibold text-foreground">조회 반경</legend>
         <div className="flex flex-wrap gap-2">
           {HOLDING_RADII.map((km) => (
             <button
@@ -137,7 +137,7 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
               type="button"
               aria-pressed={radiusKm === km}
               onClick={() => changeRadius(km)}
-              className={`min-h-11 rounded-full border px-4 py-2 text-sm disabled:opacity-50 ${radiusKm === km ? 'border-primary bg-primary text-white' : 'border-border bg-white text-foreground'}`}
+              className="chip min-h-11 tabular-nums disabled:opacity-50"
             >
               {km}km
             </button>

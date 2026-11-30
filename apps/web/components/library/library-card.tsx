@@ -35,18 +35,18 @@ export function LibraryCard({
   const homepage = safeLibraryHomepage(homepageUrl)
   const directions = safeLibraryHomepage(directionsUrl)
   return (
-    <article className="card-base p-4 flex flex-col gap-3">
+    <article className="flex flex-col gap-3 rounded-lg border border-border bg-white p-4">
       {/* 헤더 행 */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-foreground truncate">
+          <h3 className="text-base font-semibold text-foreground truncate">
             {/* 도서관 상세로 가는 내부 링크. 책 상세 → 도서관 상세 크롤 경로를 만든다. */}
-            <Link href={`/library/${libraryId}`} className="hover:text-primary hover:underline">
+            <Link href={`/library/${libraryId}`} className="underline-offset-4 hover:underline hover:decoration-primary">
               {libraryName}
             </Link>
           </h3>
           {distanceKm !== undefined && (
-            <p className="flex items-center gap-1 mt-0.5 text-xs text-muted-foreground">
+            <p className="flex items-center gap-1 mt-0.5 text-xs text-muted-foreground tabular-nums">
               <MapPin className="w-3 h-3 shrink-0" />
               기준점에서{' '}
               {distanceKm < 1 ? `${Math.round(distanceKm * 1000)}m` : `${distanceKm.toFixed(1)}km`}
@@ -58,7 +58,7 @@ export function LibraryCard({
       </div>
 
       {/* 소장 현황 */}
-      <div className="flex items-center gap-2 px-3 py-2 bg-canvas-subtle rounded-md">
+      <div className="flex items-center justify-between gap-2 border-y border-border py-2">
         <span className="text-xs text-muted-foreground">소장 여부</span>
         <span className="text-sm font-medium text-foreground">
           {hasBook === true ? '소장 확인' : hasBook === false ? '미소장' : '확인하지 못함'}
@@ -85,7 +85,7 @@ export function LibraryCard({
             className="flex-1 flex items-center justify-center
                        min-h-11 px-3 rounded-md text-sm font-medium
                        bg-primary text-primary-foreground
-                       hover:bg-primary-600 transition-colors"
+                       hover:bg-primary-700 transition-colors"
           >
             공식 사이트에서 확인
             <span className="sr-only"> — {libraryName}, 새 탭</span>
@@ -101,8 +101,8 @@ export function LibraryCard({
             onClick={() => onClick?.('directions')}
             className="flex items-center justify-center gap-1.5
                        min-h-11 px-3 rounded-md text-sm font-medium
-                       bg-white border border-border text-muted-foreground
-                       hover:border-primary/40 hover:text-primary
+                       bg-white border border-border text-foreground
+                       hover:border-gray-500
                        transition-colors"
             aria-label={`${libraryName} 길찾기 — 카카오맵, 새 탭`}
           >

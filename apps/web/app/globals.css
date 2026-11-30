@@ -7,32 +7,32 @@
 /* ── CSS 변수 (shadcn/ui 호환) ───────────────── */
 @layer base {
   :root {
-    --background:    34 20% 97%;    /* canvas */
-    --foreground:    20 9% 11%;     /* warm black */
+    --background:    60 14% 99%;    /* canvas — 거의 흰 종이 */
+    --foreground:    0 0% 9%;       /* 무채색 잉크 */
 
-    --card:          34 20% 97%;
-    --card-foreground: 20 9% 11%;
+    --card:          60 14% 99%;
+    --card-foreground: 0 0% 9%;
 
     --popover:       0 0% 100%;
-    --popover-foreground: 20 9% 11%;
+    --popover-foreground: 0 0% 9%;
 
     --primary:       148 41% 31%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary:     34 15% 92%;
-    --secondary-foreground: 20 9% 25%;
+    --secondary:     60 9% 95%;
+    --secondary-foreground: 0 0% 23%;
 
-    --muted:         34 12% 90%;
-    --muted-foreground: 25 6% 47%;
+    --muted:         60 5% 92%;
+    --muted-foreground: 0 0% 37%;
 
-    --accent:        34 15% 92%;
-    --accent-foreground: 20 9% 11%;
+    --accent:        60 9% 95%;
+    --accent-foreground: 0 0% 9%;
 
     --destructive:   0 72% 51%;
     --destructive-foreground: 0 0% 100%;
 
-    --border:        34 14% 88%;
-    --input:         34 14% 94%;
+    --border:        60 4% 88%;
+    --input:         60 4% 94%;
     --ring:          148 41% 31%;
 
     --radius: 0.625rem;
@@ -57,6 +57,12 @@
     min-height: 100dvh;
   }
 
+  /* 한글 제목은 어절 단위로만 줄바꿈한다 (hallmark draft) */
+  h1, h2, h3 {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
   /* 터치 타겟 최소 44px 보장 */
   button, a, [role="button"] {
     min-height: 44px;
@@ -70,8 +76,13 @@
 
   /* 텍스트 선택 색 */
   ::selection {
-    background-color: #BFE8CC;
-    color: #193B2D;
+    background-color: theme('colors.primary.200');
+    color: theme('colors.primary.900');
+  }
+
+  /* 움직임 줄이기: 스켈레톤 펄스·스피너 정지 */
+  @media (prefers-reduced-motion: reduce) {
+    .animate-pulse, .animate-spin { animation: none; }
   }
 
   /* 스크롤바 (웹킷) */
@@ -90,10 +101,35 @@
   .card-base {
     @apply bg-white rounded-lg border border-border shadow-card;
   }
+  /* 평평한 면: hover 때 들썩이지 않고 괘선만 진해진다 */
   .card-interactive {
-    @apply card-base transition-all duration-200 ease-smooth
-           hover:shadow-card-hover hover:-translate-y-0.5
-           active:translate-y-0 active:shadow-card;
+    @apply card-base transition-colors duration-150 hover:border-gray-400;
+  }
+
+  /* 괘선 목록: 잉크 괘선으로 시작하고 옅은 괘선으로 행을 나눈다 */
+  .ruled {
+    @apply border-t border-ink-rule;
+  }
+  .ruled > * {
+    @apply border-b border-border;
+  }
+
+  /* 섹션 머리: 제목 + 오른쪽 링크, 아래 잉크 괘선 */
+  .section-head {
+    @apply flex items-end justify-between gap-3 border-b border-ink-rule pb-3 mb-5;
+  }
+
+  /* 우물: 종이2 바탕 + 1px 괘선, 그림자 없음 */
+  .well {
+    @apply rounded-lg border border-border bg-canvas-subtle;
+  }
+
+  /* 선택 알약: 선택 = 잉크 채움, 비선택 = 괘선 외곽선 (초록은 '있음' 전용) */
+  .chip {
+    @apply inline-flex items-center rounded-full border border-border bg-white px-4 py-2 text-sm font-medium text-foreground transition-colors duration-150 hover:border-gray-500;
+  }
+  .chip[aria-pressed="true"] {
+    @apply border-foreground bg-foreground text-white;
   }
 
   /* 상태 배지 공통 */

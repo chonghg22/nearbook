@@ -13,14 +13,14 @@ const config: Config = {
       colors: {
         // 배경 — 크림 오프화이트 (책 페이지 분위기)
         canvas: {
-          DEFAULT: '#FAF9F6',   // 메인 배경
-          subtle: '#F4F2EE',    // 카드 내부 구분 영역
-          muted: '#EDEBE6',     // 비활성 영역
+          DEFAULT: '#FCFCFA',   // 메인 배경 — 거의 흰 종이 (hallmark draft)
+          subtle: '#F5F5F2',    // 카드 내부 구분 영역
+          muted: '#EDEDEA',     // 비활성 영역
         },
 
         // 브랜드 — 앱 아이콘의 딥그린/민트 톤
         primary: {
-          50:  '#F0FDF5',
+          50:  '#EAF4EE',
           100: '#DCFCE7',
           200: '#BFE8CC',
           300: '#93D7AE',
@@ -50,15 +50,30 @@ const config: Config = {
           dot:  '#D1D5DB',
         },
 
+        // 무채색 회색 계단 — 코드 곳곳의 gray-* 가 쿨블루 톤을 띠지 않게 덮어쓴다 (hallmark draft)
+        gray: {
+          50:  '#F7F7F5',
+          100: '#EFEFEC',
+          200: '#E2E2DE',
+          300: '#CBCBC7',
+          400: '#9A9A97',
+          500: '#6B6B6B',
+          600: '#4D4D4D',
+          700: '#3A3A3A',
+          800: '#262626',
+          900: '#161616',
+        },
+
         // 중립
-        border: '#E5E2DC',
+        border: '#E2E2DE',
+        'ink-rule': '#161616', // 목록·섹션 첫 괘선
         input:  '#F0EDE8',
         ring:   '#2F704F',
 
         // 텍스트 계층
-        foreground:       '#1C1917',  // 주 텍스트 (warm black)
-        'muted-foreground': '#78716C', // 보조 텍스트
-        'subtle-foreground': '#A8A29E', // 플레이스홀더
+        foreground:       '#161616',  // 주 텍스트 (무채색 잉크)
+        'muted-foreground': '#5E5E5E', // 보조 텍스트
+        'subtle-foreground': '#7A7A7A', // 플레이스홀더
       },
 
       fontFamily: {
@@ -75,23 +90,25 @@ const config: Config = {
         xl:   ['20px', { lineHeight: '30px' }],
         '2xl':['24px', { lineHeight: '34px', letterSpacing: '-0.02em' }],
         '3xl':['30px', { lineHeight: '40px', letterSpacing: '-0.02em' }],
-        '4xl':['36px', { lineHeight: '46px', letterSpacing: '-0.03em' }],
+        '4xl':['36px', { lineHeight: '42px', letterSpacing: '-0.03em' }],
+        '5xl':['48px', { lineHeight: '52px', letterSpacing: '-0.035em' }],
       },
 
       borderRadius: {
         sm:  '6px',
         DEFAULT: '10px',
         md:  '10px',
-        lg:  '14px',
+        lg:  '10px',
         xl:  '18px',
         '2xl': '24px',
         full: '9999px',
       },
 
       boxShadow: {
-        'card':    '0 1px 3px rgba(28,25,23,0.06), 0 1px 2px rgba(28,25,23,0.04)',
+        // 쉬는 면은 평평하다: card 는 그림자 없음, 떠 있는 요소만 card-md (hallmark draft)
+        'card':    'none',
         'card-md': '0 4px 12px rgba(28,25,23,0.08), 0 2px 4px rgba(28,25,23,0.04)',
-        'card-hover': '0 8px 24px rgba(28,25,23,0.10), 0 3px 8px rgba(28,25,23,0.06)',
+        'card-hover': 'none',
         'input':   '0 1px 2px rgba(28,25,23,0.04) inset',
         'none':    'none',
       },

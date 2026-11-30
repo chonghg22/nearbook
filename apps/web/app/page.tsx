@@ -51,27 +51,27 @@ export default async function HomePage() {
   ])
 
   return (
-    <main className="min-h-screen bg-white">
+    <main className="min-h-screen bg-canvas">
       <JsonLd data={buildHomeJsonLd()} />
       <HeroSection monthlyKeywords={monthlyKeywords.data?.length ? monthlyKeywords.data : MONTHLY_KEYWORDS_FALLBACK} />
       
-      <div className="space-y-8 pb-20">
+      <div className="space-y-6 pb-16 md:space-y-10">
         <LibrariesNearMe />
 
         <BookListSection 
-          title="🔥 이번 주 인기 도서" 
+          title="이번 주 인기 도서" 
           items={popular.data ?? []} 
           viewAllHref="/popular"
         />
         
         <BookListSection 
-          title="📖 인기대출도서" 
+          title="인기대출도서" 
           items={loanItems.data ?? []} 
           viewAllHref="/popular"
         />
 
         <BookListSection 
-          title="📈 대출 급상승도서" 
+          title="대출 급상승도서" 
           items={hotTrend.data ?? []} 
           viewAllHref="/rising"
         />

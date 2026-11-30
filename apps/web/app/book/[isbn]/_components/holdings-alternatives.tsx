@@ -23,7 +23,7 @@ export function HoldingsAlternatives({ bookTitle, radiusKm, onRadiusChange }: Pr
   return (
     <section
       aria-label="책을 찾는 다른 방법"
-      className="space-y-4 rounded-xl border border-primary-200 bg-primary-50/50 p-4 sm:p-5"
+      className="well space-y-4 p-4 sm:p-5"
     >
       <div>
         <h3 className="font-semibold text-foreground">책을 찾는 다른 방법</h3>

@@ -32,7 +32,7 @@ export function SearchBar({ defaultValue, onSubmit }: Props) {
         value={value}
         onChange={(e) => setValue(e.target.value)}
         placeholder="책 제목, 저자, ISBN, 출판사 검색"
-        className="min-w-0 flex-1 px-4 h-14 border border-gray-300 rounded-lg text-base focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+        className="min-w-0 flex-1 px-4 h-14 border border-gray-300 rounded-lg text-base focus:outline-none focus:border-foreground focus:ring-2 focus:ring-primary/30"
         aria-label="검색어"
         enterKeyHint="search"
         onCompositionStart={() => { composing.current = true }}
@@ -41,7 +41,7 @@ export function SearchBar({ defaultValue, onSubmit }: Props) {
       <Link
         href="/scan"
         aria-label="바코드 스캔"
-        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-600 transition-colors hover:border-primary-500 hover:text-primary-600 md:hidden"
+        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-border bg-white text-foreground transition-colors hover:border-gray-500 md:hidden"
       >
         <Camera className="w-5 h-5" strokeWidth={2.5} />
       </Link>

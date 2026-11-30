@@ -37,25 +37,25 @@ export function LibrariesNearMe() {
   )
 
   return (
-    <section className="mx-auto max-w-7xl px-4 py-12">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-xl font-bold text-gray-900">
-          <MapPin className="h-5 w-5 text-primary" aria-hidden="true" /> 기준 위치 주변 도서관
+    <section className="mx-auto max-w-6xl px-4 py-6 md:px-6">
+      <div className="section-head flex-wrap">
+        <h2 className="flex items-center gap-2 text-xl font-bold text-foreground">
+          <MapPin className="h-5 w-5 text-foreground" aria-hidden="true" /> 기준 위치 주변 도서관
         </h2>
         <Link
           href="/libraries"
-          className="flex items-center gap-1 text-sm font-medium text-gray-500 hover:text-primary-600"
+          className="flex items-center gap-1 text-sm font-semibold text-foreground underline decoration-border underline-offset-4 transition-colors duration-150 hover:decoration-primary"
         >
           전체 도서관 <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       </div>
       <LocationBar showDescription />
-      <p className="mb-5 mt-3 text-xs leading-5 text-gray-500">
+      <p className="mb-5 mt-3 text-xs leading-5 text-muted-foreground">
         기준 좌표 반경 5km 안의 가까운 도서관을 최대 12곳 표시합니다. 지도를 움직여도 기준 위치는
         바뀌지 않습니다.
       </p>
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_400px]">
-        <div className="relative h-[360px] overflow-hidden rounded-2xl border border-gray-100 bg-gray-50 shadow-sm md:h-[480px]">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="relative h-[360px] overflow-hidden rounded-lg border border-border bg-canvas-subtle md:h-[480px]">
           <NaverInteractiveMap
             libraries={libraries}
             scopeKey={path}
@@ -68,11 +68,11 @@ export function LibrariesNearMe() {
         </div>
         <div className="h-[400px] overflow-y-auto pr-1 md:h-[480px]">
           {loading ? (
-            <p role="status" className="py-8 text-center text-sm text-gray-500">
+            <p role="status" className="py-8 text-center text-sm text-muted-foreground">
               선택한 기준 위치 주변 도서관을 불러오는 중...
             </p>
           ) : error ? (
-            <div role="alert" className="rounded-xl border border-red-100 p-6 text-center text-sm">
+            <div role="alert" className="rounded-lg border border-border p-6 text-center text-sm">
               <p className="text-red-600">
                 도서관 목록을 불러오지 못했습니다. 주변에 도서관이 없다는 뜻은 아닙니다.
               </p>
@@ -81,18 +81,18 @@ export function LibrariesNearMe() {
                 onClick={() => {
                   void mutate()
                 }}
-                className="mt-3 rounded-full border px-4 py-2 text-primary"
+                className="mt-3 rounded-lg border border-border bg-white px-4 py-2 font-semibold text-foreground"
               >
                 다시 시도
               </button>
             </div>
           ) : libraries.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-500">
+            <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
               <p>기준 좌표 반경 5km 안에 등록된 도서관이 없습니다.</p>
               <p className="mt-2">지역·도서관 변경으로 다른 기준을 선택해 보세요.</p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="ruled">
               {libraries.map((lib) => {
                 const distance = formatReferenceDistance(lib.distanceKm)
                 return (
@@ -104,18 +104,18 @@ export function LibrariesNearMe() {
                     onFocus={() => setSelectedId(lib.id)}
                     onBlur={() => setSelectedId(null)}
                     className={cn(
-                      'group block rounded-xl border bg-white p-4 shadow-sm transition-all',
-                      selectedId === lib.id
-                        ? 'border-primary-500 ring-1 ring-primary-500/10'
-                        : 'border-gray-100 hover:border-primary-200'
+                      'group flex items-start justify-between gap-4 px-1 py-3.5 transition-colors duration-150',
+                      selectedId === lib.id ? 'bg-canvas-subtle' : 'hover:bg-canvas-subtle'
                     )}
                   >
-                    <h3 className="font-bold text-gray-900 group-hover:text-primary-600">
-                      {lib.name}
-                    </h3>
-                    <p className="mt-1 text-xs leading-5 text-gray-500">{lib.address}</p>
+                    <span className="min-w-0">
+                      <h3 className="font-semibold text-foreground underline-offset-4 group-hover:underline">
+                        {lib.name}
+                      </h3>
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground">{lib.address}</p>
+                    </span>
                     {distance && (
-                      <p className="mt-2 text-xs font-semibold text-primary">{distance}</p>
+                      <p className="shrink-0 pt-0.5 text-right text-xs tabular-nums text-foreground">{distance}</p>
                     )}
                   </Link>
                 )

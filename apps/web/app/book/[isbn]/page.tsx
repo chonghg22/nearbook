@@ -93,19 +93,19 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
                     alt={book.title}
                     width={180}
                     height={270}
-                    className="rounded-lg shadow-card-md object-cover border border-border/50"
+                    className="rounded-sm object-cover border border-border"
                   />
                 </div>
               )}
               <div className="min-w-0 flex-1 text-center sm:text-left [overflow-wrap:anywhere]">
-                <h1 className="text-2xl md:text-3xl font-bold text-foreground tracking-tight text-balance leading-tight">
+                <h1 className="text-3xl md:text-4xl font-bold text-foreground text-balance">
                   {book.title}
                 </h1>
-                <p className="text-lg text-muted-foreground mt-2">
+                <p className="text-lg text-gray-700 mt-3">
                   {authorQuery ? (
                     <Link
                       href={`/search?q=${encodeURIComponent(authorQuery)}`}
-                      className="hover:text-primary hover:underline"
+                      className="underline decoration-border underline-offset-4 transition-colors duration-150 hover:decoration-primary"
                     >
                       {book.author}
                     </Link>
@@ -113,7 +113,7 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
                     book.author
                   )}
                 </p>
-                <p className="text-sm text-subtle-foreground mt-2">
+                <p className="text-sm text-muted-foreground mt-1.5">
                   {book.publisher} {book.publishedYear && `· ${book.publishedYear}`}
                 </p>
                 
@@ -125,21 +125,21 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
 
             {/* 오른쪽: 사이드바 (데스크톱) */}
             <aside className="hidden md:block">
-              <div className="bg-canvas-subtle rounded-xl p-5 border border-border">
-                <h3 className="font-semibold text-foreground mb-3 text-sm">도서 정보</h3>
-                <dl className="space-y-3 text-xs">
-                  <div className="flex justify-between gap-4">
+              <div className="well p-5">
+                <h3 className="border-b border-ink-rule pb-2 font-semibold text-foreground mb-1 text-sm">도서 정보</h3>
+                <dl className="divide-y divide-border text-sm">
+                  <div className="flex justify-between gap-4 py-2.5">
                     <dt className="text-muted-foreground shrink-0">ISBN</dt>
-                    <dd className="font-mono text-foreground break-all text-right">{book.isbn}</dd>
+                    <dd className="tabular-nums text-foreground break-all text-right">{book.isbn}</dd>
                   </div>
                   {book.publishedYear && (
-                    <div className="flex justify-between gap-4">
+                    <div className="flex justify-between gap-4 py-2.5">
                       <dt className="text-muted-foreground shrink-0">발행일</dt>
                       <dd className="text-foreground text-right">{book.publishedYear}</dd>
                     </div>
                   )}
                   {book.publisher && (
-                    <div className="flex justify-between gap-4">
+                    <div className="flex justify-between gap-4 py-2.5">
                       <dt className="text-muted-foreground shrink-0">출판사</dt>
                       <dd className="text-foreground text-right">{book.publisher}</dd>
                     </div>
@@ -167,18 +167,18 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
             />
 
             <section>
-              <h2 className="text-lg font-bold text-foreground mb-4">🛒 구매·대여 옵션</h2>
+              <h2 className="section-head text-xl font-bold text-foreground">구매·대여 옵션</h2>
               <AffiliateOptions isbn={isbn} />
             </section>
 
-            <nav aria-label="관련 탐색" className="border-t border-border pt-6">
-              <h2 className="text-lg font-bold text-foreground mb-4">이어서 둘러보기</h2>
+            <nav aria-label="관련 탐색">
+              <h2 className="section-head text-xl font-bold text-foreground">이어서 둘러보기</h2>
               <ul className="flex flex-wrap gap-3 text-sm">
                 {authorQuery && (
                   <li>
                     <Link
                       href={`/search?q=${encodeURIComponent(authorQuery)}`}
-                      className="inline-flex rounded-full border border-border bg-white px-4 py-2 font-semibold text-foreground hover:border-primary-300 hover:text-primary-700"
+                      className="chip font-semibold"
                     >
                       {authorQuery} 작가의 다른 책
                     </Link>
@@ -187,7 +187,7 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
                 <li>
                   <Link
                     href="/popular"
-                    className="inline-flex rounded-full border border-border bg-white px-4 py-2 font-semibold text-foreground hover:border-primary-300 hover:text-primary-700"
+                    className="chip font-semibold"
                   >
                     도서관 인기 대출 도서
                   </Link>
@@ -195,7 +195,7 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
                 <li>
                   <Link
                     href="/category"
-                    className="inline-flex rounded-full border border-border bg-white px-4 py-2 font-semibold text-foreground hover:border-primary-300 hover:text-primary-700"
+                    className="chip font-semibold"
                   >
                     분야별 인기 도서
                   </Link>
@@ -203,7 +203,7 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
                 <li>
                   <Link
                     href="/libraries"
-                    className="inline-flex rounded-full border border-border bg-white px-4 py-2 font-semibold text-foreground hover:border-primary-300 hover:text-primary-700"
+                    className="chip font-semibold"
                   >
                     우리 동네 도서관 찾기
                   </Link>
@@ -226,7 +226,7 @@ function BookAnalysisSection({ analysis }: { analysis: any }) {
   return (
     <section className="space-y-8">
       <div>
-        <h2 className="text-lg font-bold text-foreground mb-2">📊 이 책의 이용 분석</h2>
+        <h2 className="section-head text-xl font-bold text-foreground">이 책의 이용 분석</h2>
         <CacheNote info={analysis.cacheInfo} />
         <p className="text-sm text-muted-foreground">
           도서관 정보나루의 대출 빅데이터를 바탕으로 최근 대출 흐름과 함께 읽힌 책을 보여드립니다.
@@ -234,13 +234,13 @@ function BookAnalysisSection({ analysis }: { analysis: any }) {
       </div>
 
       {analysis.keywords?.length > 0 && (
-        <div className="rounded-xl border border-border bg-white p-5 shadow-card">
+        <div>
           <h3 className="text-sm font-semibold text-foreground mb-3">핵심 키워드</h3>
           <div className="flex flex-wrap gap-2">
             {analysis.keywords.slice(0, 12).map((keyword: any) => (
               <span
                 key={keyword.word}
-                className="rounded-full border border-primary-100 bg-primary-50 px-3 py-1 text-xs font-medium text-primary-700"
+                className="rounded-full border border-border bg-white px-3 py-1 text-xs font-medium text-foreground"
               >
                 {keyword.word}
               </span>
@@ -249,21 +249,21 @@ function BookAnalysisSection({ analysis }: { analysis: any }) {
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-8 md:grid-cols-2">
         {analysis.loanHistory?.length > 0 && (
-          <div className="rounded-xl border border-border bg-white p-5 shadow-card">
+          <div className="border-t border-ink-rule pt-4">
             <h3 className="text-sm font-semibold text-foreground mb-4">최근 12개월 대출 추이</h3>
             <div className="space-y-2">
               {analysis.loanHistory.slice(-6).map((item: any) => (
                 <div key={item.month} className="grid grid-cols-[64px_1fr_56px] items-center gap-3 text-xs">
-                  <span className="text-muted-foreground">{item.month}</span>
-                  <div className="h-2 overflow-hidden rounded-full bg-gray-100">
+                  <span className="tabular-nums text-muted-foreground">{item.month}</span>
+                  <div className="h-2 overflow-hidden rounded-sm bg-gray-100">
                     <div
-                      className="h-full rounded-full bg-primary-500"
+                      className="h-full rounded-sm bg-primary"
                       style={{ width: `${Math.max(6, (Number(item.loanCount) / maxLoanCount) * 100)}%` }}
                     />
                   </div>
-                  <span className="text-right font-medium text-foreground">{Number(item.loanCount).toLocaleString()}회</span>
+                  <span className="text-right font-medium tabular-nums text-foreground">{Number(item.loanCount).toLocaleString()}회</span>
                 </div>
               ))}
             </div>
@@ -271,15 +271,15 @@ function BookAnalysisSection({ analysis }: { analysis: any }) {
         )}
 
         {analysis.loanGroups?.length > 0 && (
-          <div className="rounded-xl border border-border bg-white p-5 shadow-card">
-            <h3 className="text-sm font-semibold text-foreground mb-4">많이 읽는 독자층</h3>
-            <div className="space-y-2">
+          <div className="border-t border-ink-rule pt-4">
+            <h3 className="text-sm font-semibold text-foreground mb-2">많이 읽는 독자층</h3>
+            <div className="divide-y divide-border">
               {analysis.loanGroups.slice(0, 5).map((group: any, index: number) => (
-                <div key={`${group.age}-${group.gender}-${index}`} className="flex items-center justify-between rounded-lg bg-gray-50 px-3 py-2 text-xs">
+                <div key={`${group.age}-${group.gender}-${index}`} className="flex items-center justify-between py-2 text-xs">
                   <span className="font-medium text-foreground">
                     {[group.age, group.gender].filter(Boolean).join(' · ')}
                   </span>
-                  <span className="text-muted-foreground">
+                  <span className="tabular-nums text-muted-foreground">
                     {Number(group.loanCount).toLocaleString()}회 · {group.ranking ? `${group.ranking}위` : '순위 없음'}
                   </span>
                 </div>
@@ -301,7 +301,7 @@ function RelatedBooks({ title, books }: { title: string; books: any[] }) {
 
   return (
     <section>
-      <h3 className="text-base font-bold text-foreground mb-3">{title}</h3>
+      <h3 className="border-t border-ink-rule pt-4 text-base font-bold text-foreground mb-3">{title}</h3>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {books.slice(0, 6).map((book) => (
           <BookCard

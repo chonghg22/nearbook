@@ -18,7 +18,7 @@ interface Props {
 
 export function HoldingsView({ isbn, requestId, result, loading, error, onRetry, alternatives }: Props) {
   if (loading) return <p className="py-8 text-center text-muted-foreground" role="status">주변 도서관 보유 현황을 확인하고 있습니다.</p>
-  if (error || !result) return <div className="space-y-4"><div className="rounded-lg border border-border bg-white p-8 text-center" role="alert">
+  if (error || !result) return <div className="space-y-4"><div className="well p-8 text-center" role="alert">
     <p>보유 현황을 잠시 불러올 수 없습니다. 책이 없다는 뜻은 아닙니다.</p>
     <button type="button" onClick={onRetry} className="mt-4 rounded-lg bg-primary px-5 py-2 text-white">다시 시도</button>
   </div>{alternatives}</div>
@@ -31,12 +31,12 @@ export function HoldingsView({ isbn, requestId, result, loading, error, onRetry,
   })
   return <div className="space-y-4">
     {stale && <p className="text-sm text-amber-700" role="status">이전 조회 결과입니다. 대출 가능 상태가 달라졌을 수 있습니다.</p>}
-    <p className="text-sm text-muted-foreground" role="status">
+    <p className="border-y border-border py-3 text-sm tabular-nums text-gray-700" role="status">
       주변 후보 {h.nearbyCount}곳 · 상태 확인 {h.checkedCount}곳 · 소장 확인 {h.heldCount}곳 · 대출 가능 {h.availableCount}곳
       {h.unknownCount > 0 && <span className="block">확인 불가 {h.unknownCount}곳 — 미소장으로 판단하지 않습니다.</span>}
       {h.limited && <span className="block">조회 한도로 후보 중 {h.attemptedCount}곳을 조회했습니다. {h.uncheckedCount}곳은 확인하지 않았습니다.</span>}
     </p>
-    {message && <p className="rounded-lg border border-dashed p-6" role="status">{message}</p>}
+    {message && <p className="rounded-lg border border-dashed border-gray-300 p-6" role="status">{message}</p>}
     {alternatives}
     {rows.length > 0 && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {rows.map((lib) => <LibraryCard key={lib.id} libraryId={String(lib.id)} libraryName={lib.name}

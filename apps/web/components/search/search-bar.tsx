@@ -160,9 +160,9 @@ export function SearchBar({
           aria-activedescendant={activeId}
           autoComplete="off"
           enterKeyHint="search"
-          className="w-full h-12 pl-10 pr-36 md:pr-24 text-base rounded-full border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 transition-all shadow-sm"
+          className="w-full h-12 pl-10 pr-36 md:pr-24 text-base rounded-lg border border-gray-300 bg-white placeholder:text-gray-500 focus:outline-none focus:border-foreground focus:ring-2 focus:ring-primary/30 transition-colors"
         />
-        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 group-focus-within:text-primary-500 transition-colors" />
+        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-500 group-focus-within:text-foreground transition-colors" />
         {q && (
           <button
             type="button"
@@ -172,14 +172,14 @@ export function SearchBar({
               inputRef.current?.focus()
             }}
             aria-label="검색어 지우기"
-            className="absolute right-[92px] md:right-12 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full hover:bg-gray-200 transition"
+            className="absolute right-[92px] md:right-12 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg hover:bg-gray-100 transition-colors"
           >
             <X className="w-4 h-4 text-gray-400" />
           </button>
         )}
         <Link
           href="/scan"
-          className="absolute right-12 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition hover:border-primary-300 hover:text-primary-600 md:hidden"
+          className="absolute right-12 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg border border-border bg-white text-foreground transition-colors hover:border-gray-500 md:hidden"
           aria-label="바코드 스캔"
         >
           <Camera className="h-4 w-4" />
@@ -187,7 +187,7 @@ export function SearchBar({
         <button
           type="submit"
           aria-label="검색"
-          className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-primary-500 text-white shadow-sm transition hover:bg-primary-600"
+          className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg bg-primary text-white transition-colors hover:bg-primary-700"
         >
           <Search className="w-5 h-5" />
         </button>
@@ -197,7 +197,7 @@ export function SearchBar({
         <p
           role="status"
           className={cn(
-            'mt-2 w-full rounded-xl border bg-white p-3 text-sm text-gray-500',
+            'mt-2 w-full rounded-lg border bg-white p-3 text-sm text-muted-foreground',
             !inlineSuggestions && 'absolute top-full z-50'
           )}
         >
@@ -210,7 +210,7 @@ export function SearchBar({
           role="listbox"
           aria-label="추천 도서"
           className={cn(
-            'mt-2 max-h-[min(18rem,40dvh)] overflow-y-auto overscroll-contain bg-white rounded-2xl shadow-xl border border-gray-100 z-50',
+            'mt-2 max-h-[min(18rem,40dvh)] overflow-y-auto overscroll-contain bg-white rounded-lg shadow-card-md border border-border z-50',
             !inlineSuggestions && 'absolute top-full left-0 right-0'
           )}
         >
@@ -225,8 +225,8 @@ export function SearchBar({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => selectBook(item.isbn)}
                 className={cn(
-                  'flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 transition',
-                  activeIsbn === item.isbn && 'bg-primary-50 ring-2 ring-inset ring-primary-500'
+                  'flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 transition-colors',
+                  activeIsbn === item.isbn && 'bg-gray-50 ring-2 ring-inset ring-foreground'
                 )}
               >
                 <div className="w-10 h-14 bg-gray-100 rounded overflow-hidden flex-shrink-0 relative">

@@ -108,7 +108,7 @@ export function LibrariesMapView() {
   return (
     <div className="flex min-h-0 flex-col h-[calc(100dvh-64px)]">
       {/* 상단 필터 바 */}
-      <div className="flex flex-wrap items-center gap-2 p-3 border-b bg-white z-10 flex-shrink-0">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-ink-rule bg-canvas z-10 flex-shrink-0 md:px-6">
         {/* 지역 필터 */}
         <div className="flex min-w-0 max-w-full flex-wrap gap-2">
           {/* 시도 */}
@@ -116,7 +116,7 @@ export function LibrariesMapView() {
             value={sido}
             onChange={(e) => handleSidoChange(e.target.value)}
             aria-label="시도"
-            className="border border-gray-300 rounded-lg px-3 py-2 text-base bg-white focus:outline-none focus:ring-2 focus:ring-primary-500 min-h-11 min-w-[120px] max-w-full"
+            className="border border-gray-300 rounded-lg px-3 py-2 text-base bg-white focus:outline-none focus:border-foreground focus:ring-2 focus:ring-primary/30 min-h-11 min-w-[120px] max-w-full"
           >
             <option value="">전체 시도</option>
             {SIDO_LIST.map((s) => (
@@ -130,7 +130,7 @@ export function LibrariesMapView() {
             onChange={(e) => setSigungu(e.target.value)}
             disabled={!sido || sigunguList.length === 0}
             aria-label="시군구"
-            className="border border-gray-300 rounded-lg px-3 py-2 text-base bg-white focus:outline-none focus:ring-2 focus:ring-primary-500 min-h-11 min-w-[120px] max-w-full disabled:opacity-40 disabled:cursor-not-allowed"
+            className="border border-gray-300 rounded-lg px-3 py-2 text-base bg-white focus:outline-none focus:border-foreground focus:ring-2 focus:ring-primary/30 min-h-11 min-w-[120px] max-w-full disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <option value="">전체 시군구</option>
             {sigunguList.map((s) => (
@@ -140,12 +140,12 @@ export function LibrariesMapView() {
         </div>
 
         {/* 뷰 모드 토글 */}
-        <div className="ml-auto flex gap-1" role="group" aria-label="도서관 보기 방식">
+        <div className="ml-auto flex gap-1 rounded-lg border border-border bg-white p-1" role="group" aria-label="도서관 보기 방식">
           <button
             type="button"
             onClick={() => chooseView('list')}
             aria-pressed={viewMode === 'list'}
-            className={`px-3 py-1 rounded text-sm ${viewMode === 'list' ? 'bg-primary text-white' : 'bg-gray-100'}`}
+            className={`min-h-9 px-3 py-1 rounded-md text-sm font-semibold transition-colors duration-150 ${viewMode === 'list' ? 'bg-foreground text-white' : 'text-foreground hover:bg-gray-100'}`}
           >
             목록
           </button>
@@ -153,7 +153,7 @@ export function LibrariesMapView() {
             type="button"
             onClick={() => chooseView('map')}
             aria-pressed={viewMode === 'map'}
-            className={`px-3 py-1 rounded text-sm ${viewMode === 'map' ? 'bg-primary text-white' : 'bg-gray-100'}`}
+            className={`min-h-9 px-3 py-1 rounded-md text-sm font-semibold transition-colors duration-150 ${viewMode === 'map' ? 'bg-foreground text-white' : 'text-foreground hover:bg-gray-100'}`}
           >
             지도
           </button>
@@ -161,7 +161,7 @@ export function LibrariesMapView() {
             type="button"
             onClick={() => chooseView('split')}
             aria-pressed={viewMode === 'split'}
-            className={`px-3 py-1 rounded text-sm hidden md:block ${viewMode === 'split' ? 'bg-primary text-white' : 'bg-gray-100'}`}
+            className={`min-h-9 px-3 py-1 rounded-md text-sm font-semibold transition-colors duration-150 hidden md:block ${viewMode === 'split' ? 'bg-foreground text-white' : 'text-foreground hover:bg-gray-100'}`}
           >
             분할
           </button>
@@ -201,14 +201,14 @@ export function LibrariesMapView() {
                   <Link
                     key={lib.id}
                     href={`/library/${lib.id}`}
-                    className={`block p-3 border-b hover:bg-primary-50 transition-colors ${
-                      hoveredLibraryId === lib.id ? 'bg-primary-50' : ''
+                    className={`block px-4 py-3.5 border-b hover:bg-canvas-subtle transition-colors duration-150 md:px-6 ${
+                      hoveredLibraryId === lib.id ? 'bg-canvas-subtle' : ''
                     }`}
                     onMouseEnter={() => setHoveredLibraryId(lib.id)}
                     onMouseLeave={() => setHoveredLibraryId(null)}
                   >
-                    <p className="font-medium text-sm [overflow-wrap:anywhere]">{lib.name}</p>
-                    {lib.address && <p className="text-xs text-gray-500 mt-0.5 [overflow-wrap:anywhere]">{lib.address}</p>}
+                    <p className="font-semibold text-sm text-foreground [overflow-wrap:anywhere]">{lib.name}</p>
+                    {lib.address && <p className="text-xs text-muted-foreground mt-1 [overflow-wrap:anywhere]">{lib.address}</p>}
                   </Link>
                 ))}
               </>

@@ -33,7 +33,7 @@ export function Pagination({ currentPage, totalPages, onPageChange }: Props) {
             onClick={() => onPageChange(p as number)}
             className={`min-w-11 h-11 rounded-lg text-sm font-medium transition-colors ${
               p === currentPage
-                ? 'bg-primary text-white'
+                ? 'bg-foreground text-white'
                 : 'text-gray-700 hover:bg-gray-100'
             }`}
             aria-label={`${p} 페이지`}
