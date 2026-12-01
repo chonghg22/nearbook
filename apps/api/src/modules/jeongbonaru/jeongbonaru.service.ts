@@ -292,10 +292,10 @@ export class JeongbonaruService {
     return { ...data, cacheInfo: response.cacheInfo }
   }
 
-  async getLibraryUsageTrend(libCode: string | number) {
+  async getLibraryUsageTrend(libCode: number) {
     const [days, hours] = await Promise.all([
-      this.client.get<any>('/usageTrend', { libCode, type: 'D' }, { priority: 'LOW' }),
-      this.client.get<any>('/usageTrend', { libCode, type: 'H' }, { priority: 'LOW' }),
+      this.client.getLibraryDetail<any>('/usageTrend', { libCode, type: 'D' }),
+      this.client.getLibraryDetail<any>('/usageTrend', { libCode, type: 'H' }),
     ])
 
     const data = {

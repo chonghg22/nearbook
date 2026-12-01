@@ -4,7 +4,22 @@ import { db, sql } from '@nearbook/db'
 
 export type CacheInfo = { fetchedAt: string; stale: boolean }
 export type CachedResponse<T> = T & { cacheInfo?: CacheInfo }
-type Row = { payload: unknown; fetched_at: Date | null; fresh: boolean }
+export type ProviderCacheLease = { key: string; token: string }
+type Row = { payload: unknown; fetched_at: Date | null; fresh: boolean; pending?: boolean }
+type CacheLifetime = number | 'kst-day'
+
+const kstDayStart = () => sql`date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul')`
+const nextKstMidnight = () => sql`((${kstDayStart()} + interval '1 day') AT TIME ZONE 'Asia/Seoul')`
+
+// Runs in the same statement as the quota reservation, using the same KST day.
+export function admitLibraryDetail(lease: ProviderCacheLease) {
+  return sql`UPDATE nearbook.provider_response_cache AS cache
+    SET retry_after = ${nextKstMidnight()}, lease_until = statement_timestamp() + interval '40 seconds'
+    FROM eligible
+    WHERE cache.cache_key = ${lease.key} AND cache.lease_token = ${lease.token}
+      AND cache.lease_until > statement_timestamp() AND cache.retry_after <= statement_timestamp()
+    RETURNING cache.cache_key`
+}
 
 /** Shared response cache and bounded lease, separate from the client's process single-flight. */
 @Injectable()
@@ -14,8 +29,9 @@ export class ProviderCacheService {
       Object.keys(params).sort().map((key) => [key, params[key]])])).digest('hex')
   }
 
-  private async read(key: string): Promise<Row | undefined> {
-    const rows = await db.execute(sql`SELECT payload, fetched_at, expires_at > now() AS fresh
+  private async read(key: string, fresh = sql`expires_at > statement_timestamp()`): Promise<Row | undefined> {
+    const rows = await db.execute(sql`SELECT payload, fetched_at, ${fresh} AS fresh,
+        lease_until > statement_timestamp() AS pending
       FROM nearbook.provider_response_cache WHERE cache_key = ${key}`)
     return rows[0] as Row | undefined
   }
@@ -31,43 +47,59 @@ export class ProviderCacheService {
     } }
   }
 
-  async get<T>(endpoint: string, params: Record<string, unknown>, fetch: () => Promise<T>, ttlSeconds: number): Promise<CachedResponse<T>> {
+  async get<T>(
+    endpoint: string,
+    params: Record<string, unknown>,
+    fetch: (lease: ProviderCacheLease) => Promise<T>,
+    lifetime: CacheLifetime
+  ): Promise<CachedResponse<T>> {
+    const daily = lifetime === 'kst-day'
+    const fresh = daily
+      ? sql`provider_response_cache.fetched_at >= (${kstDayStart()} AT TIME ZONE 'Asia/Seoul')`
+      : sql`provider_response_cache.expires_at > statement_timestamp()`
+    const expiry = daily ? nextKstMidnight() : sql`now() + ${lifetime} * interval '1 second'`
     const key = this.key(endpoint, params)
-    let row = await this.read(key)
+    let row = await this.read(key, fresh)
     if (row?.payload != null && row.fresh) return this.value<T>(row)
     const token = randomUUID()
     const claimed = await db.execute(sql`INSERT INTO nearbook.provider_response_cache
       (cache_key, lease_token, lease_until) VALUES (${key}, ${token}, now() + interval '40 seconds')
       ON CONFLICT (cache_key) DO UPDATE SET lease_token = EXCLUDED.lease_token, lease_until = EXCLUDED.lease_until
+        ${daily ? sql`, retry_after = '-infinity'` : sql``}
       WHERE (provider_response_cache.lease_until IS NULL OR provider_response_cache.lease_until <= now())
         AND provider_response_cache.retry_after <= now()
-        AND (provider_response_cache.payload IS NULL OR provider_response_cache.expires_at <= now())
+        AND (provider_response_cache.payload IS NULL OR NOT (${fresh}))
       RETURNING cache_key`)
     if (!claimed.length) {
       // A stale success is immediately usable while another process updates it.
       if (row?.payload != null) return this.value<T>(row)
-      for (let i = 0; i < 10; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        row = await this.read(key)
+      for (let i = 0; i <= 10; i++) {
+        row = await this.read(key, fresh)
         if (row?.payload != null) return this.value<T>(row)
+        if (i === 10 || (daily && !row?.pending)) break
+        await new Promise((resolve) => setTimeout(resolve, 100))
       }
       throw new ServiceUnavailableException('도서 정보를 준비하고 있습니다. 잠시 후 다시 시도해 주세요.')
     }
     try {
-      const payload = await fetch()
+      const payload = await fetch({ key, token })
       const encoded = JSON.stringify(payload)
       if (Buffer.byteLength(encoded) > 2_000_000) throw new Error('PROVIDER_RESPONSE_TOO_LARGE')
       const written = await db.execute(sql`UPDATE nearbook.provider_response_cache
         SET payload = ${encoded}::jsonb, fetched_at = now(),
-          expires_at = now() + ${ttlSeconds} * interval '1 second',
+          expires_at = ${expiry},
           retry_after = '-infinity', lease_token = NULL, lease_until = NULL
         WHERE cache_key = ${key} AND lease_token = ${token} RETURNING payload, fetched_at, true AS fresh`)
       if (!written.length) throw new Error('CACHE_LEASE_LOST')
       return this.value<T>(written[0] as Row)
     } catch (error) {
       // Do not replace successful content or turn transport/quota errors into an empty result.
+      const cooldown = sql`statement_timestamp() + interval '30 seconds'`
+      const retryAfter = daily
+        ? sql`CASE WHEN retry_after = '-infinity' THEN LEAST(${cooldown}, ${nextKstMidnight()}) ELSE retry_after END`
+        : cooldown
       await db.execute(sql`UPDATE nearbook.provider_response_cache
-        SET retry_after = now() + interval '30 seconds', lease_token = NULL, lease_until = NULL
+        SET retry_after = ${retryAfter}, lease_token = NULL, lease_until = NULL
         WHERE cache_key = ${key} AND lease_token = ${token}`).catch(() => {})
       if (row?.payload != null) return this.value<T>(row)
       throw error

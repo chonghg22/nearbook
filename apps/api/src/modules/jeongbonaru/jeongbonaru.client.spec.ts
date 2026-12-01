@@ -24,7 +24,11 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     getStatus: jest.fn(),
     getLocalStatus: jest.fn(),
   }
-  const shared = { get: (_endpoint: string, _params: unknown, dispatch: () => Promise<unknown>) => dispatch() }
+  const lease = { key: 'fixture-key', token: 'fixture-token' }
+  const shared = {
+    get: jest.fn((_endpoint: string, _params: unknown, dispatch: (claim: typeof lease) => Promise<unknown>) =>
+      dispatch(lease)),
+  }
   beforeEach(() => {
     jest.clearAllMocks()
     quota.acquire.mockReset().mockResolvedValue(123)
@@ -97,6 +101,18 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     ])
     expect(quota.acquire).toHaveBeenCalledTimes(4)
     expect(quota.acquire).toHaveBeenCalledWith('jeongbonaru', 'LOW', '/bookExist', 'refresh')
+  })
+  it('uses the daily cache lease and coalesces identical library detail requests', async () => {
+    get.mockResolvedValue({ data: { response: { results: [] } } })
+    const params = { libCode: 123, type: 'D' }
+    const first = client.getLibraryDetail('/usageTrend', params)
+    const second = client.getLibraryDetail('/usageTrend', { type: 'D', libCode: 123 })
+    expect(second).toBe(first)
+    await Promise.all([first, second])
+    expect(shared.get).toHaveBeenCalledWith('/usageTrend', params, expect.any(Function), 'kst-day')
+    expect(quota.acquire).toHaveBeenCalledTimes(1)
+    expect(quota.acquire).toHaveBeenCalledWith('jeongbonaru', 'LOW', '/usageTrend', 'refresh', lease)
+    expect(get).toHaveBeenCalledTimes(1)
   })
   it.each([
     {
