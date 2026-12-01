@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleInit, ServiceUnavailableException } from '@
 import { ConfigService } from '@nestjs/config'
 import axios, { AxiosInstance, isAxiosError } from 'axios'
 import { AcquisitionScope, QuotaService } from '../quota/quota.service'
-import { ProviderCacheService } from './provider-cache.service'
+import { ProviderCacheService, type CachedResponse, type ProviderCacheLease } from './provider-cache.service'
 import { Priority, positiveInteger } from '../quota/quota-policy'
 
 type RequestOptions = { timeoutMs?: number; priority?: Priority; scope?: AcquisitionScope }
@@ -33,10 +33,23 @@ export class JeongbonaruClient implements OnModuleInit {
     })
   }
 
+  getLibraryDetail<T>(endpoint: '/loanItemSrch' | '/usageTrend', params: Record<string, unknown>) {
+    return this.request<CachedResponse<T>>(endpoint, params, { priority: 'LOW' }, true)
+  }
+
   get<T>(
     endpoint: string,
     params: Record<string, unknown> = {},
     options: RequestOptions = {}
+  ): Promise<T> {
+    return this.request<T>(endpoint, params, options, false)
+  }
+
+  private request<T>(
+    endpoint: string,
+    params: Record<string, unknown>,
+    options: RequestOptions,
+    libraryDetail: boolean
   ): Promise<T> {
     if (!/^\/[a-zA-Z][a-zA-Z0-9]*$/.test(endpoint))
       return Promise.reject(new Error('INVALID_PROVIDER_ENDPOINT'))
@@ -54,15 +67,18 @@ export class JeongbonaruClient implements OnModuleInit {
       endpoint,
       priority,
       timeoutMs, options.scope ?? 'refresh',
+      libraryDetail,
       Object.keys(safeParams)
         .sort()
         .map((name) => [name, safeParams[name]]),
     ])
     const existing = this.inflight.get(key)
     if (existing) return existing as Promise<T>
-    const dispatch = () => this.dispatch<T>(endpoint, safeParams, priority, timeoutMs, options.scope ?? 'refresh')
-    const request = SHARED_TTL[endpoint]
-      ? this.shared.get<T>(endpoint, safeParams, dispatch, SHARED_TTL[endpoint])
+    const dispatch = (lease?: ProviderCacheLease) => this.dispatch<T>(endpoint, safeParams, priority,
+      timeoutMs, options.scope ?? 'refresh', lease)
+    const lifetime = libraryDetail ? 'kst-day' : SHARED_TTL[endpoint]
+    const request = lifetime
+      ? this.shared.get<T>(endpoint, safeParams, libraryDetail ? dispatch : () => dispatch(), lifetime)
       : dispatch()
     // Bounded single-flight only, no new long-lived content/PII cache.
     if (this.inflight.size < 500) {
@@ -81,10 +97,13 @@ export class JeongbonaruClient implements OnModuleInit {
     params: Record<string, unknown>,
     priority: Priority,
     timeoutMs: number,
-    scope: AcquisitionScope
+    scope: AcquisitionScope,
+    libraryDetailLease?: ProviderCacheLease
   ): Promise<T> {
     if (!this.authKey) throw new Error('PROVIDER_NOT_CONFIGURED')
-    const reservationId = await this.quota.acquire('jeongbonaru', priority, endpoint, scope)
+    const reservationId = libraryDetailLease
+      ? await this.quota.acquire('jeongbonaru', priority, endpoint, scope, libraryDetailLease)
+      : await this.quota.acquire('jeongbonaru', priority, endpoint, scope)
     const start = Date.now()
     let statusCode = 500
     try {

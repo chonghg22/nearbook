@@ -27,6 +27,12 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     JEONGBONARU_DAILY_LIMIT: String(total), JEONGBONARU_REFRESH_DAILY_LIMIT: String(refresh),
     JEONGBONARU_EXPLICIT_DAILY_LIMIT: String(explicit),
   }))
+  const detail = (libCode: number, fetch: () => Promise<{ response: { results: string[] } }>, refresh = 20) =>
+    cache().get('/usageTrend', { libCode, type: 'D' }, async (lease) => {
+      await quota(refresh).acquire('jeongbonaru', 'LOW', '/usageTrend', 'refresh', lease)
+      return fetch()
+    }, 'kst-day')
+  const midnight = sql`(date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')`
   beforeAll(async () => {
     await db.execute(sql`CREATE SCHEMA IF NOT EXISTS nearbook`)
     await db.execute(sql`CREATE TABLE IF NOT EXISTS nearbook.api_usage (
@@ -54,6 +60,70 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     await cache().get('/usageTrend', { libCode: 1 }, provider, 60)
     expect(calls).toBe(1)
     expect((await quota().getStatus()).called).toBe(1)
+  })
+
+  it('coalesces daily misses and refreshes when the cached fetch predates KST midnight', async () => {
+    const fetch = jest.fn(async () => {
+      await new Promise((done) => setTimeout(done, 80))
+      return { response: { results: ['fixture'] } }
+    })
+    const first = await Promise.all(Array.from({ length: 10 }, () => detail(1, fetch)))
+    expect(first.every((entry) => !entry.cacheInfo?.stale)).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    // A rolling-TTL row fetched at today's midnight remains fresh even after its old TTL expires.
+    await db.execute(sql`UPDATE nearbook.provider_response_cache
+      SET fetched_at = ${midnight}, expires_at = statement_timestamp() - interval '1 second'`)
+    await expect(detail(1, fetch)).resolves.toMatchObject({ cacheInfo: { stale: false } })
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    // A fetch just before the boundary is stale even if a legacy TTL has not expired.
+    await db.execute(sql`UPDATE nearbook.provider_response_cache
+      SET fetched_at = ${midnight} - interval '1 microsecond', expires_at = statement_timestamp() + interval '1 hour'`)
+    await expect(detail(1, fetch)).resolves.toMatchObject({ cacheInfo: { stale: false } })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect((await quota().getStatus()).called).toBe(2)
+    expect(await db.execute(sql`SELECT expires_at = ${midnight} + interval '1 day' AS at_midnight
+      FROM nearbook.provider_response_cache`)).toEqual([{ at_midnight: true }])
+  })
+
+  it('keeps a failed detail attempt spent through KST midnight across cache owners', async () => {
+    const fetch = jest.fn().mockRejectedValueOnce(new Error('provider offline'))
+      .mockResolvedValue({ response: { results: [] } })
+    await expect(detail(1, fetch)).rejects.toThrow('provider offline')
+    expect(await db.execute(sql`SELECT retry_after = ${midnight} + interval '1 day' AS at_midnight,
+      lease_until IS NULL AS released, payload FROM nearbook.provider_response_cache`))
+      .toEqual([{ at_midnight: true, released: true, payload: null }])
+    await expect(detail(1, fetch)).rejects.toMatchObject({ status: 503 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    await db.execute(sql`UPDATE nearbook.provider_response_cache SET retry_after = ${midnight}`)
+    await expect(detail(1, fetch)).resolves.toMatchObject({ response: { results: [] } })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('limits distinct cold details across instances before spending quota and falls back to stale data', async () => {
+    const fetch = jest.fn().mockResolvedValue({ response: { results: ['fixture'] } })
+    await detail(1, fetch)
+    const outcomes = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => detail(i + 2, fetch)))
+    expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(2)
+    expect(fetch).toHaveBeenCalledTimes(3)
+    await expect(detail(1, fetch)).resolves.toMatchObject({ cacheInfo: { stale: false } })
+    const key = cache().key('/usageTrend', { libCode: 1, type: 'D' })
+    await db.execute(sql`UPDATE nearbook.provider_response_cache
+      SET fetched_at = ${midnight} - interval '1 second', expires_at = ${midnight} WHERE cache_key = ${key}`)
+    await expect(detail(1, fetch)).resolves.toMatchObject({ cacheInfo: { stale: true }, response: { results: ['fixture'] } })
+    await expect(detail(99, fetch)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect((await quota().getStatus()).called).toBe(3)
+  })
+
+  it('reserves at most half the regular daily refresh allowance for detail misses', async () => {
+    const fetch = jest.fn().mockResolvedValue({ response: { results: [] } })
+    await detail(1, fetch, 2)
+    await expect(detail(2, fetch, 2)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    await expect(quota(2).acquire('jeongbonaru', 'LOW', '/usageAnalysisList', 'refresh')).resolves.toBeGreaterThan(0)
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('shares the cache and lease across actual independent Node processes', async () => {

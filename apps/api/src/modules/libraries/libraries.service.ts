@@ -2,11 +2,14 @@ import { Injectable, NotFoundException, ServiceUnavailableException } from '@nes
 import { db, libraries, sql, eq, and, gte, lte, ilike, asc } from '@nearbook/db'
 import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
 import { JeongbonaruClient } from '../jeongbonaru/jeongbonaru.client'
+import type { JeongbonaruDocsResponse } from '../jeongbonaru/jeongbonaru.types'
 import { CacheService } from '../../common/cache.service'
 import { HomeCurationsService } from '../home-curations/home-curations.service'
 import { featuredNewArrivalsQuery } from './featured-new-arrivals.query'
 import { holdingFailure, holdingSummary, unknownHolding } from './holding-observation'
 import type { HoldingObservation, HoldingsResult, NearbyHolding } from '@nearbook/shared-types'
+
+const LIBRARY_POPULAR_PAGE_SIZE = 200
 
 @Injectable()
 export class LibrariesService {
@@ -187,13 +190,14 @@ export class LibrariesService {
   }
 
   async getPopularBooks(libraryId: number, limit = 20) {
+    if (limit <= 0) return []
     try {
-      const res = await this.jeongbonaruClient.get<any>('/loanItemSrch', {
+      const res = await this.jeongbonaruClient.getLibraryDetail<JeongbonaruDocsResponse>('/loanItemSrch', {
         libCode: libraryId,
         pageNo: 1,
-        pageSize: limit,
-      }, { priority: 'LOW' })
-      return res?.response?.docs?.map((d: any) => ({
+        pageSize: LIBRARY_POPULAR_PAGE_SIZE,
+      })
+      return (res.response?.docs ?? []).slice(0, Math.min(limit, LIBRARY_POPULAR_PAGE_SIZE)).map((d) => ({
         isbn: d.doc?.isbn13,
         title: d.doc?.bookname,
         author: d.doc?.authors,
@@ -201,7 +205,7 @@ export class LibrariesService {
         coverUrl: d.doc?.bookImageURL ?? null,
         loanCount: Number(d.doc?.loan_count ?? 0),
         cacheInfo: res.cacheInfo,
-      })) ?? []
+      }))
     } catch {
       throw new ServiceUnavailableException('도서관 인기 도서를 잠시 불러올 수 없습니다.')
     }
