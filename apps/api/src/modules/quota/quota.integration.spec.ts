@@ -29,9 +29,16 @@ import { ConfigService } from '@nestjs/config'
 import { db, sql } from '@nearbook/db'
 import { QuotaService } from './quota.service'
 import { QuotaBlockedError } from './quota.errors'
+import { AcquisitionScope } from './quota-policy'
 import { OperationsController } from '../operations/operations.controller'
 import { JobStatusService } from '../operations/job-status.service'
 import { SchedulerRegistry } from '@nestjs/schedule'
+import axios from 'axios'
+import { CacheService } from '../../common/cache/cache.service'
+import { JeongbonaruClient } from '../jeongbonaru/jeongbonaru.client'
+import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
+import { HomeCurationsService } from '../home-curations/home-curations.service'
+import { HomeCurationsCron } from '../home-curations/home-curations.cron'
 
 const suite = process.env.NEARBOOK_QUOTA_TEST_DATABASE_URL ? describe : describe.skip
 suite('durable quota: actual isolated PostgreSQL transactions', () => {
@@ -54,8 +61,11 @@ suite('durable quota: actual isolated PostgreSQL transactions', () => {
       sql`CREATE TABLE IF NOT EXISTS nearbook.category_curations (period_key text, fetched_at timestamp)`
     )
     await db.execute(
-      sql`CREATE TABLE IF NOT EXISTS nearbook.library_curations (section text, period_key text, fetched_at timestamp)`
+      sql`CREATE TABLE IF NOT EXISTS nearbook.library_curations
+        (section text, period_key text, fetched_at timestamp, library_id integer)`
     )
+    await db.execute(sql`ALTER TABLE nearbook.library_curations ADD COLUMN IF NOT EXISTS library_id integer`)
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS nearbook.libraries (id integer PRIMARY KEY)`)
   })
   beforeEach(async () => {
     await db.execute(sql`TRUNCATE nearbook.api_usage RESTART IDENTITY`)
@@ -105,6 +115,110 @@ suite('durable quota: actual isolated PostgreSQL transactions', () => {
       if (result.status === 'rejected') expect(result.reason).toBeInstanceOf(QuotaBlockedError)
     expect(await peers[0].getStatus()).toMatchObject({ called: 5, remaining: 0, mode: 'blocked' })
   })
+  it('reserves new arrivals after regular saturation and serializes mixed scopes under the same cap', async () => {
+    const settings = {
+      JEONGBONARU_REFRESH_DAILY_LIMIT: 6, JEONGBONARU_BACKFILL_DAILY_LIMIT: 2,
+      JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 2, JEONGBONARU_EXPLICIT_DAILY_LIMIT: 1,
+      JEONGBONARU_SSR_DAILY_LIMIT: 1, JEONGBONARU_DAILY_LIMIT: 8,
+    }
+    const peers = Array.from({ length: 2 }, () => new QuotaService(new ConfigService(settings)))
+    await peers[0].acquire('jeongbonaru', 'LOW', '/bookExist', 'refresh')
+    await peers[1].acquire('jeongbonaru', 'LOW', '/bookExist', 'refresh')
+    await expect(peers[0].acquire('jeongbonaru', 'LOW', '/bookExist', 'refresh'))
+      .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    const scopes: AcquisitionScope[] = ['curation_new', 'backfill', 'refresh', 'ssr', 'explicit']
+    const results = await Promise.allSettled(Array.from({ length: 30 }, (_, i) =>
+      peers[i % 2].acquire('jeongbonaru', 'HIGH', '/fixture', scopes[i % scopes.length])))
+    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(6)
+    for (const result of results)
+      if (result.status === 'rejected') expect(result.reason).toBeInstanceOf(QuotaBlockedError)
+    expect(await peers[1].getStatus()).toMatchObject({
+      called: 8, unresolved: 8, budgets: {
+        refresh: { called: 6, limit: 6 },
+        regularRefresh: { called: 2, limit: 2 },
+        newArrivals: { called: 2, limit: 2 },
+        backfill: { called: 2, limit: 2 },
+        explicit: { called: 1, limit: 1 },
+        ssr: { called: 1, limit: 1 },
+      },
+    })
+    const redistributed = new QuotaService(new ConfigService({
+      ...settings, JEONGBONARU_BACKFILL_DAILY_LIMIT: 1, JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 3,
+      JEONGBONARU_DAILY_LIMIT: 20,
+    }))
+    await expect(redistributed.acquire('jeongbonaru', 'LOW', '/newArrivalBook', 'curation_new'))
+      .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+  })
+  it('counts only current KST-day new-arrival attempts and enforces LOW and HIGH across scopes', async () => {
+    const reserved = new QuotaService(new ConfigService({ JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 2 }))
+    const dayStart = sql`(date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul') - interval '9 hours')`
+    await db.execute(sql`INSERT INTO nearbook.api_usage(provider, endpoint, status_code, created_at, acquisition_scope)
+      VALUES
+        ('jeongbonaru', '/newArrivalBook', 200, ${dayStart} - interval '1 microsecond', 'curation_new'),
+        ('jeongbonaru', '/newArrivalBook', 422, ${dayStart}, 'curation_new'),
+        ('jeongbonaru', '/newArrivalBook', 200, ${dayStart} + interval '1 day', 'curation_new')`)
+    await db.execute(sql`INSERT INTO nearbook.api_usage(provider, endpoint, status_code, created_at)
+      SELECT 'jeongbonaru', '/fixture', 200, ${dayStart} FROM generate_series(1, 474)`)
+    await expect(reserved.acquire('jeongbonaru', 'LOW', '/newArrivalBook', 'curation_new'))
+      .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_LOW' })
+    await reserved.acquire('jeongbonaru', 'HIGH', '/newArrivalBook', 'curation_new')
+    await expect(reserved.acquire('jeongbonaru', 'HIGH', '/newArrivalBook', 'curation_new'))
+      .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    await db.execute(sql`INSERT INTO nearbook.api_usage(provider, endpoint, status_code, created_at)
+      SELECT 'jeongbonaru', '/fixture', 200, ${dayStart} FROM generate_series(1, 24)`)
+    await expect(reserved.acquire('jeongbonaru', 'HIGH', '/srchBooks', 'backfill'))
+      .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_ALL' })
+    expect(await reserved.getStatus()).toMatchObject({
+      called: 500, failed: 1, unresolved: 1,
+      budgets: { refresh: { called: 2 }, newArrivals: { called: 2, limit: 2 } },
+    })
+  })
+  it('ranks registered libraries and stops a scheduled batch at 125 empty responses without replacing history', async () => {
+    await db.execute(sql`TRUNCATE nearbook.libraries, nearbook.library_curations`)
+    await db.execute(sql`INSERT INTO nearbook.libraries(id) SELECT n FROM generate_series(1, 150) n`)
+    await db.execute(sql`INSERT INTO nearbook.library_curations(section, period_key, fetched_at, library_id) VALUES
+      ('new_arrivals', '2026-10', timestamp '2026-10-01', 4),
+      ('new_arrivals', '2026-11', timestamp '2026-11-01', 4),
+      ('new_arrivals', '2026-12', timestamp '2026-12-01', 8),
+      ('new_arrivals', '2026-12', timestamp '2026-12-02', 999),
+      ('other', '2026-12', timestamp '2026-12-02', 3)`)
+    const config = new ConfigService({ JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 150, JEONGBONARU_API_KEY: 'fixture' })
+    const reserved = new QuotaService(config)
+    const complete = jest.spyOn(reserved, 'complete')
+    const get = jest.fn().mockResolvedValue({ data: { response: { docs: [] } } })
+    const axiosCreate = jest.spyOn(axios, 'create').mockReturnValue({ get } as never)
+    try {
+      const client = new JeongbonaruClient(config, reserved, {} as never)
+      client.onModuleInit()
+      const service = new HomeCurationsService(new JeongbonaruService(client, new CacheService()))
+      const jobs = new JobStatusService()
+      await new HomeCurationsCron(service, jobs, config).refreshFeaturedLibraryNewArrivals()
+      await Promise.all(complete.mock.results.map(({ value }) => value))
+      const calls = get.mock.calls.map(([endpoint, options]) => ({ endpoint, ...options.params }))
+      const ids = calls.map(({ libCode }) => libCode)
+      expect(ids.slice(0, 2)).toEqual([8, 4])
+      expect(ids).not.toContain(999)
+      expect(new Set(ids).size).toBe(125)
+      const result = jobs.getStatus()['curation:new-arrivals']
+      expect(calls).toHaveLength(125)
+      expect(calls.every(({ endpoint, searchDt }) =>
+        endpoint === '/newArrivalBook' && searchDt === result.periodKey)).toBe(true)
+      expect(result).toMatchObject({
+        state: 'empty', count: 0, librariesSaved: 0, candidatesExamined: 125, candidateLimitReached: true,
+      })
+      expect(await db.execute(sql`SELECT count(*)::int AS count FROM nearbook.library_curations`))
+        .toEqual([{ count: 5 }])
+      expect(await reserved.getStatus()).toMatchObject({
+        called: 125, succeeded: 125, budgets: {
+          refresh: { called: 125, limit: 300 },
+          regularRefresh: { called: 0, limit: 100 },
+          newArrivals: { called: 125, limit: 150 },
+        },
+      })
+    } finally {
+      axiosCreate.mockRestore()
+    }
+  }, 15000)
   it('stops LOW at 475 but leaves exactly 25 calls for HIGH, then blocks all at 500', async () => {
     await db.execute(sql`INSERT INTO nearbook.api_usage(provider, endpoint, status_code)
       SELECT 'jeongbonaru', '/bookExist', 200 FROM generate_series(1, 474)`)
@@ -167,7 +281,8 @@ suite('durable quota: actual isolated PostgreSQL transactions', () => {
       sql`INSERT INTO nearbook.category_curations VALUES ('2026-10', '2026-10-15 03:35:00')`
     )
     await db.execute(
-      sql`INSERT INTO nearbook.library_curations VALUES ('new_arrivals', '2026-10', '2026-10-15 03:40:00')`
+      sql`INSERT INTO nearbook.library_curations(section, period_key, fetched_at)
+        VALUES ('new_arrivals', '2026-10', '2026-10-15 03:40:00')`
     )
     const result = await new OperationsController(
       quota,

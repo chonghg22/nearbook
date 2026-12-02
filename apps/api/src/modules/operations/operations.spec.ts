@@ -45,7 +45,7 @@ describe('operational policy and runtime evidence', () => {
   })
   it('reserves part of refresh for metadata without changing explicit or SSR defaults', () => {
     expect(acquisitionBudgets(new ConfigService())).toEqual({
-      refresh: 300, regularRefresh: 250, backfill: 50, explicit: 50, ssr: 0,
+      refresh: 300, regularRefresh: 250, backfill: 50, curation_new: 0, explicit: 50, ssr: 0,
     })
     expect(acquisitionBudgets(new ConfigService({
       JEONGBONARU_REFRESH_DAILY_LIMIT: '100', JEONGBONARU_BACKFILL_DAILY_LIMIT: '0',
@@ -53,6 +53,15 @@ describe('operational policy and runtime evidence', () => {
     expect(() => acquisitionBudgets(new ConfigService({
       JEONGBONARU_REFRESH_DAILY_LIMIT: '10', JEONGBONARU_BACKFILL_DAILY_LIMIT: '11',
     }))).toThrow('QUOTA_ACCOUNTING_UNAVAILABLE')
+  })
+  it('reserves the new-arrivals share within refresh and rejects an invalid split', () => {
+    const budgets = (value: string) =>
+      acquisitionBudgets(new ConfigService({ JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: value }))
+    expect(budgets('125')).toMatchObject({ refresh: 300, regularRefresh: 125, backfill: 50, curation_new: 125 })
+    expect(budgets('250')).toMatchObject({ regularRefresh: 0, curation_new: 250 })
+    for (const value of ['251', '-1', '1.5', 'invalid']) {
+      expect(() => budgets(value)).toThrow('QUOTA_ACCOUNTING_UNAVAILABLE')
+    }
   })
   it.each([
     [399, 'normal'],
@@ -279,7 +288,30 @@ describe('curation refresh: LOW priority, empty vs failure, no replacement on fa
       refreshed: false,
       reason: 'upstream-or-storage',
     })
-    expect(mock.getLibraryNewArrivalBooks).toHaveBeenCalledWith(111314, 40, '2026-10', 'LOW')
+    expect(mock.getLibraryNewArrivalBooks).toHaveBeenCalledWith(111314, 40, '2026-10', 'LOW', 'refresh')
+  })
+  it('uses the existing refresh at zero and limits a reserved run to twelve successful libraries', async () => {
+    const jobs = new JobStatusService()
+    const legacy = jest.spyOn(service, 'refreshFeaturedLibraryNewArrivals').mockResolvedValue({
+      refreshed: 0, count: 0, skipped: 0, periodKey: '2026-12', reason: 'empty',
+    })
+    const refresh = jest.spyOn(service, 'refreshLibraryNewArrivals').mockResolvedValue({
+      refreshed: true, count: 2, libraryId: 1, periodKey: '2026-12',
+    })
+    ;(db.execute as jest.Mock).mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({ id: i + 1 })))
+    const run = (limit: number) => new HomeCurationsCron(service, jobs, new ConfigService({
+      JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: limit,
+    })).refreshFeaturedLibraryNewArrivals()
+    await run(0)
+    expect(legacy).toHaveBeenCalledWith(40, 12)
+    expect(refresh).not.toHaveBeenCalled()
+    await run(125)
+    expect(legacy).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(12)
+    expect(refresh).toHaveBeenLastCalledWith(12, 40, expect.stringMatching(/^\d{4}-\d{2}$/), 'curation_new')
+    expect(jobs.getStatus()['curation:new-arrivals']).toMatchObject({
+      state: 'success', count: 24, librariesSaved: 12, candidatesExamined: 12, candidateLimitReached: false,
+    })
   })
   it('halts category fan-out as soon as quota is blocked and records blocked rather than empty', async () => {
     mock.getLoanItemBooks.mockRejectedValue(new QuotaBlockedError('QUOTA_BLOCKED_LOW'))

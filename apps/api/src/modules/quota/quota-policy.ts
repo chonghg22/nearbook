@@ -5,7 +5,7 @@ import { QuotaAccountingUnavailableError } from './quota.errors'
 export const VERIFIED_ACCOUNT_LIMIT = 500
 export type Priority = 'HIGH' | 'LOW'
 export type QuotaMode = 'normal' | 'warn' | 'critical' | 'blocked'
-export type AcquisitionScope = 'refresh' | 'backfill' | 'explicit' | 'ssr'
+export type AcquisitionScope = 'refresh' | 'backfill' | 'curation_new' | 'explicit' | 'ssr'
 
 export function acquisitionBudgets(config: ConfigService) {
   const limit = (key: string, fallback: number, max = VERIFIED_ACCOUNT_LIMIT) => {
@@ -16,10 +16,12 @@ export function acquisitionBudgets(config: ConfigService) {
   }
   const refresh = limit('JEONGBONARU_REFRESH_DAILY_LIMIT', 300)
   const backfill = limit('JEONGBONARU_BACKFILL_DAILY_LIMIT', Math.min(50, Math.floor(refresh / 6)), refresh)
+  const newArrivals = limit('JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT', 0, refresh - backfill)
   return {
     refresh,
     backfill,
-    regularRefresh: refresh - backfill,
+    curation_new: newArrivals,
+    regularRefresh: refresh - backfill - newArrivals,
     explicit: limit('JEONGBONARU_EXPLICIT_DAILY_LIMIT', 50),
     ssr: limit('JEONGBONARU_SSR_DAILY_LIMIT', 0),
   }
