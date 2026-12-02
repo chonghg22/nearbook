@@ -27,7 +27,7 @@ export class QuotaService {
     const budget = priority === 'LOW' ? policy.lowPriorityLimit : policy.limit
     const scopes = acquisitionBudgets(this.config)
     const scopedBudget = scope === 'refresh' ? scopes.regularRefresh : scope ? scopes[scope] : policy.limit
-    const refreshScope = scope === 'refresh' || scope === 'backfill'
+    const refreshScope = scope === 'refresh' || scope === 'backfill' || scope === 'curation_new'
     const dayStart = sql`(date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul') - interval '9 hours')`
     const nowUtc = sql`(statement_timestamp() AT TIME ZONE 'UTC')`
     const lastMinute = sql`(${nowUtc} - interval '1 minute')`
@@ -54,7 +54,7 @@ export class QuotaService {
           WITH usage AS (
             SELECT count(*)::int AS called,
               count(*) FILTER (WHERE acquisition_scope = ${scope ?? null})::int AS scoped_called,
-              count(*) FILTER (WHERE acquisition_scope IN ('refresh', 'backfill'))::int AS refresh_called,
+              count(*) FILTER (WHERE acquisition_scope IN ('refresh', 'backfill', 'curation_new'))::int AS refresh_called,
               ${libraryDetailBlocked} AS library_detail_blocked
             FROM nearbook.api_usage
             WHERE provider = ${provider} AND cached_hit = false
@@ -119,6 +119,7 @@ export class QuotaService {
           count(*) FILTER (WHERE status_code IS NULL OR status_code = 0)::int AS unresolved,
           count(*) FILTER (WHERE acquisition_scope = 'refresh')::int AS refresh_called,
           count(*) FILTER (WHERE acquisition_scope = 'backfill')::int AS backfill_called,
+          count(*) FILTER (WHERE acquisition_scope = 'curation_new')::int AS new_arrivals_called,
           count(*) FILTER (WHERE acquisition_scope = 'explicit')::int AS explicit_called,
           count(*) FILTER (WHERE acquisition_scope = 'ssr')::int AS ssr_called,
           to_char(statement_timestamp() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS day_key
@@ -134,6 +135,7 @@ export class QuotaService {
         day_key: string
         refresh_called?: unknown
         backfill_called?: unknown
+        new_arrivals_called?: unknown
         explicit_called?: unknown
         ssr_called?: unknown
       }
@@ -150,6 +152,7 @@ export class QuotaService {
       const limits = acquisitionBudgets(this.config)
       const regularCalled = Number(row.refresh_called ?? 0)
       const backfillCalled = Number(row.backfill_called ?? 0)
+      const newArrivalsCalled = Number(row.new_arrivals_called ?? 0)
       const status = {
         provider: 'jeongbonaru',
         ...policy,
@@ -165,9 +168,10 @@ export class QuotaService {
         observedAt: new Date().toISOString(),
         source: 'database',
         budgets: {
-          refresh: { called: regularCalled + backfillCalled, limit: limits.refresh },
+          refresh: { called: regularCalled + backfillCalled + newArrivalsCalled, limit: limits.refresh },
           regularRefresh: { called: regularCalled, limit: limits.regularRefresh },
           backfill: { called: backfillCalled, limit: limits.backfill },
+          newArrivals: { called: newArrivalsCalled, limit: limits.curation_new },
           explicit: { called: Number(row.explicit_called ?? 0), limit: limits.explicit },
           ssr: { called: Number(row.ssr_called ?? 0), limit: limits.ssr },
         },

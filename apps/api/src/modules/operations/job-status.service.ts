@@ -13,6 +13,9 @@ type RefreshResult = {
   refreshed: boolean | number
   count?: number
   skipped?: number
+  librariesSaved?: number
+  candidatesExamined?: number
+  candidateLimitReached?: boolean
   periodKey?: string
   reason?: string
 }
@@ -22,6 +25,9 @@ type RunState = {
   finishedAt: string | null
   durationMs: number | null
   count: number | null
+  librariesSaved?: number
+  candidatesExamined?: number
+  candidateLimitReached?: boolean
   periodKey: string | null
   lastSuccessAt: string | null
   reason: string | null
@@ -59,6 +65,11 @@ export class JobStatusService {
     try {
       const result = await task()
       current.count = typeof result.count === 'number' ? result.count : null
+      if (result.candidatesExamined !== undefined) {
+        current.librariesSaved = result.librariesSaved
+        current.candidatesExamined = result.candidatesExamined
+        current.candidateLimitReached = result.candidateLimitReached
+      }
       current.periodKey = result.periodKey ?? null
       current.state =
         result.refreshed === true || (typeof result.refreshed === 'number' && result.refreshed > 0)

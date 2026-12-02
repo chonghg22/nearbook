@@ -40,6 +40,9 @@ type NewArrivalBookItem = BookItem & {
   category?: string | null
 }
 
+const NEW_ARRIVALS_CANDIDATE_LIMIT = 125
+const NEW_ARRIVALS_LIBRARY_TARGET = 12
+
 export const BOOK_CATEGORY_GROUPS = [
   // KDC 대분류 (기존)
   { code: '8', name: '문학', description: '소설, 시, 에세이 등 문학 분야 인기 도서' },
@@ -423,6 +426,63 @@ export class HomeCurationsService {
         break
     }
 
+    return this.summarizeLibraryNewArrivals(results, periodKey)
+  }
+
+  async refreshReservedLibraryNewArrivals(dailyLimit: number) {
+    const day = this.getTodayInKst()
+    const periodKey = day.slice(0, 7)
+    const limit = Math.min(dailyLimit, NEW_ARRIVALS_CANDIDATE_LIMIT)
+    const candidates = await db.execute(sql`
+      WITH latest AS (
+        SELECT library_id, max(fetched_at) AS saved_at
+        FROM nearbook.library_curations
+        WHERE section = 'new_arrivals'
+        GROUP BY library_id
+      ), ranked AS (
+        SELECT l.id, latest.saved_at,
+          row_number() OVER (PARTITION BY latest.saved_at IS NULL ORDER BY l.id) - 1 AS position,
+          count(*) OVER (PARTITION BY latest.saved_at IS NULL) AS group_size,
+          count(latest.saved_at) OVER () AS history_count
+        FROM nearbook.libraries l
+        LEFT JOIN latest ON latest.library_id = l.id
+      )
+      SELECT id FROM ranked
+      ORDER BY saved_at DESC NULLS LAST,
+        CASE WHEN saved_at IS NULL THEN
+          -- Advance by the available slots each KST day and wrap through the untried group.
+          (position + group_size - (
+            (${day}::date - date '1970-01-01') * greatest(0, ${limit}::integer - history_count)
+          ) % group_size) % group_size
+        ELSE position END
+      LIMIT ${limit}
+    `)
+
+    const results = []
+    let librariesSaved = 0
+    for (const { id } of candidates) {
+      const result = await this.refreshLibraryNewArrivals(Number(id), 40, periodKey, 'curation_new')
+      results.push(result)
+      if (result.refreshed) librariesSaved++
+      if (
+        librariesSaved >= NEW_ARRIVALS_LIBRARY_TARGET ||
+        result.reason === 'quota' ||
+        result.reason === 'accounting-unavailable'
+      ) break
+    }
+
+    return {
+      ...this.summarizeLibraryNewArrivals(results, periodKey),
+      librariesSaved,
+      candidatesExamined: results.length,
+      candidateLimitReached: results.length === limit,
+    }
+  }
+
+  private summarizeLibraryNewArrivals(
+    results: Awaited<ReturnType<HomeCurationsService['refreshLibraryNewArrivals']>>[],
+    periodKey: string
+  ) {
     return {
       refreshed: results.filter((result) => result.refreshed).length,
       skipped: results.filter((result) => !result.refreshed).length,
@@ -440,14 +500,16 @@ export class HomeCurationsService {
   async refreshLibraryNewArrivals(
     libraryId: number,
     limit = 40,
-    periodKey = this.getCurrentMonthInKst()
+    periodKey = this.getCurrentMonthInKst(),
+    scope: 'refresh' | 'curation_new' = 'refresh'
   ) {
     try {
       const books: NewArrivalBookItem[] = await this.jeongbonaru.getLibraryNewArrivalBooks(
         libraryId,
         limit,
         periodKey,
-        'LOW'
+        'LOW',
+        scope
       )
       if (books.length === 0) {
         this.logger.warn(

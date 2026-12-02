@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import { Cron } from '@nestjs/schedule'
 import { HomeCurationsService } from './home-curations.service'
 import { JobStatusService, CURATION_JOBS } from '../operations/job-status.service'
+import { acquisitionBudgets } from '../quota/quota-policy'
 
 @Injectable()
 export class HomeCurationsCron {
   constructor(
     private readonly homeCurations: HomeCurationsService,
-    private readonly jobs: JobStatusService
+    private readonly jobs: JobStatusService,
+    private readonly config: ConfigService
   ) {}
 
   @Cron(CURATION_JOBS['curation:loan'], { name: 'curation:loan', timeZone: 'Asia/Seoul' })
@@ -36,8 +39,11 @@ export class HomeCurationsCron {
     timeZone: 'Asia/Seoul',
   })
   async refreshFeaturedLibraryNewArrivals() {
-    await this.jobs.run('curation:new-arrivals', () =>
-      this.homeCurations.refreshFeaturedLibraryNewArrivals(40, 12)
-    )
+    await this.jobs.run('curation:new-arrivals', () => {
+      const limit = acquisitionBudgets(this.config).curation_new
+      return limit > 0
+        ? this.homeCurations.refreshReservedLibraryNewArrivals(limit)
+        : this.homeCurations.refreshFeaturedLibraryNewArrivals(40, 12)
+    })
   }
 }

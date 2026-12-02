@@ -310,7 +310,8 @@ export class JeongbonaruService {
     libCode: string | number,
     limit = 20,
     searchDt?: string,
-    priority: Priority = 'HIGH'
+    priority: Priority = 'HIGH',
+    scope: 'refresh' | 'curation_new' = 'refresh'
   ) {
     const cacheKey = `new-arrivals:${libCode}:${searchDt ?? 'current'}:${limit}`
     const cached = this.cache.get<any[]>(cacheKey)
@@ -327,7 +328,7 @@ export class JeongbonaruService {
           libCode,
           searchDt: month,
         },
-        { priority }
+        { priority, scope }
       )
 
       const rows = (response.response?.docs ?? [])

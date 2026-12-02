@@ -41,13 +41,14 @@ DB lease는40초이며 HTTP timeout 상한30초보다 길다. 같은 키는 한 
 | 설정 | 시작값 | 범위 |
 |---|---:|---|
 | `JEONGBONARU_DAILY_LIMIT` | 기존500 | 기존 검증 상한500 유지 |
-| `JEONGBONARU_REFRESH_DAILY_LIMIT` | 300 | 일반 갱신과 미취득 채우기를 합한 하루 예약 상한 |
+| `JEONGBONARU_REFRESH_DAILY_LIMIT` | 300 | 일반 갱신, 미취득 채우기, 신착 큐레이션 전용 몫을 합한 하루 예약 상한 |
 | `JEONGBONARU_BACKFILL_DAILY_LIMIT` | 50 | refresh 안의 미취득 채우기 몫. 미설정 시 refresh의 1/6(내림), 최대 50이며 0이면 배치를 중지한다 |
+| `JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT` | 0 | refresh 안의 03:40 KST 신착 큐레이션 전용 몫. 0이면 기존 일반 갱신 경로를 사용한다 |
 | `JEONGBONARU_EXPLICIT_DAILY_LIMIT` | 50 | 로그인 사용자의 명시 메타데이터 취득 하루 예약 상한 |
 | `JEONGBONARU_SSR_DAILY_LIMIT` | 0 | 공개 읽기·SSR·metadata·ISBN 검색의 새 메타데이터 취득 상한. 0 유지를 권고 |
 | `BOOK_BACKFILL_SITEMAP_URL` | 운영 사이트맵 | 배치가 읽을 사이트맵. 실패하면 저장된 인기와 최근 조회 후보를 사용한다 |
 
-scope 상한은 0~500 정수이며, 미취득 채우기 몫은 refresh 총량 이하다. 상태 `/naru/status`와 `/operations/status`에서 `budgets.refresh`는 합계이고 `budgets.regularRefresh`와 `budgets.backfill`이 하위 몫이다. `budgets.explicit`과 `budgets.ssr`도 각각 확인할 수 있다. 기존 scope 미지정 장부는 전체 한도에 포함한다.
+scope 상한은 0~500 정수이며, 미취득 채우기와 신착의 전용 몫 합계는 refresh 총량 이하다. 상태 `/naru/status`와 `/operations/status`에서 `budgets.refresh`는 `budgets.regularRefresh`, `budgets.backfill`, `budgets.newArrivals`의 합계다. `budgets.explicit`과 `budgets.ssr`도 각각 확인할 수 있다. 기존 scope 미지정 장부는 전체 한도에 포함한다.
 
 일반 갱신에는 도서관·분석 갱신, 정기 큐레이션, 검색 보충, 보유 조회가 포함된다. 기본 몫은 일반 250, 미취득 50이며 서로 차용하지 않는다. 저장된 큐레이션·메타데이터와 성공 shared cache는 계속 읽을 수 있다. scope 예산이 남아 있어도 전체 LOW/HIGH 한도가 우선한다.
 
