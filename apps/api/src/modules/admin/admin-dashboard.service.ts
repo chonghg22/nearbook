@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common'
-import { count, db, desc, eq, feedback, notices, sql, users } from '@nearbook/db'
+import { count, db, desc, feedback, notices, sql, users } from '@nearbook/db'
 import { NotificationsService } from '../notifications/notifications.service'
 
 @Injectable()
