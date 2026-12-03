@@ -23,6 +23,7 @@ import { HealthModule } from './modules/health/health.module'
 import { AnalyticsModule } from './modules/analytics/analytics.module'
 import { CommonModule } from './common/common.module'
 import { CacheModule } from './common/cache/cache.module'
+import { AdminModule } from './modules/admin/admin.module'
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { CacheModule } from './common/cache/cache.module'
     FeedbackModule,
     AnalyticsModule,
     NotificationsModule,
+    AdminModule,
     WebhooksModule,
     HealthModule,
   ],

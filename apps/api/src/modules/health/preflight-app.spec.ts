@@ -38,10 +38,26 @@ describe('actual AppModule preflight wiring', () => {
         status: 'ready', schedulerEnabled: false, checks: { database: true, search: true },
       })
       expect((await request(app.getHttpServer()).get('/health')).body.status).toBe('ok')
+      for (const route of [
+        '/admin/dashboard',
+        '/admin/users/1',
+        '/admin/libraries/1',
+        '/admin/feedback/1',
+        '/admin/notices/1',
+        '/admin/operations/notifications/health',
+      ]) {
+        const adminResponse = await request(app.getHttpServer()).get(route)
+        expect(adminResponse.status).toBe(401)
+        expect(adminResponse.headers['cache-control']).toBe('no-store')
+      }
+      expect((await request(app.getHttpServer()).post('/admin/notices')).status).toBe(401)
+      expect((await request(app.getHttpServer()).patch('/admin/notices/1/publish')).status).toBe(401)
+      expect((await request(app.getHttpServer()).patch('/admin/feedback/1/status')).status).toBe(401)
+      expect((await request(app.getHttpServer()).post('/admin/operations/notifications/wishlist-digest')).status).toBe(401)
     } finally {
       await app.close()
       if (prior === undefined) delete process.env.API_SCHEDULER_ENABLED
       else process.env.API_SCHEDULER_ENABLED = prior
     }
-  })
+  }, 30_000)
 })
