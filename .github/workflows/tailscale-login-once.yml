@@ -1,0 +1,16 @@
+name: tailscale-login-once
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  login:
+    runs-on: [self-hosted, nearbook]
+    timeout-minutes: 5
+    steps:
+      - name: tailscale up (get login URL)
+        continue-on-error: true
+        run: sudo -n tailscale up --advertise-exit-node --timeout=30s 2>&1 || true
+      - name: tailscale status
+        continue-on-error: true
+        run: tailscale status 2>&1 || true
