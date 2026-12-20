@@ -86,15 +86,23 @@ describe('getBookOwnership scope routing', () => {
   })
 
   it('env 0: user lookups keep the legacy call (default refresh scope)', async () => {
-    await new JeongbonaruService({ get } as never, cache as never, config()).getBookOwnership(isbn, 1)
+    await new JeongbonaruService({ get } as never, cache as never, config())
+      .getBookOwnership(isbn, 1, 'HIGH', { userRequest: true })
     expect(get).toHaveBeenCalledWith('/bookExist', { isbn13: isbn, libCode: 1 }, { timeoutMs: 5000 })
   })
 
   it('env > 0: user lookups spend the dedicated holdings scope', async () => {
     const service = new JeongbonaruService({ get } as never, cache as never,
       config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 120 }))
-    await service.getBookOwnership(isbn, 1)
+    await service.getBookOwnership(isbn, 1, 'HIGH', { userRequest: true })
     expect(get).toHaveBeenCalledWith('/bookExist', { isbn13: isbn, libCode: 1 }, { timeoutMs: 5000, scope: 'holdings' })
+  })
+
+  it('non-user callers (wishlist digest cron) stay on refresh even when holdings is enabled', async () => {
+    const service = new JeongbonaruService({ get } as never, cache as never,
+      config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 120 }))
+    await service.getBookOwnership(isbn, 1)
+    expect(get).toHaveBeenCalledWith('/bookExist', { isbn13: isbn, libCode: 1 }, { timeoutMs: 5000 })
   })
 
   it('batch (LOW) lookups stay on the refresh path even when holdings is enabled', async () => {
@@ -168,7 +176,8 @@ describe('crawler requests are cache-only end to end', () => {
       Array.from({ length: 3 }, (_, i) => ({ id: 111000 + i, name: `도서관${i}`, region: '서울특별시', distanceKm: i })))
     const result = await service.getNearbyHoldings(37, 127, isbn, 5, { cacheOnly: true })
     expect(upstream.getLibrariesByBook).toHaveBeenCalledWith(isbn, expect.anything(), 200, { cacheOnly: true })
-    for (const call of upstream.getBookOwnership.mock.calls) expect(call).toEqual([isbn, expect.any(String), 'HIGH', { cacheOnly: true }])
+    for (const call of upstream.getBookOwnership.mock.calls)
+      expect(call).toEqual([isbn, expect.any(String), 'HIGH', { cacheOnly: true, userRequest: true }])
     expect(result.holdings).toMatchObject({ checkedCount: 0, unknownCount: 3, notHeldCount: 0 })
   })
 

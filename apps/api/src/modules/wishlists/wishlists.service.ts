@@ -100,7 +100,7 @@ export class WishlistsService {
     const library = await assertSelection()
     let observation
     try {
-      const result = await this.jeongbonaru.getBookOwnership(isbn, String(library.id))
+      const result = await this.jeongbonaru.getBookOwnership(isbn, String(library.id), 'HIGH', { userRequest: true })
       observation = result?.availability ?? unknownHolding('invalid-response')
     } catch (error) {
       observation = holdingFailure(error)

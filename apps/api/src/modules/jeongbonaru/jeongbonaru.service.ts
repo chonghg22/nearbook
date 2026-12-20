@@ -225,15 +225,15 @@ export class JeongbonaruService {
 
   /**
    * 도서관 보유 정보 (5분 캐시).
-   * - 사용자 요청(HIGH)은 JEONGBONARU_HOLDINGS_DAILY_LIMIT > 0이면 전용 `holdings` 예산을 쓴다.
-   *   0(기본)이면 기존처럼 일반 갱신(refresh) 예산을 쓴다. 배치(LOW)는 항상 기존 경로.
+   * - userRequest(책 상세·찜 화면의 사용자 요청)는 JEONGBONARU_HOLDINGS_DAILY_LIMIT > 0이면 전용
+   *   `holdings` 예산을 쓴다. 0(기본)이거나 배치·알림 등 그 밖의 호출은 기존처럼 일반 갱신(refresh).
    * - cacheOnly(크롤러)는 캐시에 없으면 외부 호출 없이 실패한다.
    */
   async getBookOwnership(
     isbn: string,
     libCode: string | number,
     priority: Priority = 'HIGH',
-    options: { cacheOnly?: boolean } = {}
+    options: { cacheOnly?: boolean; userRequest?: boolean } = {}
   ): Promise<any> {
     // Versioned key avoids treating old untimestamped/raw snapshots as current.
     const cacheKey = `loan:v2:${isbn}:${libCode}`
@@ -241,7 +241,7 @@ export class JeongbonaruService {
     if (cached) return cached
     if (options.cacheOnly) throw new Error(CACHE_ONLY_MISS)
 
-    const scope = priority === 'HIGH' ? this.holdingsScope() : undefined
+    const scope = options.userRequest && priority === 'HIGH' ? this.holdingsScope() : undefined
     const result = await this.client.get<any>(
       '/bookExist',
       {

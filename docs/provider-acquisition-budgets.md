@@ -51,7 +51,7 @@ DB lease는40초이며 HTTP timeout 상한30초보다 길다. 같은 키는 한 
 
 scope 상한은 0~500 정수이며, 미취득 채우기와 신착의 전용 몫 합계는 refresh 총량 이하다. 상태 `/naru/status`와 `/operations/status`에서 `budgets.refresh`는 `budgets.regularRefresh`, `budgets.backfill`, `budgets.newArrivals`의 합계다. `budgets.explicit`과 `budgets.ssr`도 각각 확인할 수 있다. `budgets.holdings`는 `called`, 적용 `limit`, 설정값 `configured`, 현재 시각까지 풀린 `releasedNow`를 보여준다. holdings는 refresh 합계에 들어가지 않는다. 기존 scope 미지정 장부는 전체 한도에 포함한다.
 
-일반 갱신에는 도서관·분석 갱신, 정기 큐레이션, 검색 보충, 보유 조회가 포함된다. 단 `JEONGBONARU_HOLDINGS_DAILY_LIMIT`가 0보다 크면 사용자 보유 조회(HIGH)는 `holdings` 몫을 쓰고, 찜 알림·대기 조회 배치(LOW)의 보유 조회와 보유 색인 `/libSrchByBook`은 계속 일반 갱신을 쓴다. 기본 몫은 일반 250, 미취득 50이며 서로 차용하지 않는다. 저장된 큐레이션·메타데이터와 성공 shared cache는 계속 읽을 수 있다. scope 예산이 남아 있어도 전체 LOW/HIGH 한도가 우선한다.
+일반 갱신에는 도서관·분석 갱신, 정기 큐레이션, 검색 보충, 보유 조회가 포함된다. 단 `JEONGBONARU_HOLDINGS_DAILY_LIMIT`가 0보다 크면 책 상세·찜 화면의 사용자 보유 조회는 `holdings` 몫을 쓰고, 찜 알림 cron·대기 조회 배치의 보유 조회와 보유 색인 `/libSrchByBook`은 계속 일반 갱신을 쓴다. 기본 몫은 일반 250, 미취득 50이며 서로 차용하지 않는다. 저장된 큐레이션·메타데이터와 성공 shared cache는 계속 읽을 수 있다. scope 예산이 남아 있어도 전체 LOW/HIGH 한도가 우선한다.
 
 ## 크롤러
 

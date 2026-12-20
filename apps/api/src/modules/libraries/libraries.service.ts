@@ -68,7 +68,7 @@ export class LibrariesService {
     const result: NearbyHolding[] = await Promise.all(prioritized.slice(0, 10).map(async (lib) => {
       let observation: HoldingObservation
       try {
-        const response = await this.jeongbonaru.getBookOwnership(isbn, String(lib.id), 'HIGH', options)
+        const response = await this.jeongbonaru.getBookOwnership(isbn, String(lib.id), 'HIGH', { ...options, userRequest: true })
         observation = response?.availability ?? unknownHolding('invalid-response')
       } catch (error) {
         observation = holdingFailure(error)
@@ -110,7 +110,7 @@ export class LibrariesService {
 
   async checkOwnership(isbn: string, libraryId: number): Promise<boolean | null> {
     try {
-      const res = await this.jeongbonaru.getBookOwnership(isbn, String(libraryId))
+      const res = await this.jeongbonaru.getBookOwnership(isbn, String(libraryId), 'HIGH', { userRequest: true })
       return res?.availability?.hasBook ?? null
     } catch {
       return null
