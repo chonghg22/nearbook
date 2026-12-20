@@ -93,6 +93,16 @@ export class LibrariesController {
     return { data }
   }
 
+  @Get(':id/regional-popular')
+  @ApiOperation({ summary: '같은 지역 인기도서 (캐시·저장 자료만, 정보나루 호출 없음)' })
+  async getLibraryRegionalPopular(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+  ) {
+    const data = await this.service.getRegionalPopularBooks(id, limit)
+    return { data }
+  }
+
   @Get(':id/recent')
   @ApiOperation({ summary: '도서관별 최근 30일 신간' })
   async getLibraryRecent(

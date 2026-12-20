@@ -10,6 +10,6 @@ import { BookAcquisitionLimiter } from './book-acquisition-limiter.service'
   imports: [QuotaModule],
   controllers: [JeongbonaruProxyController],
   providers: [JeongbonaruClient, JeongbonaruService, ProviderCacheService, BookAcquisitionLimiter],
-  exports: [JeongbonaruService, JeongbonaruClient, BookAcquisitionLimiter],
+  exports: [JeongbonaruService, JeongbonaruClient, ProviderCacheService, BookAcquisitionLimiter],
 })
 export class JeongbonaruModule {}

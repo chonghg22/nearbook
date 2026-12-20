@@ -55,6 +55,8 @@ const server = createServer(async (req, res) => {
   if (path === `/books/${isbn}/holdings`) return send(holdings())
   if (path === `/books/${isbn}/analysis`) return send({ data: {} })
   if (path === '/libraries/111314') return send({ data: library })
+  if (path === '/libraries/111314/regional-popular') return send({ data: { scope: 'sigungu', regionLabel: '서울특별시 중구',
+    libraryCount: 2, fetchedAt: new Date().toISOString(), books: [{ isbn, title: book.title, author: book.author, coverUrl: null }] } })
   if (path === '/libraries') return send({ data: directory })
   if (path === '/libraries/near' || path === '/libraries/by-region') return send({ data: [library] })
   if (path.startsWith('/me/') || path === '/wishlists' || path.startsWith('/wishlists/')) {
