@@ -41,6 +41,31 @@ export class ProviderCacheService {
     return row?.payload != null && row.fresh ? this.value<T>(row) : undefined
   }
 
+  /**
+   * Cache-only bulk read: returns stored successful payloads (fresh or stale, newer than maxAgeDays)
+   * for the given param sets. Never claims a lease or calls the provider.
+   */
+  async peekMany<T>(
+    endpoint: string,
+    paramSets: Array<Record<string, unknown>>,
+    maxAgeDays: number
+  ): Promise<Array<{ index: number; value: CachedResponse<T> }>> {
+    if (!paramSets.length) return []
+    const keys = paramSets.map((params) => this.key(endpoint, params))
+    const rows = (await db.execute(sql`SELECT cache_key, payload, fetched_at, true AS fresh
+      FROM nearbook.provider_response_cache
+      WHERE cache_key IN (${sql.join(keys.map((key) => sql`${key}`), sql`, `)})
+        AND payload IS NOT NULL AND fetched_at IS NOT NULL
+        AND fetched_at > statement_timestamp() - ${maxAgeDays} * interval '1 day'`)) as unknown as Array<
+      Row & { cache_key: string }
+    >
+    const byKey = new Map(rows.map((row) => [row.cache_key, row]))
+    return keys.flatMap((key, index) => {
+      const row = byKey.get(key)
+      return row ? [{ index, value: this.value<T>(row) }] : []
+    })
+  }
+
   private value<T>(row: Row): CachedResponse<T> {
     return { ...(row.payload as T), cacheInfo: {
       fetchedAt: new Date(row.fetched_at!).toISOString(), stale: !row.fresh,

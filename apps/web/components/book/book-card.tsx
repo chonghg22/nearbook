@@ -12,11 +12,13 @@ interface BookCardProps {
   availableCount?: number | undefined
   totalCount?: number | undefined
   status?: Status | undefined
+  /** 제목 아래 짧은 보조 문구(예: "1·3·4권 함께 인기") */
+  note?: string | null | undefined
 }
 
 export function BookCard({
   isbn, title, author, publisher,
-  coverUrl, availableCount, totalCount, status,
+  coverUrl, availableCount, totalCount, status, note,
 }: BookCardProps) {
   const hasCoverUrl = typeof coverUrl === 'string' && coverUrl.trim().length > 0
   const displayCoverUrl = hasCoverUrl ? coverUrl : undefined
@@ -56,6 +58,11 @@ export function BookCard({
                 <span className="text-subtle-foreground"> · {publisher}</span>
               )}
             </p>
+            {note && (
+              <p className="mt-1.5 inline-flex rounded-full bg-primary-50 px-2 py-0.5 text-2xs font-medium text-primary-700">
+                {note}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center justify-between mt-2">

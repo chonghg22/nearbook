@@ -8,10 +8,24 @@ import { HomeCurationsService } from '../home-curations/home-curations.service'
 import { featuredNewArrivalsQuery } from './featured-new-arrivals.query'
 import { holdingFailure, holdingSummary, unknownHolding } from './holding-observation'
 import type { HoldingObservation, HoldingsResult, NearbyHolding } from '@nearbook/shared-types'
+import { ProviderCacheService } from '../jeongbonaru/provider-cache.service'
+import { aggregateRegionalPopular, latestFetchedAt, type RegionalPopularBook } from './regional-popular'
 
 const LIBRARY_POPULAR_PAGE_SIZE = 200
 /** cacheOnly: serve crawlers from cache only, never spending provider budget. */
 export type HoldingLookupOptions = { cacheOnly?: boolean }
+/** 지역 인기도서에 쓰는 다른 도서관 캐시의 최대 나이. 오래된 순위를 지역 인기로 보이지 않게 한다. */
+const REGIONAL_CACHE_MAX_AGE_DAYS = 14
+const REGIONAL_MIN_BOOKS = 3
+
+export type RegionalPopularResult = {
+  /** sigungu/sido: 같은 지역 도서관 캐시 집계, national: 전국 인기대출 큐레이션, none: 보여줄 자료 없음 */
+  scope: 'sigungu' | 'sido' | 'national' | 'none'
+  regionLabel: string | null
+  libraryCount: number
+  fetchedAt: string | null
+  books: Array<RegionalPopularBook | { isbn: string; title: string; author: string | null; publisher: string | null; coverUrl: string | null; loanCount?: number }>
+}
 
 @Injectable()
 export class LibrariesService {
@@ -20,7 +34,64 @@ export class LibrariesService {
     private readonly jeongbonaruClient: JeongbonaruClient,
     private readonly cache: CacheService,
     private readonly homeCurations: HomeCurationsService,
+    private readonly providerCache?: ProviderCacheService,
   ) {}
+
+  /**
+   * 같은 지역 인기도서. 정보나루를 새로 호출하지 않는다.
+   * 1) 같은 시군구 다른 도서관의 이미 캐시된 인기 대출 목록 → 2) 같은 시도 → 3) 저장된 전국 인기대출 큐레이션.
+   */
+  async getRegionalPopularBooks(libraryId: number, limit = 20): Promise<RegionalPopularResult> {
+    const size = Math.max(1, Math.min(limit, 30))
+    const memoKey = `library:regional-popular:${libraryId}:${size}`
+    const hit = this.cache.get<RegionalPopularResult>(memoKey)
+    if (hit) return hit
+
+    const lib = await this.getById(libraryId)
+    const parts = String(lib.region ?? '').trim().split(/\s+/).filter((part) => /^[가-힣]{2,}$/.test(part))
+    const [sido, sigungu] = parts
+    const attempts: Array<{ scope: 'sigungu' | 'sido'; label: string; where: ReturnType<typeof sql>; max: number }> = []
+    if (sido && sigungu) attempts.push({ scope: 'sigungu', label: `${sido} ${sigungu}`, where: sql`${libraries.region} = ${`${sido} ${sigungu}`}`, max: 120 })
+    if (sido) attempts.push({ scope: 'sido', label: sido, where: sql`(${libraries.region} = ${sido} OR ${libraries.region} LIKE ${`${sido} %`})`, max: 400 })
+
+    let result: RegionalPopularResult | null = null
+    for (const attempt of attempts) {
+      if (!this.providerCache) break
+      const rows = await db
+        .select({ id: libraries.id })
+        .from(libraries)
+        .where(and(attempt.where, sql`${libraries.id} <> ${libraryId}`))
+        .orderBy(asc(libraries.id))
+        .limit(attempt.max)
+      if (!rows.length) continue
+      const cached = await this.providerCache.peekMany<JeongbonaruDocsResponse>(
+        '/loanItemSrch',
+        rows.map((row) => ({ libCode: row.id, pageNo: 1, pageSize: LIBRARY_POPULAR_PAGE_SIZE })),
+        REGIONAL_CACHE_MAX_AGE_DAYS,
+      )
+      const payloads = cached.map((entry) => entry.value).filter((value) => (value.response?.docs?.length ?? 0) > 0)
+      const books = aggregateRegionalPopular(payloads, size)
+      if (books.length >= REGIONAL_MIN_BOOKS) {
+        result = { scope: attempt.scope, regionLabel: attempt.label, libraryCount: payloads.length, fetchedAt: latestFetchedAt(payloads), books }
+        break
+      }
+    }
+
+    if (!result) {
+      const national = await this.homeCurations.getLoanItemBooks(size).catch(() => [])
+      result = national.length
+        ? {
+            scope: 'national',
+            regionLabel: null,
+            libraryCount: 0,
+            fetchedAt: national[0]?.fetchedAt ?? null,
+            books: national.map(({ isbn, title, author, publisher, coverUrl, loanCount }) => ({ isbn, title, author, publisher, coverUrl, loanCount })),
+          }
+        : { scope: 'none', regionLabel: null, libraryCount: 0, fetchedAt: null, books: [] }
+    }
+    this.cache.set(memoKey, result, 30 * 60 * 1000)
+    return result
+  }
 
   async findNear(lat: number, lng: number, radiusKm = 5, limit = 20) {
     // PostGIS 전용 쿼리는 raw SQL 유지 (nearbook 스키마 명시)

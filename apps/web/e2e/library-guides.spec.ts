@@ -33,3 +33,17 @@ test('digital guide explains access restrictions and links to official usage hel
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: `test-results/digital-guide-${test.info().project.name}.png`, fullPage: true })
 })
+
+test('empty library detail offers in-site next actions and a library-scoped search', async ({ page }) => {
+  await page.goto('/library/111314')
+  await expect(page).toHaveTitle(/검증 도서관/)
+  await expect(page).not.toHaveTitle(/인기도서|신착도서/)
+  await expect(page.getByRole('heading', { name: '서울특별시 중구 도서관 인기도서' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '지역 인기도서 보기' })).toBeVisible()
+  await page.getByLabel('이 도서관에서 책 찾기').fill('회귀 검증을 위한 책')
+  await page.getByLabel('이 도서관에서 책 찾기').press('Enter')
+  await expect(page).toHaveURL(/\/search\?q=/)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('nearbook_location_ctx') ?? '{}'))).toMatchObject({
+    mode: 'library', libraryId: 111314,
+  })
+})
