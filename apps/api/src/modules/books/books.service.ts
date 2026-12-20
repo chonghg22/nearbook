@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
-import { LibrariesService } from '../libraries/libraries.service'
+import { LibrariesService, type HoldingLookupOptions } from '../libraries/libraries.service'
 import { AffiliatesService } from '../affiliates/affiliates.service'
 import { CacheService } from '../../common/cache.service'
 import { BooksRepository } from './books.repository'
@@ -141,10 +141,10 @@ export class BooksService {
     }
   }
 
-  async getWithLibraries(isbn: string, lat: number, lng: number, radiusKm = 5) {
+  async getWithLibraries(isbn: string, lat: number, lng: number, radiusKm = 5, options: HoldingLookupOptions = {}) {
     const book = await this.getByIsbn(isbn)
     const [libsWithAvail, affiliateLinks] = await Promise.all([
-      this.libraries.getNearbyHoldings(lat, lng, isbn, radiusKm),
+      this.libraries.getNearbyHoldings(lat, lng, isbn, radiusKm, options),
       this.affiliates.getAffiliateOptions(isbn),
     ])
 
@@ -156,7 +156,7 @@ export class BooksService {
     }
   }
 
-  getHoldings(isbn: string, lat: number, lng: number, radiusKm = 5) {
-    return this.libraries.getNearbyHoldings(lat, lng, isbn, radiusKm)
+  getHoldings(isbn: string, lat: number, lng: number, radiusKm = 5, options: HoldingLookupOptions = {}) {
+    return this.libraries.getNearbyHoldings(lat, lng, isbn, radiusKm, options)
   }
 }

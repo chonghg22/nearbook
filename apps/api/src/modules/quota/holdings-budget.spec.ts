@@ -1,0 +1,180 @@
+import { ConfigService } from '@nestjs/config'
+import {
+  acquisitionBudgets, dedicatedBudgetTotal, holdingsReleasedBy, quotaPolicy, REFRESH_FAMILY, scopeLimit,
+  VERIFIED_ACCOUNT_LIMIT,
+} from './quota-policy'
+import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
+import { LibrariesService } from '../libraries/libraries.service'
+import { holdingFailure } from '../libraries/holding-observation'
+import { BooksController } from '../books/books.controller'
+import { isCrawlerUserAgent } from '../../common/http/crawler'
+import { API_ROBOTS_TXT } from '../../app.controller'
+
+jest.mock('@nearbook/db', () => ({}))
+
+// Production split as of 2026-12-18: refresh 300 = backfill 50 + new arrivals 100 + regular 150.
+const production = {
+  JEONGBONARU_REFRESH_DAILY_LIMIT: 300, JEONGBONARU_BACKFILL_DAILY_LIMIT: 50,
+  JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 100, JEONGBONARU_EXPLICIT_DAILY_LIMIT: 50,
+}
+const config = (extra: Record<string, unknown> = {}) => new ConfigService({ ...production, ...extra })
+const kst = (hhmm: string) => new Date(`2026-12-20T${hhmm}:00+09:00`)
+const isbn = '9788936434120'
+
+describe('holdings budget policy', () => {
+  it('env unset/0: identical legacy budgets and no holdings scope budget', () => {
+    for (const cfg of [config(), config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 0 })]) {
+      const b = acquisitionBudgets(cfg)
+      expect(b).toEqual({ refresh: 300, backfill: 50, curation_new: 100, regularRefresh: 150, explicit: 50, ssr: 0,
+        holdings: 0, holdingsConfigured: 0 })
+      expect(scopeLimit('refresh', b, 500, kst('12:00'))).toBe(150)
+      expect(scopeLimit(undefined, b, 500)).toBe(500)
+      expect(scopeLimit('holdings', b, 500, kst('23:59'))).toBe(0)
+    }
+  })
+
+  it('a dedicated budget leaves refresh 300 (new 100 / regular 150 / backfill 50) and explicit 50 untouched', () => {
+    const before = acquisitionBudgets(config())
+    const after = acquisitionBudgets(config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 120 }))
+    expect({ ...after, holdings: 0, holdingsConfigured: 0 }).toEqual(before)
+    expect(after.holdings).toBe(120)
+    // holdings is its own envelope: it is not part of the refresh family that shares the 300 cap.
+    expect(REFRESH_FAMILY).not.toContain('holdings')
+    expect(scopeLimit('refresh', after, 500)).toBe(150)
+  })
+
+  it.each([
+    [{ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 120 }, 120],
+    [{ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 125 }, 125],
+    [{ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 500 }, 125], // clamped to LOW 475 - (300 + 50)
+    [{ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 200, JEONGBONARU_SSR_DAILY_LIMIT: 100 }, 25],
+    [{ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 200, JEONGBONARU_DAILY_LIMIT: 380 }, 11], // LOW 361 - 350
+    [{ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 200, JEONGBONARU_EXPLICIT_DAILY_LIMIT: 400 }, 0],
+  ])('sum of all scope ceilings never exceeds LOW 475 or the account 500 %#', (extra, expected) => {
+    const cfg = config(extra)
+    const b = acquisitionBudgets(cfg)
+    expect(b.holdings).toBe(expected)
+    if (b.holdings > 0) expect(dedicatedBudgetTotal(b)).toBeLessThanOrEqual(quotaPolicy(cfg).lowPriorityLimit)
+    expect(b.holdings + b.refresh + b.explicit + b.ssr <= VERIFIED_ACCOUNT_LIMIT || b.holdings === 0).toBe(true)
+  })
+
+  it('rejects malformed holdings values like every other budget', () => {
+    for (const value of [-1, 1.5, 'abc', 501])
+      expect(() => acquisitionBudgets(config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: value }))).toThrow()
+  })
+
+  it('releases holdings linearly by KST hour and carries unused budget forward', () => {
+    expect(holdingsReleasedBy(120, kst('00:05'))).toBe(5)
+    expect(holdingsReleasedBy(120, kst('08:59'))).toBe(45) // at most 37.5% gone before 09:00
+    expect(holdingsReleasedBy(120, kst('09:00'))).toBe(50)
+    expect(holdingsReleasedBy(120, kst('18:30'))).toBe(95)
+    expect(holdingsReleasedBy(120, kst('23:59'))).toBe(120)
+    expect(holdingsReleasedBy(7, kst('00:00'))).toBe(1)
+    expect(holdingsReleasedBy(0, kst('23:59'))).toBe(0)
+    // Uses Asia/Seoul regardless of the process timezone: 15:00Z is 00:00 KST next day.
+    expect(holdingsReleasedBy(120, new Date('2026-12-20T15:00:00Z'))).toBe(5)
+  })
+})
+
+describe('getBookOwnership scope routing', () => {
+  const get = jest.fn()
+  const cache = { get: jest.fn(), set: jest.fn() }
+  const found = { response: { result: { hasBook: 'Y', loanAvailable: 'Y' } } }
+  beforeEach(() => {
+    jest.resetAllMocks()
+    get.mockResolvedValue(found)
+  })
+
+  it('env 0: user lookups keep the legacy call (default refresh scope)', async () => {
+    await new JeongbonaruService({ get } as never, cache as never, config()).getBookOwnership(isbn, 1)
+    expect(get).toHaveBeenCalledWith('/bookExist', { isbn13: isbn, libCode: 1 }, { timeoutMs: 5000 })
+  })
+
+  it('env > 0: user lookups spend the dedicated holdings scope', async () => {
+    const service = new JeongbonaruService({ get } as never, cache as never,
+      config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 120 }))
+    await service.getBookOwnership(isbn, 1)
+    expect(get).toHaveBeenCalledWith('/bookExist', { isbn13: isbn, libCode: 1 }, { timeoutMs: 5000, scope: 'holdings' })
+  })
+
+  it('batch (LOW) lookups stay on the refresh path even when holdings is enabled', async () => {
+    const service = new JeongbonaruService({ get } as never, cache as never,
+      config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 120 }))
+    await service.getBookOwnershipAsCron(isbn, 1)
+    expect(get).toHaveBeenCalledWith('/bookExist', { isbn13: isbn, libCode: 1 }, { timeoutMs: 5000, priority: 'LOW' })
+  })
+
+  it('cache-only (crawler) lookups return cached data and never dispatch on a miss', async () => {
+    const service = new JeongbonaruService({ get } as never, cache as never,
+      config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 120 }))
+    const snapshot = { availability: { status: 'available' } }
+    cache.get.mockReturnValueOnce(snapshot)
+    expect(await service.getBookOwnership(isbn, 1, 'HIGH', { cacheOnly: true })).toBe(snapshot)
+    await expect(service.getBookOwnership(isbn, 2, 'HIGH', { cacheOnly: true })).rejects.toThrow('CACHE_ONLY_MISS')
+    await expect(service.getLibrariesByBook(isbn, 11, 200, { cacheOnly: true })).rejects.toThrow('CACHE_ONLY_MISS')
+    expect(get).not.toHaveBeenCalled()
+    expect(holdingFailure(new Error('CACHE_ONLY_MISS'))).toMatchObject({ status: 'unknown', reason: 'quota' })
+  })
+})
+
+describe('crawler requests are cache-only end to end', () => {
+  const googlebot = 'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+    'Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ' +
+    'Version/18.1 Mobile/15E148 Safari/604.1'
+
+  it.each([
+    googlebot,
+    'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)',
+    'Mozilla/5.0 (compatible; Yeti/1.1; +https://naver.me/spd)',
+    'Mozilla/5.0 (compatible; Daum/4.1; +http://cs.daum.net/faq/15/4118.html?faqId=28966) Daumoa',
+    'Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)',
+    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)',
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36',
+    'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+    'python-requests/2.32.3', 'curl/8.7.1',
+  ])('detects crawler %#', (ua) => expect(isCrawlerUserAgent(ua)).toBe(true))
+
+  it.each([
+    iphone,
+    'Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 10; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 14; SM-S921N; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 ' +
+      'Chrome/131.0 Mobile Safari/537.36 KAKAOTALK/10.9.0 (INAPP)',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0',
+    '', undefined,
+  ])('keeps real browsers (and a missing UA) on the normal path %#', (ua) => expect(isCrawlerUserAgent(ua)).toBe(false))
+
+  it('the holdings endpoint forwards cacheOnly for crawler UAs only', () => {
+    const service = { getHoldings: jest.fn(), getWithLibraries: jest.fn() }
+    const controller = new BooksController(service as never)
+    controller.getHoldings(isbn, '37.5', '127', 5, googlebot)
+    controller.getHoldings(isbn, '37.5', '127', 5, iphone)
+    controller.getWithLibraries(isbn, '37.5', '127', 5, googlebot)
+    expect(service.getHoldings.mock.calls).toEqual([
+      [isbn, 37.5, 127, 5, { cacheOnly: true }],
+      [isbn, 37.5, 127, 5, { cacheOnly: false }],
+    ])
+    expect(service.getWithLibraries).toHaveBeenCalledWith(isbn, 37.5, 127, 5, { cacheOnly: true })
+  })
+
+  it('nearby holdings pass cacheOnly to every provider lookup and report unknown, not not_held', async () => {
+    const upstream = {
+      getLibrariesByBook: jest.fn().mockRejectedValue(new Error('CACHE_ONLY_MISS')),
+      getBookOwnership: jest.fn().mockRejectedValue(new Error('CACHE_ONLY_MISS')),
+    }
+    const service = new LibrariesService(upstream as never, {} as never, {} as never, {} as never)
+    jest.spyOn(service, 'findNear').mockResolvedValue(
+      Array.from({ length: 3 }, (_, i) => ({ id: 111000 + i, name: `도서관${i}`, region: '서울특별시', distanceKm: i })))
+    const result = await service.getNearbyHoldings(37, 127, isbn, 5, { cacheOnly: true })
+    expect(upstream.getLibrariesByBook).toHaveBeenCalledWith(isbn, expect.anything(), 200, { cacheOnly: true })
+    for (const call of upstream.getBookOwnership.mock.calls) expect(call).toEqual([isbn, expect.any(String), 'HIGH', { cacheOnly: true }])
+    expect(result.holdings).toMatchObject({ checkedCount: 0, unknownCount: 3, notHeldCount: 0 })
+  })
+
+  it('api robots.txt disallows provider-spending holdings paths', () => {
+    expect(API_ROBOTS_TXT).toContain('User-agent: *')
+    expect(API_ROBOTS_TXT).toContain('Disallow: /books/*/holdings')
+    expect(API_ROBOTS_TXT).toContain('Disallow: /books/*/with-libraries')
+  })
+})

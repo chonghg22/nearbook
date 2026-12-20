@@ -24,7 +24,8 @@ export function observeHolding(payload: unknown, now = new Date()): HoldingObser
 export function holdingFailure(error: unknown): HoldingObservation {
   const e = error as { code?: string; message?: string; response?: { status?: number } } | null
   const reason = e?.message === 'INVALID_OWNERSHIP_RESULT' ? 'invalid-response'
-    : e?.message === 'API_LIMIT_EXCEEDED' || e?.response?.status === 429 ? 'quota'
+    // CACHE_ONLY_MISS: crawler request not dispatched to the provider (budget policy, like quota).
+    : e?.message === 'API_LIMIT_EXCEEDED' || e?.message === 'CACHE_ONLY_MISS' || e?.response?.status === 429 ? 'quota'
     : e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT' ? 'timeout' : 'upstream'
   return unknownHolding(reason)
 }

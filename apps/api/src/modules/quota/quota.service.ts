@@ -3,16 +3,26 @@ import { ConfigService } from '@nestjs/config'
 import { db, apiUsage, eq, sql } from '@nearbook/db'
 import { admitLibraryDetail, type ProviderCacheLease } from '../jeongbonaru/provider-cache.service'
 import { QuotaAccountingUnavailableError, QuotaBlockedError } from './quota.errors'
-import { acquisitionBudgets, AcquisitionScope, Priority, quotaMode, quotaPolicy } from './quota-policy'
+import {
+  acquisitionBudgets, AcquisitionScope, holdingsReleasedBy, libraryDetailDailyLimit, Priority, quotaMode, quotaPolicy,
+  REFRESH_FAMILY, scopeLimit,
+} from './quota-policy'
 export type { AcquisitionScope, Priority, QuotaMode } from './quota-policy'
 
 @Injectable()
 export class QuotaService {
   private readonly logger = new Logger(QuotaService.name)
   private snapshot: Record<string, unknown> | null = null
+  /** Wall clock for hourly holdings pacing (overridable in tests). Day bounds stay on the DB clock. */
+  clock: () => Date = () => new Date()
   constructor(private readonly config: ConfigService) {
     if (quotaPolicy(config).limitClamped)
       this.logger.warn('Configured provider budget exceeds verified account limit; capped at 500')
+    try {
+      const budgets = acquisitionBudgets(config)
+      if (budgets.holdings < budgets.holdingsConfigured)
+        this.logger.warn(`Holdings budget exceeds LOW headroom; capped at ${budgets.holdings}`)
+    } catch { /* invalid budgets fail closed at reservation time, as before */ }
   }
 
   /** Durable reservation before dispatch. No HTTP or notifications under the lock. */
@@ -26,8 +36,8 @@ export class QuotaService {
     const policy = quotaPolicy(this.config)
     const budget = priority === 'LOW' ? policy.lowPriorityLimit : policy.limit
     const scopes = acquisitionBudgets(this.config)
-    const scopedBudget = scope === 'refresh' ? scopes.regularRefresh : scope ? scopes[scope] : policy.limit
-    const refreshScope = scope === 'refresh' || scope === 'backfill' || scope === 'curation_new'
+    const scopedBudget = scopeLimit(scope, scopes, policy.limit, this.clock())
+    const refreshScope = !!scope && REFRESH_FAMILY.includes(scope)
     const dayStart = sql`(date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul') - interval '9 hours')`
     const nowUtc = sql`(statement_timestamp() AT TIME ZONE 'UTC')`
     const lastMinute = sql`(${nowUtc} - interval '1 minute')`
@@ -35,7 +45,7 @@ export class QuotaService {
     // The rolling minute also covers a burst that straddles KST midnight.
     const libraryDetailBlocked = libraryDetailLease ? sql`(
       SELECT count(*) FILTER (WHERE created_at >= ${lastMinute}) >= 3
-        OR count(*) FILTER (WHERE created_at >= ${dayStart}) >= ${Math.floor(scopes.regularRefresh / 2)}
+        OR count(*) FILTER (WHERE created_at >= ${dayStart}) >= ${libraryDetailDailyLimit(scopes)}
       FROM nearbook.api_usage
       WHERE provider = ${provider} AND cached_hit = false AND acquisition_scope = 'refresh'
         AND endpoint IN ('/loanItemSrch', '/usageTrend')
@@ -122,6 +132,7 @@ export class QuotaService {
           count(*) FILTER (WHERE acquisition_scope = 'curation_new')::int AS new_arrivals_called,
           count(*) FILTER (WHERE acquisition_scope = 'explicit')::int AS explicit_called,
           count(*) FILTER (WHERE acquisition_scope = 'ssr')::int AS ssr_called,
+          count(*) FILTER (WHERE acquisition_scope = 'holdings')::int AS holdings_called,
           to_char(statement_timestamp() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS day_key
         FROM nearbook.api_usage
         WHERE provider = 'jeongbonaru' AND cached_hit = false
@@ -138,6 +149,7 @@ export class QuotaService {
         new_arrivals_called?: unknown
         explicit_called?: unknown
         ssr_called?: unknown
+        holdings_called?: unknown
       }
       const called = Number(row?.called),
         succeeded = Number(row?.succeeded),
@@ -174,6 +186,9 @@ export class QuotaService {
           newArrivals: { called: newArrivalsCalled, limit: limits.curation_new },
           explicit: { called: Number(row.explicit_called ?? 0), limit: limits.explicit },
           ssr: { called: Number(row.ssr_called ?? 0), limit: limits.ssr },
+          // limit 0 = disabled: bookExist then spends regularRefresh (legacy). releasedNow = hourly pacing ceiling.
+          holdings: { called: Number(row.holdings_called ?? 0), limit: limits.holdings,
+            configured: limits.holdingsConfigured, releasedNow: holdingsReleasedBy(limits.holdings, this.clock()) },
         },
       }
       this.snapshot = status

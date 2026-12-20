@@ -4,7 +4,7 @@ import { HOLDING_TTL_MS, observeHolding } from '../libraries/holding-observation
 import { db, bookCache, eq, sql, searchStats } from '@nearbook/db'
 import { CacheService } from '../../common/cache/cache.service'
 import { bookMetadataParams, JeongbonaruClient } from './jeongbonaru.client'
-import { AcquisitionScope, Priority } from '../quota/quota-policy'
+import { acquisitionBudgets, AcquisitionScope, Priority } from '../quota/quota-policy'
 import {
   BookCacheRow,
   JeongbonaruBookDoc,
@@ -13,6 +13,9 @@ import {
   JeongbonaruLibsResponse,
   JeongbonaruMonthlyKeywordsResponse,
 } from './jeongbonaru.types'
+
+/** Thrown instead of dispatching when a request may only read cached provider data (crawlers). */
+export const CACHE_ONLY_MISS = 'CACHE_ONLY_MISS'
 
 @Injectable()
 export class JeongbonaruService {
@@ -220,24 +223,32 @@ export class JeongbonaruService {
     }
   }
 
-  /** 도서관 보유 정보 (5분 캐시) */
+  /**
+   * 도서관 보유 정보 (5분 캐시).
+   * - 사용자 요청(HIGH)은 JEONGBONARU_HOLDINGS_DAILY_LIMIT > 0이면 전용 `holdings` 예산을 쓴다.
+   *   0(기본)이면 기존처럼 일반 갱신(refresh) 예산을 쓴다. 배치(LOW)는 항상 기존 경로.
+   * - cacheOnly(크롤러)는 캐시에 없으면 외부 호출 없이 실패한다.
+   */
   async getBookOwnership(
     isbn: string,
     libCode: string | number,
-    priority: Priority = 'HIGH'
+    priority: Priority = 'HIGH',
+    options: { cacheOnly?: boolean } = {}
   ): Promise<any> {
     // Versioned key avoids treating old untimestamped/raw snapshots as current.
     const cacheKey = `loan:v2:${isbn}:${libCode}`
     const cached = this.cache.get<any>(cacheKey)
     if (cached) return cached
+    if (options.cacheOnly) throw new Error(CACHE_ONLY_MISS)
 
+    const scope = priority === 'HIGH' ? this.holdingsScope() : undefined
     const result = await this.client.get<any>(
       '/bookExist',
       {
         isbn13: isbn,
         libCode,
       },
-      { timeoutMs: 5000, ...(priority === 'LOW' ? { priority } : {}) }
+      { timeoutMs: 5000, ...(priority === 'LOW' ? { priority } : {}), ...(scope ? { scope } : {}) }
     )
     const availability = observeHolding(result)
     if (availability.checkedAt === null) throw new Error('INVALID_OWNERSHIP_RESULT')
@@ -247,10 +258,20 @@ export class JeongbonaruService {
     return snapshot
   }
 
-  async getLibrariesByBook(isbn: string, region: string | number, limit = 100) {
+  /** `holdings` when a dedicated budget is configured; otherwise the legacy default (refresh). */
+  private holdingsScope(): AcquisitionScope | undefined {
+    try {
+      return acquisitionBudgets(this.config).holdings > 0 ? 'holdings' : undefined
+    } catch {
+      return undefined // invalid budget config still fails closed inside QuotaService.acquire
+    }
+  }
+
+  async getLibrariesByBook(isbn: string, region: string | number, limit = 100, options: { cacheOnly?: boolean } = {}) {
     const cacheKey = `lib-by-book:${isbn}:${region}:${limit}`
     const cached = this.cache.get<any[]>(cacheKey)
     if (cached) return cached
+    if (options.cacheOnly) throw new Error(CACHE_ONLY_MISS)
 
     const response = await this.client.get<any>(
       '/libSrchByBook',

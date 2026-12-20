@@ -301,4 +301,89 @@ suite('durable quota: actual isolated PostgreSQL transactions', () => {
     expect(result.jobs.every((job) => !job.registered && job.lastRun === null)).toBe(true)
     expect(result.evidence.snapshots).toBe('stored-rows-not-proof-of-a-complete-job')
   })
+  describe('dedicated holdings (bookExist) budget', () => {
+    // Production-like split: refresh 300 = backfill 50 + new arrivals 100 + regular 150.
+    const production = {
+      JEONGBONARU_REFRESH_DAILY_LIMIT: 300, JEONGBONARU_BACKFILL_DAILY_LIMIT: 50,
+      JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 100, JEONGBONARU_EXPLICIT_DAILY_LIMIT: 50,
+    }
+    const noonKst = new Date('2026-12-20T03:30:00Z') // 12:30 KST -> 13/24 released
+    const service = (holdings: number, now = noonKst) => {
+      const q = new QuotaService(new ConfigService({ ...production, JEONGBONARU_HOLDINGS_DAILY_LIMIT: holdings }))
+      q.clock = () => now
+      return q
+    }
+    const dayStart = sql`(date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul') - interval '9 hours')`
+    const seed = (scope: string, count: number, endpoint = '/fixture') => db.execute(sql`
+      INSERT INTO nearbook.api_usage(provider, endpoint, status_code, created_at, acquisition_scope)
+      SELECT 'jeongbonaru', ${endpoint}, 200, ${dayStart}, ${scope} FROM generate_series(1, ${count})`)
+
+    it('keeps serving holdings after the regular 150 is spent, without touching regular refresh', async () => {
+      const q = service(96)
+      await seed('refresh', 150)
+      await expect(q.acquire('jeongbonaru', 'LOW', '/loanItemSrch', 'refresh'))
+        .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+      await q.acquire('jeongbonaru', 'HIGH', '/bookExist', 'holdings')
+      expect(await q.getStatus()).toMatchObject({
+        called: 151,
+        budgets: {
+          regularRefresh: { called: 150, limit: 150 }, refresh: { called: 150, limit: 300 },
+          holdings: { called: 1, limit: 96, configured: 96, releasedNow: 52 },
+        },
+      })
+    })
+
+    it('does not consume regular refresh, backfill or new arrivals when holdings is exhausted', async () => {
+      const q = service(96)
+      await seed('holdings', 52, '/bookExist') // everything released by 12:59 KST
+      await expect(q.acquire('jeongbonaru', 'HIGH', '/bookExist', 'holdings'))
+        .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+      await q.acquire('jeongbonaru', 'LOW', '/loanItemSrch', 'refresh')
+      await q.acquire('jeongbonaru', 'LOW', '/srchBooks', 'backfill')
+      await q.acquire('jeongbonaru', 'LOW', '/newArrivalBook', 'curation_new')
+      expect((await q.getStatus()).budgets).toMatchObject({
+        regularRefresh: { called: 1 }, backfill: { called: 1 }, newArrivals: { called: 1 }, holdings: { called: 52 },
+      })
+    })
+
+    it('paces holdings by KST hour so a night burst cannot drain the daytime share', async () => {
+      const night = service(96, new Date('2026-12-20T15:20:00Z')) // 00:20 KST next day -> 4 released
+      const results = await Promise.allSettled(Array.from({ length: 20 }, () =>
+        night.acquire('jeongbonaru', 'HIGH', '/bookExist', 'holdings')))
+      expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(4)
+      for (const result of results)
+        if (result.status === 'rejected') expect(result.reason).toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+      // Same day's counter, later hour: unused release carries forward.
+      const morning = service(96, new Date('2026-12-20T23:10:00Z')) // 08:10 KST -> 36 released
+      for (let i = 0; i < 32; i += 1) await morning.acquire('jeongbonaru', 'HIGH', '/bookExist', 'holdings')
+      await expect(morning.acquire('jeongbonaru', 'HIGH', '/bookExist', 'holdings'))
+        .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    })
+
+    it('never lets every scope at full spend exceed LOW 475 / account 500', async () => {
+      const q = service(400, new Date('2026-12-20T14:30:00Z')) // clamped to 475-350=125; 23:30 KST -> all released
+      const budgets = (await q.getStatus()).budgets as Record<string, { limit: number }>
+      expect(budgets.holdings).toMatchObject({ limit: 125, configured: 400, releasedNow: 125 })
+      await seed('refresh', 150)
+      await seed('backfill', 50)
+      await seed('curation_new', 100)
+      await seed('explicit', 50)
+      await seed('holdings', 124, '/bookExist')
+      await q.acquire('jeongbonaru', 'LOW', '/bookExist', 'holdings')
+      for (const scope of ['refresh', 'backfill', 'curation_new', 'explicit', 'holdings', 'ssr'] as AcquisitionScope[])
+        await expect(q.acquire('jeongbonaru', 'HIGH', '/fixture', scope)).rejects.toBeInstanceOf(QuotaBlockedError)
+      expect(await q.getStatus()).toMatchObject({ called: 475, remaining: 25 })
+    })
+
+    it('with the env unset (0) holdings scope has no budget and legacy limits are unchanged', async () => {
+      const q = new QuotaService(new ConfigService(production))
+      await expect(q.acquire('jeongbonaru', 'HIGH', '/bookExist', 'holdings'))
+        .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+      await q.acquire('jeongbonaru', 'HIGH', '/bookExist') // legacy client default scope
+      await q.acquire('jeongbonaru', 'HIGH', '/bookExist', 'refresh')
+      expect((await q.getStatus()).budgets).toMatchObject({
+        regularRefresh: { called: 1, limit: 150 }, holdings: { called: 0, limit: 0, configured: 0, releasedNow: 0 },
+      })
+    })
+  })
 })
