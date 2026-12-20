@@ -289,7 +289,7 @@ it('checks one exact owned default library, then revalidates ownership/selection
   })
   const result = await wishes.getDefaultHolding('owner', isbn, 111314)
   expect(upstream.getBookOwnership).toHaveBeenCalledTimes(1)
-  expect(upstream.getBookOwnership).toHaveBeenCalledWith(isbn, '111314')
+  expect(upstream.getBookOwnership).toHaveBeenCalledWith(isbn, '111314', 'HIGH', { userRequest: true })
   expect(result.libraries).toHaveLength(1)
   expect(result.libraries[0]).not.toHaveProperty('distanceKm')
   expect(result.holdings).toMatchObject({

@@ -5,9 +5,24 @@ import { QuotaAccountingUnavailableError } from './quota.errors'
 export const VERIFIED_ACCOUNT_LIMIT = 500
 export type Priority = 'HIGH' | 'LOW'
 export type QuotaMode = 'normal' | 'warn' | 'critical' | 'blocked'
-export type AcquisitionScope = 'refresh' | 'backfill' | 'curation_new' | 'explicit' | 'ssr'
+export type AcquisitionScope = 'refresh' | 'backfill' | 'curation_new' | 'explicit' | 'ssr' | 'holdings'
+/** Scopes that share the refresh envelope (JEONGBONARU_REFRESH_DAILY_LIMIT). */
+export const REFRESH_FAMILY: readonly AcquisitionScope[] = ['refresh', 'backfill', 'curation_new']
 
-export function acquisitionBudgets(config: ConfigService) {
+export type AcquisitionBudgets = {
+  refresh: number
+  backfill: number
+  curation_new: number
+  regularRefresh: number
+  explicit: number
+  ssr: number
+  /** Effective dedicated bookExist budget (0 = disabled, legacy refresh path). */
+  holdings: number
+  /** Raw JEONGBONARU_HOLDINGS_DAILY_LIMIT before clamping to the LOW headroom. */
+  holdingsConfigured: number
+}
+
+export function acquisitionBudgets(config: ConfigService): AcquisitionBudgets {
   const limit = (key: string, fallback: number, max = VERIFIED_ACCOUNT_LIMIT) => {
     const value = Number(config.get(key) ?? fallback)
     if (!Number.isSafeInteger(value) || value < 0 || value > max)
@@ -17,14 +32,58 @@ export function acquisitionBudgets(config: ConfigService) {
   const refresh = limit('JEONGBONARU_REFRESH_DAILY_LIMIT', 300)
   const backfill = limit('JEONGBONARU_BACKFILL_DAILY_LIMIT', Math.min(50, Math.floor(refresh / 6)), refresh)
   const newArrivals = limit('JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT', 0, refresh - backfill)
+  const explicit = limit('JEONGBONARU_EXPLICIT_DAILY_LIMIT', 50)
+  const ssr = limit('JEONGBONARU_SSR_DAILY_LIMIT', 0)
+  // Dedicated bookExist budget for user-facing holdings. 0 (default) keeps the legacy behaviour:
+  // holdings share the regular refresh budget, so unsetting the env var is a safe rollback.
+  // It is carved only from the headroom below the LOW ceiling (475 of 500): with every scope at
+  // full spend the HIGH-only reserve stays intact. Over-allocation is clamped, never fatal, so a
+  // bad value cannot take down refresh/explicit acquisition.
+  const holdingsConfigured = limit('JEONGBONARU_HOLDINGS_DAILY_LIMIT', 0)
+  const holdings = holdingsConfigured === 0 ? 0 : Math.min(holdingsConfigured, Math.max(0,
+    quotaPolicy(config).lowPriorityLimit - dedicatedBudgetTotal({ refresh, explicit, ssr, holdings: 0 })))
   return {
     refresh,
     backfill,
     curation_new: newArrivals,
     regularRefresh: refresh - backfill - newArrivals,
-    explicit: limit('JEONGBONARU_EXPLICIT_DAILY_LIMIT', 50),
-    ssr: limit('JEONGBONARU_SSR_DAILY_LIMIT', 0),
+    explicit,
+    ssr,
+    holdings,
+    holdingsConfigured,
   }
+}
+
+/** Sum of every scope ceiling. Add new dedicated budgets (e.g. a separate library-detail cap) here. */
+export function dedicatedBudgetTotal(b: Pick<AcquisitionBudgets, 'refresh' | 'explicit' | 'ssr' | 'holdings'>) {
+  return b.refresh + b.explicit + b.ssr + b.holdings
+}
+
+/** Daily cap for /loanItemSrch + /usageTrend library-detail refreshes (currently half the regular share). */
+export function libraryDetailDailyLimit(b: Pick<AcquisitionBudgets, 'regularRefresh'>) {
+  return Math.floor(b.regularRefresh / 2)
+}
+
+/**
+ * Holdings are released linearly through the KST day: by the end of hour h, at most
+ * ceil(limit * (h + 1) / 24) may have been spent. Unused releases carry forward, so a quiet
+ * night leaves more for the day, while a night-time burst (bots, one heavy user) can never
+ * consume the 09-23h share. At 08:59 KST at most 9/24 (37.5%) can be gone.
+ */
+export function holdingsReleasedBy(limit: number, now: Date = new Date()): number {
+  if (limit <= 0) return 0
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', hourCycle: 'h23' })
+    .format(now))
+  return Math.min(limit, Math.ceil((limit * (hour + 1)) / 24))
+}
+
+/** Per-scope ceiling enforced at reservation time. Unscoped calls are bounded only by the account limit. */
+export function scopeLimit(scope: AcquisitionScope | undefined, b: AcquisitionBudgets, accountLimit: number,
+  now: Date = new Date()): number {
+  if (!scope) return accountLimit
+  if (scope === 'refresh') return b.regularRefresh
+  if (scope === 'holdings') return holdingsReleasedBy(b.holdings, now)
+  return b[scope]
 }
 
 export function positiveInteger(value: unknown, fallback: number): number {

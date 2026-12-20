@@ -10,6 +10,8 @@ import { holdingFailure, holdingSummary, unknownHolding } from './holding-observ
 import type { HoldingObservation, HoldingsResult, NearbyHolding } from '@nearbook/shared-types'
 
 const LIBRARY_POPULAR_PAGE_SIZE = 200
+/** cacheOnly: serve crawlers from cache only, never spending provider budget. */
+export type HoldingLookupOptions = { cacheOnly?: boolean }
 
 @Injectable()
 export class LibrariesService {
@@ -44,19 +46,20 @@ export class LibrariesService {
     return (await this.getNearbyHoldings(lat, lng, isbn, radiusKm)).libraries
   }
 
-  async getNearbyHoldings(lat: number, lng: number, isbn: string, radiusKm = 5): Promise<HoldingsResult> {
+  async getNearbyHoldings(lat: number, lng: number, isbn: string, radiusKm = 5,
+    options: HoldingLookupOptions = {}): Promise<HoldingsResult> {
     const nearLibs = await this.findNear(lat, lng, radiusKm, 30)
-    return this.getHoldingsUsingLibs(nearLibs, isbn)
+    return this.getHoldingsUsingLibs(nearLibs, isbn, options)
   }
 
-  private async getHoldingsUsingLibs(nearLibs: any[], isbn: string): Promise<HoldingsResult> {
+  private async getHoldingsUsingLibs(nearLibs: any[], isbn: string, options: HoldingLookupOptions = {}): Promise<HoldingsResult> {
     if (!nearLibs.length) return { libraries: [], holdings: holdingSummary([], 0) }
     // The monthly holding index only prioritizes candidates; absence is not proof of nonownership.
     let prioritized = nearLibs
     const regionCode = this.getRegionCode(String(nearLibs[0]?.region ?? nearLibs[0]?.address ?? ''))
     if (regionCode) {
       try {
-        const indexed = await this.jeongbonaru.getLibrariesByBook(isbn, regionCode, 200)
+        const indexed = await this.jeongbonaru.getLibrariesByBook(isbn, regionCode, 200, options)
         const ids = new Set(indexed.map((lib: { id: number }) => Number(lib.id)))
         prioritized = [...nearLibs.filter((lib) => ids.has(Number(lib.id))), ...nearLibs.filter((lib) => !ids.has(Number(lib.id)))]
       } catch { /* fall back to nearby candidates, never synthesize not_held */ }
@@ -65,7 +68,7 @@ export class LibrariesService {
     const result: NearbyHolding[] = await Promise.all(prioritized.slice(0, 10).map(async (lib) => {
       let observation: HoldingObservation
       try {
-        const response = await this.jeongbonaru.getBookOwnership(isbn, String(lib.id))
+        const response = await this.jeongbonaru.getBookOwnership(isbn, String(lib.id), 'HIGH', { ...options, userRequest: true })
         observation = response?.availability ?? unknownHolding('invalid-response')
       } catch (error) {
         observation = holdingFailure(error)
@@ -107,7 +110,7 @@ export class LibrariesService {
 
   async checkOwnership(isbn: string, libraryId: number): Promise<boolean | null> {
     try {
-      const res = await this.jeongbonaru.getBookOwnership(isbn, String(libraryId))
+      const res = await this.jeongbonaru.getBookOwnership(isbn, String(libraryId), 'HIGH', { userRequest: true })
       return res?.availability?.hasBook ?? null
     } catch {
       return null
