@@ -8,6 +8,8 @@ import { FilterPanel } from './filter-panel'
 import { ResultList } from './result-list'
 import { Pagination } from './pagination'
 import { PopularQueries } from './popular-queries'
+import { NoExactNotice } from './no-exact-notice'
+import { exactMatchAnalytics, showNoExactNotice } from '@/lib/search-exact'
 import { publicApiJson } from '@/lib/public-api-client'
 import { parseSearchResult } from '@/lib/api-contracts'
 import { trackEvent } from '@/lib/analytics'
@@ -31,6 +33,7 @@ const fetcher = async (path: string) => {
       outcome: result.data.enrichmentFailed ? 'enrichment_failed'
         : result.data.enrichmentPending ? 'pending' : 'ready',
       total: result.data.total, resultCount: result.data.items.length,
+      exactMatchTotal: result.data.exactMatchTotal ?? null,
       serviceDurationMs: result.data.durationMs,
     })
     return result
@@ -88,6 +91,7 @@ export function SearchPageInner() {
   }, [pending, error, isValidating, mutate, pollAttempts, searchUrl])
 
   const total = data?.data?.total ?? 0
+  const exactMatchTotal = data?.data?.exactMatchTotal
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   useEffect(() => {
@@ -108,8 +112,9 @@ export function SearchPageInner() {
       resultCount: data.data.items?.length ?? 0,
       durationMs: data.data.durationMs,
       zeroResult: total === 0,
+      ...exactMatchAnalytics(total, exactMatchTotal),
     })
-  }, [data, error, isLoading, isValidating, pending, page, q, input.q, searchType, sort, total])
+  }, [data, error, isLoading, isValidating, pending, page, q, input.q, searchType, sort, total, exactMatchTotal])
 
   const pushParams = useCallback((overrides: Record<string, string>) => {
     const next = new URLSearchParams({ q, sort, searchType, page: String(page) })
@@ -123,17 +128,20 @@ export function SearchPageInner() {
     router.push(`/search?${next.toString()}`)
   }, [q, sort, searchType, page, router])
 
-  const handleSearch = useCallback((query: string) => {
+  const handleSearch = useCallback((query: string, typeOverride?: string, source = 'search_page') => {
     const nextQuery = query.trim()
     if (!nextQuery) return
+    const nextType = typeOverride ?? requestedSearchType
 
-    trackEvent('search_submit', searchSubmission(nextQuery, requestedSearchType, 'search_page'))
+    trackEvent('search_submit', searchSubmission(nextQuery, nextType, source))
 
     // Automatic ISBN detection is query-specific, not a sticky user-selected mode.
     const next = new URLSearchParams({ q: nextQuery,
-      ...(requestedSearchType !== 'all' && { searchType: requestedSearchType }) })
+      ...(nextType !== 'all' && { searchType: nextType }) })
     router.push(`/search?${next.toString()}`)
   }, [router, requestedSearchType])
+  const showNoExact = !resultError && !isLoading && !isValidating && !pending && !input.invalidIsbn &&
+    page <= totalPages && showNoExactNotice({ total, exactMatchTotal, searchType })
 
   const handleFilterChange = useCallback((key: string, value: string | null) => {
     if (value === null) return
@@ -148,7 +156,7 @@ export function SearchPageInner() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
-      <SearchBar defaultValue={q} onSubmit={handleSearch} />
+      <SearchBar defaultValue={q} onSubmit={(query) => handleSearch(query)} />
 
       {q ? (
         <>
@@ -163,6 +171,7 @@ export function SearchPageInner() {
             onChange={handleFilterChange}
           />
           {searchType === 'isbn' && !input.invalidIsbn && <p className="mt-3 text-xs text-muted-foreground">ISBN을 감지해 {input.q}와 정확히 일치하는 책을 찾습니다. 다른 판본은 ISBN이 다를 수 있습니다.</p>}
+          {showNoExact && <NoExactNotice query={input.q} searchType={searchType} onSearch={(query, type) => handleSearch(query, type, 'no_exact_notice')} />}
           {pending && <p role="status" className="mt-4 text-sm text-muted-foreground">{pollAttempts >= 15 ? '추가 도서 확인이 지연되고 있습니다. 다시 확인해 주세요.' : '추가 도서 정보를 확인하고 있습니다. 잠시 기다려 주세요.'}</p>}
           {input.invalidIsbn ? <p role="alert" className="py-8 text-sm text-muted-foreground">체크 숫자가 유효한 ISBN-10 또는 ISBN-13을 입력해 주세요. 공백과 하이픈은 사용할 수 있습니다.</p> : !resultError && !isLoading && !pending && total > 0 && page > totalPages ? <div role="status" className="py-12 text-center"><p>현재 검색 결과에 없는 페이지입니다.</p><button type="button" className="mt-4 rounded-full bg-primary px-5 py-2 text-sm text-white" onClick={() => handlePageChange(1)}>첫 페이지로 돌아가기</button></div> : <ResultList
             isLoading={isLoading || isValidating || pending}
@@ -173,6 +182,7 @@ export function SearchPageInner() {
             pageSize={PAGE_SIZE}
             searchType={searchType}
             sort={sort}
+            allSimilar={showNoExact}
           />}
           {!input.invalidIsbn && <p className="mt-3 text-xs text-muted-foreground">큰글자·필사 표기는 책 제목을 기준으로 표시합니다. 표기가 없는 책의 판본을 확정하는 정보는 아니며, 상세 페이지에서 ISBN을 확인해 주세요.</p>}
           {!input.invalidIsbn && <p className="mt-2 text-xs text-muted-foreground">총건수는 현재 검색 가능한 도서 기준입니다. 추가 도서 정보는 다음 검색에 반영될 수 있습니다.</p>}
@@ -186,7 +196,7 @@ export function SearchPageInner() {
           )}
         </>
       ) : (
-        <PopularQueries onSelect={handleSearch} />
+        <PopularQueries onSelect={(query) => handleSearch(query)} />
       )}
     </div>
   )

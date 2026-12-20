@@ -9,7 +9,7 @@ import type { AnyOrama } from '@orama/orama'
 import { koreanTokenizer } from './korean-tokenizer'
 import { IndexBook, SearchIndexRepository } from './search-index.repository'
 import { resolveSearchInput, searchIsbnAliases, type SearchType } from '@nearbook/shared-types'
-import { bookMatchRank } from './search-ranking'
+import { bookMatchRank, matchesAllQueryTokens } from './search-ranking'
 
 const SCHEMA = {
   isbn: 'string',
@@ -267,12 +267,13 @@ export class OramaIndexService implements OnApplicationBootstrap {
     searchType?: SearchType
   }) {
     const input = resolveSearchInput(args.q, args.searchType)
-    if (!input.q || input.invalidIsbn) return { hits: [], total: 0, elapsedMs: '0ms' }
-    const sortBy =
+    if (!input.q || input.invalidIsbn)
+      return { hits: [], total: 0, exactMatchTotal: 0, elapsedMs: '0ms' }
+    const sortProperty =
       args.sort === 'recent'
-        ? { property: 'publishedYear' as const, order: 'DESC' as const }
+        ? ('publishedYear' as const)
         : args.sort === 'popular'
-          ? { property: 'popularityScore' as const, order: 'DESC' as const }
+          ? ('popularityScore' as const)
           : undefined
 
     const where: Record<string, any> = {}
@@ -313,6 +314,25 @@ export class OramaIndexService implements OnApplicationBootstrap {
       ranks.set(book.isbn, value)
       return value
     }
+    // Every matching document passes through the comparator at least once when
+    // there are two or more, so this memo doubles as the whole-result exact count
+    // without a second index pass. Pagination cannot hide an exact match.
+    const exacts = new Map<string, boolean>()
+    const exact = (book: { isbn: string; title: string; author: string; publisher: string }) => {
+      const cached = exacts.get(book.isbn)
+      if (cached !== undefined) return cached
+      const value = matchesAllQueryTokens(book, input.q, input.searchType)
+      exacts.set(book.isbn, value)
+      return value
+    }
+    type Doc = {
+      isbn: string
+      title: string
+      author: string
+      publisher: string
+      publishedYear: number
+      popularityScore: number
+    }
 
     const result = await this.active(async () => {
       if (!this.index) throw new ServiceUnavailableException('Search is not ready')
@@ -321,29 +341,44 @@ export class OramaIndexService implements OnApplicationBootstrap {
         limit: args.limit,
         offset: args.offset,
         ...(Object.keys(where).length > 0 && { where }),
-        sortBy:
-          sortBy ??
-          ((a, b) => {
-            const first = a[2] as unknown as {
-              isbn: string
-              title: string
-              author: string
-              publisher: string
-            }
-            const second = b[2] as unknown as typeof first
+        sortBy: (a, b) => {
+          const first = a[2] as unknown as Doc
+          const second = b[2] as unknown as Doc
+          const tier = Number(!exact(first)) - Number(!exact(second))
+          // An explicit popular/recent order is the user's choice: keep it, and
+          // only promote books matching every query token in relevance order.
+          if (sortProperty)
             return (
-              rank(first) - rank(second) || b[1] - a[1] || first.isbn.localeCompare(second.isbn)
+              (second[sortProperty] ?? 0) - (first[sortProperty] ?? 0) ||
+              b[1] - a[1] ||
+              first.isbn.localeCompare(second.isbn)
             )
-          }),
+          return (
+            tier ||
+            rank(first) - rank(second) ||
+            b[1] - a[1] ||
+            first.isbn.localeCompare(second.isbn)
+          )
+        },
         tolerance,
         properties: searchProps as any,
         boost,
       })
     })
 
+    const hits = result.hits.map((h) => {
+      const document = h.document as unknown as Doc
+      return { ...document, exactMatch: exact(document) }
+    })
+    // A lone result never reaches the comparator; when it is off-page it is unknown.
+    const exactMatchTotal =
+      result.count === 1 && !hits.length
+        ? undefined
+        : [...exacts.values()].filter(Boolean).length
     return {
-      hits: result.hits.map((h) => h.document),
+      hits,
       total: result.count,
+      exactMatchTotal,
       elapsedMs: result.elapsed.formatted,
     }
   }

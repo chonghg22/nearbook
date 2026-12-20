@@ -6,11 +6,15 @@ export class SearchResultItemDto {
   @ApiProperty() author: string
   @ApiProperty({ nullable: true }) publisher: string | null
   @ApiProperty({ nullable: true }) coverUrl: string | null
+  @ApiProperty({ required: false, description: 'Contains every query token in the searched fields' })
+  exactMatch?: boolean
 }
 
 export class SearchResultDto {
   @ApiProperty({ type: [SearchResultItemDto] }) items: SearchResultItemDto[]
   @ApiProperty() total: number
+  @ApiProperty({ required: false, description: 'Results containing every query token (whole result set)' })
+  exactMatchTotal?: number
   @ApiProperty() page: number
   @ApiProperty() pageSize: number
   @ApiProperty() source: 'orama' | 'orama+aladdin'

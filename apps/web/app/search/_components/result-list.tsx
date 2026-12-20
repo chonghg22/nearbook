@@ -4,6 +4,8 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { trackEvent } from '@/lib/analytics'
 import { authorNames, searchEditionLabels, type SearchBook } from '@nearbook/shared-types'
+import { Fragment } from 'react'
+import { similarDividerIndex } from '@/lib/search-exact'
 
 type Item = SearchBook
 
@@ -16,9 +18,11 @@ type Props = {
   pageSize?: number
   searchType?: string
   sort?: string
+  /** The whole result has no exact match; label the list as similar books. */
+  allSimilar?: boolean
 }
 
-export function ResultList({ isLoading, items = [], error, query, page = 1, pageSize = 10, searchType = 'all', sort = 'relevance' }: Props) {
+export function ResultList({ isLoading, items = [], error, query, page = 1, pageSize = 10, searchType = 'all', sort = 'relevance', allSimilar = false }: Props) {
   if (error) {
     return (
       <p role="alert" className="py-12 text-center text-sm text-gray-500">
@@ -35,10 +39,19 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
     return <EmptyState query={query} />
   }
 
+  const divider = allSimilar ? 0 : similarDividerIndex(items)
+
   return (
     <ul className="space-y-3 mt-4">
       {items.map((item, index) => (
-        <li key={item.isbn}>
+        <Fragment key={item.isbn}>
+        {index === divider && (
+          <li className="pt-2">
+            <h2 className="text-sm font-bold text-gray-700">비슷한 책</h2>
+            <p className="text-xs text-gray-500">검색어의 일부 단어만 같은 책이에요.</p>
+          </li>
+        )}
+        <li>
           <Link
             href={`/book/${item.isbn}`}
             onClick={() => {
@@ -47,7 +60,8 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
                 title: item.title,
                 query,
                 page, searchType, sort, rank: (page - 1) * pageSize + index + 1,
-                source: 'search_page', surface: 'results',
+                source: 'search_page', surface: index >= divider && divider >= 0 ? 'similar_results' : 'results',
+                exactMatch: item.exactMatch ?? null,
               })
             }}
             className="flex gap-4 p-4 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
@@ -86,6 +100,7 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
             </div>
           </Link>
         </li>
+        </Fragment>
       ))}
     </ul>
   )

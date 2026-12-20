@@ -109,6 +109,9 @@ export class SearchService {
       const result: SearchResultDto = {
         items,
         total: r.total,
+        // Books containing every query token across the whole result, not just
+        // this page. Absent when unknown so clients never claim "no exact match".
+        ...(r.exactMatchTotal === undefined ? {} : { exactMatchTotal: r.exactMatchTotal }),
         page,
         pageSize,
         source: 'orama',

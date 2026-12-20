@@ -32,3 +32,37 @@ export function bookMatchRank(book: RankedBook, query: string, type: SearchType)
   const publisher = match(book.publisher ?? '')
   return publisher < 2 ? 6 + publisher : 8
 }
+
+/** Normalized whitespace-separated query tokens; punctuation-only tokens are dropped. */
+export function searchQueryTokens(query: string): string[] {
+  return [
+    ...new Set(
+      query
+        .normalize('NFKC')
+        .split(/\s+/)
+        .map(normalizeSearchText)
+        .filter(Boolean)
+    ),
+  ]
+}
+
+/**
+ * "Exact" for the no-exact-match notice: every query token appears (space and
+ * punctuation insensitive) in one of the fields this search type covers. A
+ * result that matches only some tokens is a "similar" book, not the one asked for.
+ */
+export function matchesAllQueryTokens(book: RankedBook, query: string, type: SearchType): boolean {
+  if (type === 'isbn') return true
+  const tokens = searchQueryTokens(query)
+  if (!tokens.length) return false
+  const fields = (
+    type === 'title'
+      ? [book.title]
+      : type === 'author'
+        ? [authorNames(book.author ?? '')]
+        : type === 'publisher'
+          ? [book.publisher ?? '']
+          : [book.title, authorNames(book.author ?? ''), book.publisher ?? '']
+  ).map(normalizeSearchText)
+  return tokens.every((token) => fields.some((field) => field.includes(token)))
+}
