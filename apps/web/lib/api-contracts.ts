@@ -51,7 +51,12 @@ function searchBook(value: unknown): SearchBook {
     author: nullableText(row.author),
     publisher: nullableText(row.publisher),
     coverUrl: httpUrl(row.coverUrl),
+    ...(row.exactMatch === undefined ? {} : { exactMatch: flag(row.exactMatch) }),
   }
+}
+function flag(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw new ApiRequestError('invalid-response')
+  return value
 }
 export function parseSearchResult(value: unknown): ApiResponse<SearchResult> {
   const row = object(object(value).data)
@@ -69,6 +74,8 @@ export function parseSearchResult(value: unknown): ApiResponse<SearchResult> {
     return value.map(requiredText)
   }
   const durationMs = row.durationMs === undefined ? undefined : count(row.durationMs)
+  const exactMatchTotal = row.exactMatchTotal === undefined ? undefined : count(row.exactMatchTotal)
+  if (exactMatchTotal !== undefined && exactMatchTotal > total) throw new ApiRequestError('invalid-response')
   for (const key of ['enrichmentPending', 'enrichmentFailed']) {
     if (row[key] !== undefined && typeof row[key] !== 'boolean') throw new ApiRequestError('invalid-response')
   }
@@ -79,6 +86,7 @@ export function parseSearchResult(value: unknown): ApiResponse<SearchResult> {
       page,
       pageSize,
       ...(durationMs === undefined ? {} : { durationMs }),
+      ...(exactMatchTotal === undefined ? {} : { exactMatchTotal }),
       ...(row.enrichmentPending === undefined ? {} : { enrichmentPending: row.enrichmentPending as boolean }),
       ...(row.enrichmentFailed === undefined ? {} : { enrichmentFailed: row.enrichmentFailed as boolean }),
       ...(row.suggestions === undefined ? {} : { suggestions: strings(row.suggestions)! }),

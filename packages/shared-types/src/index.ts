@@ -34,11 +34,15 @@ export interface SearchBook {
   author: string | null
   publisher: string | null
   coverUrl: string | null
+  /** Contains every query token in the searched fields. Absent from older APIs. */
+  exactMatch?: boolean
 }
 
 export interface SearchResult {
   items: SearchBook[]
   total: number
+  /** Results (whole set, not this page) containing every query token. Absent when unknown. */
+  exactMatchTotal?: number
   page: number
   pageSize: number
   durationMs?: number

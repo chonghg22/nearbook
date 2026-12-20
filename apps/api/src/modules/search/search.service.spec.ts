@@ -118,3 +118,30 @@ describe('normalized search routing', () => {
     expect(orama.query).toHaveBeenCalledWith(expect.objectContaining({ q: '9788936434120', searchType: 'isbn' }))
   })
 })
+
+describe('exact-match count passthrough', () => {
+  const orama = { query: jest.fn(), upsertMany: jest.fn(), revision: 0 }
+  const aladdin = { searchAndCache: jest.fn().mockResolvedValue([]) }
+  const naru = { searchAndCacheBooks: jest.fn().mockResolvedValue({ items: [] }) }
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {})
+    ;(db.insert as jest.Mock).mockReturnValue({ values: () => Promise.resolve({}) })
+  })
+  afterEach(() => jest.restoreAllMocks())
+  it('returns the whole-result exact count and per-item flags', async () => {
+    orama.query.mockResolvedValue({
+      hits: [{ isbn: '9788936434120', title: '이건 진짜 비밀인데!', exactMatch: false }],
+      total: 312,
+      exactMatchTotal: 0,
+    })
+    const service = new SearchService(orama as never, aladdin as never, naru as never)
+    const result = await service.search({ q: '베네딕트 비밀클럽' })
+    expect(result).toMatchObject({ total: 312, exactMatchTotal: 0 })
+    expect(result.items[0]).toMatchObject({ exactMatch: false })
+  })
+  it('omits the count when the index could not determine it', async () => {
+    orama.query.mockResolvedValue({ hits: [], total: 1, exactMatchTotal: undefined })
+    const service = new SearchService(orama as never, aladdin as never, naru as never)
+    expect(await service.search({ q: '고유한 제목', page: 2 })).not.toHaveProperty('exactMatchTotal')
+  })
+})
