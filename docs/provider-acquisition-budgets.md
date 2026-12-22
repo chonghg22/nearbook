@@ -30,7 +30,7 @@ DB lease는40초이며 HTTP timeout 상한30초보다 길다. 같은 키는 한 
 
 도서관 상세는 도서관마다 인기 도서 1개, 요일별 추이 1개, 시간대별 추이 1개의 공유 키를 쓴다. 인기도서는 고정 200건을 요청하고 API의 `limit`만큼 반환한다. `limit`이 200보다 크면 최대 200건을 반환한다. 신착도서 섹션은 저장된 DB 큐레이션을 읽는다. 상세 키의 공급자 예약과 다음 KST 자정까지의 재호출 억제를 같은 SQL 문에서 기록한다. 공급자 오류나 timeout으로 끝난 키도 해당 KST 일자에 예약을 반복하지 않는다. 동일 KST 일자에 저장된 기존 추이 행도 사용할 수 있다.
 
-공유 캐시 미스는 세부 쿼리 전부를 합쳐 전체 API 프로세스에서 연속 60초에 최대 3건, KST 하루에 일반 갱신 상한의 절반(내림)까지 예약한다. 기존 장부에서 `/loanItemSrch`와 `/usageTrend`의 `refresh` 예약을 함께 세므로 같은 endpoint를 쓰는 최근 도서·큐레이션 호출도 상세의 여유분을 줄일 수 있다. 제한된 상세 요청에 저장된 성공 데이터가 있으면 기존 `stale` 표시를 사용한다. 필요한 데이터가 없으면 API는 기존 503을 반환한다. Web은 인기 도서의 일시 불가 안내를 표시한다. 요일·시간 데이터 중 필요한 응답을 얻지 못하면 추이 카드는 기존 동작대로 숨겨진다.
+상세 캐시 미스는 전체 API 프로세스에서 연속 60초에 최대 3건을 예약한다. 이 제한은 상세에 사용되는 두 endpoint의 일반 갱신 예약도 함께 센다. 상세 전용 설정이 없거나 0이면 KST 하루에 일반 갱신 상한의 절반(내림)까지 상세를 예약하며, 최근 도서·큐레이션의 같은 endpoint 예약도 이 상한에 포함한다. 양수 설정에서는 상세 캐시 미스의 일일 예약을 `library_detail` scope에서 센다. 제한된 상세 요청에 저장된 성공 데이터가 있으면 기존 `stale` 표시를 사용한다. 필요한 데이터가 없으면 API는 기존 503을 반환한다. Web은 인기 도서의 일시 불가 안내를 표시한다. 요일·시간 데이터 중 필요한 응답을 얻지 못하면 추이 카드는 기존 동작대로 숨겨진다.
 
 성공 캐시는 TTL 만료 후에도 자동 삭제하지 않아 장애 시 기존 데이터를 보존한다. 운영자는 데이터 증가량을 관측해 별도 보관 정책을 결정해야 한다. `payload IS NULL`이고 lease가 없고 retry_after가 하루 이상 지난 실패 placeholder와 30일 지난 요청 제한 이력은 유지보수 시 삭제할 수 있다. 이번 변경에는 자동 삭제·운영 SQL 실행이 없다.
 
@@ -47,9 +47,10 @@ DB lease는40초이며 HTTP timeout 상한30초보다 길다. 같은 키는 한 
 | `JEONGBONARU_EXPLICIT_DAILY_LIMIT` | 50 | 로그인 사용자의 명시 메타데이터 취득 하루 예약 상한 |
 | `JEONGBONARU_SSR_DAILY_LIMIT` | 0 | 공개 읽기·SSR·metadata·ISBN 검색의 새 메타데이터 취득 상한. 0 유지를 권고 |
 | `JEONGBONARU_HOLDINGS_DAILY_LIMIT` | 0 | 책 상세·찜 보유 확인(`bookExist`, 사용자 요청) 전용 몫. refresh 300과 따로 센다. 0이면 기존처럼 일반 갱신 몫을 쓴다. refresh+explicit+ssr+holdings가 LOW 한도(475)를 넘으면 holdings를 남는 여유까지 자른다(기본 설정에서 최대 125). KST 시각 h시가 끝날 때까지 최대 ceil(값×(h+1)/24)만 쓸 수 있고 남은 몫은 다음 시간으로 이월된다 |
+| `JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT` | 0 | 도서관 상세의 인기 도서·요일 및 시간대 추이 전용 몫. 양수이면 refresh+explicit+ssr+holdings를 배정한 뒤 LOW 한도의 남는 여유까지만 적용한다. 여유가 0이면 상세는 캐시에 저장된 응답을 사용할 수 있다. 미설정 또는 0이면 일반 갱신에서 차감하고 그 상한의 절반을 쓴다 |
 | `BOOK_BACKFILL_SITEMAP_URL` | 운영 사이트맵 | 배치가 읽을 사이트맵. 실패하면 저장된 인기와 최근 조회 후보를 사용한다 |
 
-scope 상한은 0~500 정수이며, 미취득 채우기와 신착의 전용 몫 합계는 refresh 총량 이하다. 상태 `/naru/status`와 `/operations/status`에서 `budgets.refresh`는 `budgets.regularRefresh`, `budgets.backfill`, `budgets.newArrivals`의 합계다. `budgets.explicit`과 `budgets.ssr`도 각각 확인할 수 있다. `budgets.holdings`는 `called`, 적용 `limit`, 설정값 `configured`, 현재 시각까지 풀린 `releasedNow`를 보여준다. holdings는 refresh 합계에 들어가지 않는다. 기존 scope 미지정 장부는 전체 한도에 포함한다.
+scope 상한은 0~500 정수이며, 미취득 채우기와 신착의 전용 몫 합계는 refresh 총량 이하다. 상세 전용 설정을 켤 때 refresh+explicit+ssr 합계가 LOW 한도를 초과하면 설정을 거부한다. 상태 `/naru/status`와 `/operations/status`에서 `budgets.refresh`는 `budgets.regularRefresh`, `budgets.backfill`, `budgets.newArrivals`의 합계다. `budgets.explicit`과 `budgets.ssr`도 각각 확인할 수 있다. `budgets.holdings`는 `called`, 적용 `limit`, 설정값 `configured`, 현재 시각까지 풀린 `releasedNow`를 보여준다. `budgets.libraryDetail`은 `called`, `limit`, `configured`, 차감할 `scope`를 보여준다. 상세가 일반 몫을 쓰는 동안은 `budgets.libraryDetail.called`가 `budgets.regularRefresh.called`에 포함된다. 기존 예약은 최초 scope에 남고 모든 예약은 계정 한도에 포함된다. 하루 단위 비교가 필요하면 KST 일자 경계에 설정을 전환한다.
 
 일반 갱신에는 도서관·분석 갱신, 정기 큐레이션, 검색 보충, 보유 조회가 포함된다. 단 `JEONGBONARU_HOLDINGS_DAILY_LIMIT`가 0보다 크면 책 상세·찜 화면의 사용자 보유 조회는 `holdings` 몫을 쓰고, 찜 알림 cron·대기 조회 배치의 보유 조회와 보유 색인 `/libSrchByBook`은 계속 일반 갱신을 쓴다. 기본 몫은 일반 250, 미취득 50이며 서로 차용하지 않는다. 저장된 큐레이션·메타데이터와 성공 shared cache는 계속 읽을 수 있다. scope 예산이 남아 있어도 전체 LOW/HIGH 한도가 우선한다.
 

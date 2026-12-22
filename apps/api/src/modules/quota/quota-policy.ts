@@ -5,7 +5,7 @@ import { QuotaAccountingUnavailableError } from './quota.errors'
 export const VERIFIED_ACCOUNT_LIMIT = 500
 export type Priority = 'HIGH' | 'LOW'
 export type QuotaMode = 'normal' | 'warn' | 'critical' | 'blocked'
-export type AcquisitionScope = 'refresh' | 'backfill' | 'curation_new' | 'explicit' | 'ssr' | 'holdings'
+export type AcquisitionScope = 'refresh' | 'backfill' | 'curation_new' | 'explicit' | 'ssr' | 'holdings' | 'library_detail'
 /** Scopes that share the refresh envelope (JEONGBONARU_REFRESH_DAILY_LIMIT). */
 export const REFRESH_FAMILY: readonly AcquisitionScope[] = ['refresh', 'backfill', 'curation_new']
 
@@ -20,6 +20,8 @@ export type AcquisitionBudgets = {
   holdings: number
   /** Raw JEONGBONARU_HOLDINGS_DAILY_LIMIT before clamping to the LOW headroom. */
   holdingsConfigured: number
+  library_detail: number
+  libraryDetailConfigured: number
 }
 
 export function acquisitionBudgets(config: ConfigService): AcquisitionBudgets {
@@ -40,8 +42,14 @@ export function acquisitionBudgets(config: ConfigService): AcquisitionBudgets {
   // full spend the HIGH-only reserve stays intact. Over-allocation is clamped, never fatal, so a
   // bad value cannot take down refresh/explicit acquisition.
   const holdingsConfigured = limit('JEONGBONARU_HOLDINGS_DAILY_LIMIT', 0)
-  const holdings = holdingsConfigured === 0 ? 0 : Math.min(holdingsConfigured, Math.max(0,
-    quotaPolicy(config).lowPriorityLimit - dedicatedBudgetTotal({ refresh, explicit, ssr, holdings: 0 })))
+  const libraryDetailConfigured = limit('JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT', 0)
+  const lowHeadroom = holdingsConfigured > 0 || libraryDetailConfigured > 0
+    ? quotaPolicy(config).lowPriorityLimit - dedicatedBudgetTotal({ refresh, explicit, ssr, holdings: 0, library_detail: 0 })
+    : 0
+  // Keep legacy configurations valid when detail is disabled.
+  if (libraryDetailConfigured > 0 && lowHeadroom < 0) throw new QuotaAccountingUnavailableError()
+  const holdings = Math.min(holdingsConfigured, Math.max(0, lowHeadroom))
+  const library_detail = Math.min(libraryDetailConfigured, Math.max(0, lowHeadroom - holdings))
   return {
     refresh,
     backfill,
@@ -51,16 +59,20 @@ export function acquisitionBudgets(config: ConfigService): AcquisitionBudgets {
     ssr,
     holdings,
     holdingsConfigured,
+    library_detail,
+    libraryDetailConfigured,
   }
 }
 
-/** Sum of every scope ceiling. Add new dedicated budgets (e.g. a separate library-detail cap) here. */
-export function dedicatedBudgetTotal(b: Pick<AcquisitionBudgets, 'refresh' | 'explicit' | 'ssr' | 'holdings'>) {
-  return b.refresh + b.explicit + b.ssr + b.holdings
+/** Sum of the refresh envelope and every dedicated budget. */
+export function dedicatedBudgetTotal(
+  b: Pick<AcquisitionBudgets, 'refresh' | 'explicit' | 'ssr' | 'holdings' | 'library_detail'>
+) {
+  return b.refresh + b.explicit + b.ssr + b.holdings + b.library_detail
 }
 
-/** Daily cap for /loanItemSrch + /usageTrend library-detail refreshes (currently half the regular share). */
-export function libraryDetailDailyLimit(b: Pick<AcquisitionBudgets, 'regularRefresh'>) {
+/** Daily cap for /loanItemSrch + /usageTrend while detail uses the regular refresh share. */
+export function legacyLibraryDetailDailyLimit(b: Pick<AcquisitionBudgets, 'regularRefresh'>) {
   return Math.floor(b.regularRefresh / 2)
 }
 

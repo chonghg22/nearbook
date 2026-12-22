@@ -46,7 +46,7 @@ describe('operational policy and runtime evidence', () => {
   it('reserves part of refresh for metadata without changing explicit or SSR defaults', () => {
     expect(acquisitionBudgets(new ConfigService())).toEqual({
       refresh: 300, regularRefresh: 250, backfill: 50, curation_new: 0, explicit: 50, ssr: 0,
-      holdings: 0, holdingsConfigured: 0,
+      holdings: 0, holdingsConfigured: 0, library_detail: 0, libraryDetailConfigured: 0,
     })
     expect(acquisitionBudgets(new ConfigService({
       JEONGBONARU_REFRESH_DAILY_LIMIT: '100', JEONGBONARU_BACKFILL_DAILY_LIMIT: '0',
@@ -185,7 +185,10 @@ describe('actual module graph and named scheduler registration', () => {
         ConfigModule.forRoot({
           isGlobal: true,
           ignoreEnvFile: true,
-          load: [() => ({ JEONGBONARU_API_KEY: 'test-only', JEONGBONARU_DAILY_LIMIT: '500' })],
+          load: [() => ({
+            JEONGBONARU_API_KEY: 'test-only', JEONGBONARU_DAILY_LIMIT: '500',
+            JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: '25',
+          })],
         }),
         ScheduleModule.forRoot(),
         CacheModule,
@@ -202,6 +205,14 @@ describe('actual module graph and named scheduler registration', () => {
       expect(jobs.size).toBe(7)
       expect(() => app.get(PendingLookupCron)).toThrow()
       const quota = app.get(QuotaService)
+      ;(db.execute as jest.Mock).mockResolvedValueOnce([{
+        called: 4, succeeded: 4, unresolved: 0, day_key: '2026-12-22',
+        refresh_called: 1, library_detail_called: 3,
+      }])
+      const naru = await request(app.getHttpServer()).get('/naru/status').expect(200)
+      expect(naru.body.budgets).toMatchObject({
+        regularRefresh: { called: 1 }, libraryDetail: { called: 3, limit: 25, configured: 25, scope: 'library_detail' },
+      })
       jest.spyOn(quota, 'getStatus').mockResolvedValue({ called: 4, limit: 500 } as never)
       ;(db.execute as jest.Mock).mockResolvedValue([
         {

@@ -26,7 +26,7 @@ describe('holdings budget policy', () => {
     for (const cfg of [config(), config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 0 })]) {
       const b = acquisitionBudgets(cfg)
       expect(b).toEqual({ refresh: 300, backfill: 50, curation_new: 100, regularRefresh: 150, explicit: 50, ssr: 0,
-        holdings: 0, holdingsConfigured: 0 })
+        holdings: 0, holdingsConfigured: 0, library_detail: 0, libraryDetailConfigured: 0 })
       expect(scopeLimit('refresh', b, 500, kst('12:00'))).toBe(150)
       expect(scopeLimit(undefined, b, 500)).toBe(500)
       expect(scopeLimit('holdings', b, 500, kst('23:59'))).toBe(0)
@@ -73,6 +73,55 @@ describe('holdings budget policy', () => {
     expect(holdingsReleasedBy(0, kst('23:59'))).toBe(0)
     // Uses Asia/Seoul regardless of the process timezone: 15:00Z is 00:00 KST next day.
     expect(holdingsReleasedBy(120, new Date('2026-12-20T15:00:00Z'))).toBe(5)
+  })
+})
+
+describe('library detail budget policy', () => {
+  const holdings = { JEONGBONARU_HOLDINGS_DAILY_LIMIT: 100 }
+
+  it.each([undefined, 0])('keeps the existing split when detail is set to %s', (value) => {
+    const b = acquisitionBudgets(config({ ...holdings, JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: value }))
+    expect(b).toMatchObject({
+      refresh: 300, regularRefresh: 150, curation_new: 100, backfill: 50, holdings: 100,
+      library_detail: 0, libraryDetailConfigured: 0,
+    })
+    expect(dedicatedBudgetTotal(b)).toBe(450)
+  })
+
+  it.each([
+    [500, 100, 25],
+    [380, 100, 0],
+    [500, 125, 0],
+    [400, 0, 30],
+  ])('caps detail at %i account limit with %i requested holdings', (account, holdings, detail) => {
+    const cfg = config({
+      JEONGBONARU_DAILY_LIMIT: account, JEONGBONARU_HOLDINGS_DAILY_LIMIT: holdings,
+      JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: 100,
+    })
+    const b = acquisitionBudgets(cfg)
+    expect(b).toMatchObject({ regularRefresh: 150, library_detail: detail, libraryDetailConfigured: 100 })
+    expect(b.holdings).toBe(acquisitionBudgets(config({
+      JEONGBONARU_DAILY_LIMIT: account, JEONGBONARU_HOLDINGS_DAILY_LIMIT: holdings,
+    })).holdings)
+    expect(dedicatedBudgetTotal(b)).toBe(quotaPolicy(cfg).lowPriorityLimit)
+    expect(REFRESH_FAMILY).not.toContain('library_detail')
+  })
+
+  it('accepts the full 100 when refresh and new arrivals are reduced by 75 together', () => {
+    const b = acquisitionBudgets(config({
+      ...holdings, JEONGBONARU_REFRESH_DAILY_LIMIT: 225, JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 25,
+      JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: 100,
+    }))
+    expect(b).toMatchObject({ regularRefresh: 150, holdings: 100, curation_new: 25, library_detail: 100 })
+    expect(dedicatedBudgetTotal(b)).toBe(475)
+  })
+
+  it('rejects invalid values and base allocations already above LOW when enabling detail', () => {
+    for (const value of [-1, 1.5, 'abc', 501])
+      expect(() => acquisitionBudgets(config({ JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: value }))).toThrow()
+    expect(() => acquisitionBudgets(config({
+      JEONGBONARU_EXPLICIT_DAILY_LIMIT: 200, JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: 1,
+    }))).toThrow('QUOTA_ACCOUNTING_UNAVAILABLE')
   })
 })
 
