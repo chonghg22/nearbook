@@ -16,8 +16,9 @@ export class QuotaService {
   /** Wall clock for hourly holdings pacing (overridable in tests). Day bounds stay on the DB clock. */
   clock: () => Date = () => new Date()
   constructor(private readonly config: ConfigService) {
-    if (quotaPolicy(config).limitClamped)
-      this.logger.warn('Configured provider budget exceeds verified account limit; capped at 500')
+    const policy = quotaPolicy(config)
+    if (policy.limitClamped)
+      this.logger.warn(`Configured provider budget exceeds supported account limit; capped at ${policy.limit}`)
     try {
       const budgets = acquisitionBudgets(config)
       if (budgets.holdings < budgets.holdingsConfigured)

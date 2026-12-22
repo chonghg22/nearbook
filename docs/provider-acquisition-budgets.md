@@ -36,21 +36,23 @@ DB lease는40초이며 HTTP timeout 상한30초보다 길다. 같은 키는 한 
 
 ## 일일 예산
 
-기존 전체 보호 LOW475/HIGH500을 유지한다. `QuotaService.acquire`의 동일 advisory transaction lock과 같은 INSERT에서 전체와 scope 조건을 함께 검사한다. 실패·timeout·미완료도 예약1건으로 남고 캐시 hit는 INSERT가 없다. 여러 프로세스·서로 다른 ISBN·서로 다른 endpoint도 동일 일일 예산을 공유한다. 경계는 KST자정이며 provider의 실제 reset/다른 앱의 동일키 사용량을 보장하지 않는다.
+기본 전체 한도는 HIGH 500, LOW 475다. 계정 값을 설정하면 HIGH는 설정값을 사용하고, 정보나루가 등록 IP에 공지한 30,000을 최대값으로 적용한다. LOW는 실효 HIGH의 95%를 올림한다. `QuotaService.acquire`의 동일 advisory transaction lock과 같은 INSERT에서 전체와 scope 조건을 함께 검사한다. 실패·timeout·미완료도 예약 1건으로 남고 캐시 hit는 INSERT가 없다. 여러 프로세스·서로 다른 ISBN·서로 다른 endpoint도 동일 일일 예산을 공유한다. 경계는 KST 자정이며 공급자의 실제 초기화 시각과 다른 앱의 동일 키 사용량은 별도로 확인해야 한다. [정보나루 상한 공지](https://www.data4library.kr/noticeV?cn=194)
 
 | 설정 | 시작값 | 범위 |
 |---|---:|---|
-| `JEONGBONARU_DAILY_LIMIT` | 기존500 | 기존 검증 상한500 유지 |
+| `JEONGBONARU_DAILY_LIMIT` | 500 | 양의 정수. 30,000까지 적용하고 초과 설정은 30,000으로 보정한다 |
 | `JEONGBONARU_REFRESH_DAILY_LIMIT` | 300 | 일반 갱신, 미취득 채우기, 신착 큐레이션 전용 몫을 합한 하루 예약 상한 |
 | `JEONGBONARU_BACKFILL_DAILY_LIMIT` | 50 | refresh 안의 미취득 채우기 몫. 미설정 시 refresh의 1/6(내림), 최대 50이며 0이면 배치를 중지한다 |
 | `JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT` | 0 | refresh 안의 03:40 KST 신착 큐레이션 전용 몫. 0이면 기존 일반 갱신 경로를 사용한다 |
 | `JEONGBONARU_EXPLICIT_DAILY_LIMIT` | 50 | 로그인 사용자의 명시 메타데이터 취득 하루 예약 상한 |
 | `JEONGBONARU_SSR_DAILY_LIMIT` | 0 | 공개 읽기·SSR·metadata·ISBN 검색의 새 메타데이터 취득 상한. 0 유지를 권고 |
-| `JEONGBONARU_HOLDINGS_DAILY_LIMIT` | 0 | 책 상세·찜 보유 확인(`bookExist`, 사용자 요청) 전용 몫. refresh 300과 따로 센다. 0이면 기존처럼 일반 갱신 몫을 쓴다. refresh+explicit+ssr+holdings가 LOW 한도(475)를 넘으면 holdings를 남는 여유까지 자른다(기본 설정에서 최대 125). KST 시각 h시가 끝날 때까지 최대 ceil(값×(h+1)/24)만 쓸 수 있고 남은 몫은 다음 시간으로 이월된다 |
+| `JEONGBONARU_HOLDINGS_DAILY_LIMIT` | 0 | 책 상세·찜 보유 확인(`bookExist`, 사용자 요청) 전용 몫. refresh와 따로 센다. 0이면 기존처럼 일반 갱신 몫을 쓴다. refresh+explicit+ssr+holdings가 실효 LOW 한도를 넘으면 holdings를 남는 여유까지만 배정한다. KST 시각 h시가 끝날 때까지 최대 ceil(값×(h+1)/24)만 쓸 수 있고 남은 몫은 다음 시간으로 이월된다 |
 | `JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT` | 0 | 도서관 상세의 인기 도서·요일 및 시간대 추이 전용 몫. 양수이면 refresh+explicit+ssr+holdings를 배정한 뒤 LOW 한도의 남는 여유까지만 적용한다. 여유가 0이면 상세는 캐시에 저장된 응답을 사용할 수 있다. 미설정 또는 0이면 일반 갱신에서 차감하고 그 상한의 절반을 쓴다 |
 | `BOOK_BACKFILL_SITEMAP_URL` | 운영 사이트맵 | 배치가 읽을 사이트맵. 실패하면 저장된 인기와 최근 조회 후보를 사용한다 |
 
-scope 상한은 0~500 정수이며, 미취득 채우기와 신착의 전용 몫 합계는 refresh 총량 이하다. 상세 전용 설정을 켤 때 refresh+explicit+ssr 합계가 LOW 한도를 초과하면 설정을 거부한다. 상태 `/naru/status`와 `/operations/status`에서 `budgets.refresh`는 `budgets.regularRefresh`, `budgets.backfill`, `budgets.newArrivals`의 합계다. `budgets.explicit`과 `budgets.ssr`도 각각 확인할 수 있다. `budgets.holdings`는 `called`, 적용 `limit`, 설정값 `configured`, 현재 시각까지 풀린 `releasedNow`를 보여준다. `budgets.libraryDetail`은 `called`, `limit`, `configured`, 차감할 `scope`를 보여준다. 상세가 일반 몫을 쓰는 동안은 `budgets.libraryDetail.called`가 `budgets.regularRefresh.called`에 포함된다. 기존 예약은 최초 scope에 남고 모든 예약은 계정 한도에 포함된다. 하루 단위 비교가 필요하면 KST 일자 경계에 설정을 전환한다.
+scope 상한은 0~30,000 정수이며, 미취득 채우기와 신착의 전용 몫 합계는 refresh 총량 이하다. 계정 상한을 기본값 500보다 올리거나 상세 전용 설정을 켤 때 refresh+explicit+ssr 합계가 LOW를 초과하면 설정을 거부한다. `/naru/status`와 `/operations/status`에서 `defaultLimit`은 미설정 기본값, `accountLimit`은 코드가 허용하는 최대값, `configuredLimit`은 설정값, `limit`은 실효 HIGH다. `limitClamped`는 설정값이 코드 상한으로 보정됐는지 보여준다.
+
+`budgets.refresh`는 `budgets.regularRefresh`, `budgets.backfill`, `budgets.newArrivals`의 합계다. `budgets.explicit`과 `budgets.ssr`도 각각 확인할 수 있다. `budgets.holdings`는 `called`, 적용 `limit`, 설정값 `configured`, 현재 시각까지 풀린 `releasedNow`를 보여준다. `budgets.libraryDetail`은 `called`, `limit`, `configured`, 차감할 `scope`를 보여준다. 상세가 일반 몫을 쓰는 동안은 `budgets.libraryDetail.called`가 `budgets.regularRefresh.called`에 포함된다. 기존 예약은 최초 scope에 남고 모든 예약은 계정 한도에 포함된다. 하루 단위 비교가 필요하면 KST 일자 경계에 설정을 전환한다.
 
 일반 갱신에는 도서관·분석 갱신, 정기 큐레이션, 검색 보충, 보유 조회가 포함된다. 단 `JEONGBONARU_HOLDINGS_DAILY_LIMIT`가 0보다 크면 책 상세·찜 화면의 사용자 보유 조회는 `holdings` 몫을 쓰고, 찜 알림 cron·대기 조회 배치의 보유 조회와 보유 색인 `/libSrchByBook`은 계속 일반 갱신을 쓴다. 기본 몫은 일반 250, 미취득 50이며 서로 차용하지 않는다. 저장된 큐레이션·메타데이터와 성공 shared cache는 계속 읽을 수 있다. scope 예산이 남아 있어도 전체 LOW/HIGH 한도가 우선한다.
 
@@ -62,7 +64,7 @@ scope 상한은 0~500 정수이며, 미취득 채우기와 신착의 전용 몫 
 
 `/naru/*` 테스트 프록시의 공급자 호출 handler는 guard에서404로 비활성화한다. `/naru/status`만 전체/범주 장부를 읽고 공급자를 호출하지 않는다. 운영용 비밀 기본값·공개 키·신뢰 헤더 우회는 추가하지 않았다. 저장소 앱은 `/naru/*` 호출에 의존하지 않으며 서비스와 client를 직접 사용한다. 이 경로를 쓰던 저장소 밖의 도구는 작동하지 않으므로 운영 전 의존성 확인이 필요하다.
 
-책 `/with-libraries`는 메타데이터 읽기가 성공한 후에만 보유/제휴를 조회한다. 공개 `/analysis`도 저장된 메타데이터가 없는 ISBN의 취득을 시작하지 않는다. 키워드 정보나루 검색 보충·보유 API·큐레이션은 일반 갱신 몫과 전체 500 안에서 호출된다. 알라딘은 기존 별도 공급자이고 ISBN 검색에는 사용하지 않는다.
+책 `/with-libraries`는 메타데이터 읽기가 성공한 후에만 보유/제휴를 조회한다. 공개 `/analysis`도 저장된 메타데이터가 없는 ISBN의 취득을 시작하지 않는다. 키워드 정보나루 검색 보충·보유 API·큐레이션은 용도별 몫과 실효 계정 상한 안에서 호출된다. 알라딘은 기존 별도 공급자이고 ISBN 검색에는 사용하지 않는다.
 
 ## 항목 27 최초 반영 기록
 

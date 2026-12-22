@@ -246,14 +246,39 @@ suite('durable quota: actual isolated PostgreSQL transactions', () => {
     expect(new Date(status.resetAt).getTime()).toBeGreaterThan(Date.now())
     expect(status.resetAt.endsWith('T15:00:00.000Z')).toBe(true)
   })
-  it('caps misconfigured 30000 at the owner-confirmed 500 and does not invent new quota', async () => {
-    const status = await new QuotaService(config(30000)).getStatus()
+  it('reports the code maximum separately from the configured and effective limits', async () => {
+    const status = await new QuotaService(config(30_001)).getStatus()
     expect(status).toMatchObject({
-      limit: 500,
-      accountLimit: 500,
-      configuredLimit: 30000,
+      defaultLimit: 500,
+      limit: 30_000,
+      accountLimit: 30_000,
+      configuredLimit: 30_001,
       limitClamped: true,
     })
+  })
+  it('serializes concurrent reservations at LOW 1805 and account 1900', async () => {
+    const peers = Array.from({ length: 2 }, () => new QuotaService(new ConfigService({
+      JEONGBONARU_DAILY_LIMIT: 1900, JEONGBONARU_REFRESH_DAILY_LIMIT: 450,
+      JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 100, JEONGBONARU_HOLDINGS_DAILY_LIMIT: 100,
+      JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: 1200,
+    })))
+    const seed = (count: number) => db.execute(sql`INSERT INTO nearbook.api_usage(provider, endpoint, status_code)
+      SELECT 'jeongbonaru', '/fixture', 200 FROM generate_series(1, ${count}::int)`)
+    await seed(1800)
+    const low = await Promise.allSettled(Array.from({ length: 10 }, (_, i) =>
+      peers[i % 2].acquire('jeongbonaru', 'LOW', '/usageAnalysisList', 'refresh')))
+    expect(low.filter(result => result.status === 'fulfilled')).toHaveLength(5)
+    for (const result of low)
+      if (result.status === 'rejected') expect(result.reason).toMatchObject({ reason: 'QUOTA_BLOCKED_LOW' })
+    expect(await peers[0].getStatus()).toMatchObject({ called: 1805, lowPriorityLimit: 1805, mode: 'critical' })
+
+    await seed(94)
+    const high = await Promise.allSettled(Array.from({ length: 4 }, (_, i) =>
+      peers[i % 2].acquire('jeongbonaru', 'HIGH', '/srchBooks', 'explicit')))
+    expect(high.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    for (const result of high)
+      if (result.status === 'rejected') expect(result.reason).toMatchObject({ reason: 'QUOTA_BLOCKED_ALL' })
+    expect(await peers[1].getStatus()).toMatchObject({ called: 1900, limit: 1900, remaining: 0, mode: 'blocked' })
   })
   it('returns no budget for an already over-budget legacy day without deleting old usage', async () => {
     await db.execute(sql`INSERT INTO nearbook.api_usage(provider, endpoint, status_code)

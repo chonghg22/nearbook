@@ -32,15 +32,26 @@ describe('operational policy and runtime evidence', () => {
   it.each([0, -1, 'NaN', 0.5, Infinity])('rejects invalid configured budgets %s', (value) => {
     expect(() => quotaPolicy(new ConfigService({ JEONGBONARU_DAILY_LIMIT: value }))).toThrow()
   })
-  it('defaults to verified 500, accepts lower budgets and caps old 30000 defaults', () => {
-    expect(quotaPolicy(new ConfigService())).toMatchObject({ limit: 500, lowPriorityLimit: 475, warnAt: 400 })
+  it('defaults to 500 and accepts configured limits below and above that default', () => {
+    expect(quotaPolicy(new ConfigService())).toMatchObject({
+      defaultLimit: 500, configuredLimit: 500, accountLimit: 30_000,
+      limit: 500, limitClamped: false, lowPriorityLimit: 475, warnAt: 400,
+    })
     expect(quotaPolicy(new ConfigService({ JEONGBONARU_DAILY_LIMIT: '100' }))).toMatchObject({
       limit: 100,
       lowPriorityLimit: 95,
     })
-    expect(quotaPolicy(new ConfigService({ JEONGBONARU_DAILY_LIMIT: '30000' }))).toMatchObject({
-      limit: 500,
-      limitClamped: true,
+    expect(quotaPolicy(new ConfigService({ JEONGBONARU_DAILY_LIMIT: '1900' }))).toMatchObject({
+      configuredLimit: 1900, limit: 1900, lowPriorityLimit: 1805, warnAt: 1520, limitClamped: false,
+    })
+  })
+  it.each([30_000, 30_001])('caps configured %i at the published maximum', (configuredLimit) => {
+    expect(quotaPolicy(new ConfigService({ JEONGBONARU_DAILY_LIMIT: configuredLimit }))).toMatchObject({
+      configuredLimit,
+      limit: 30_000,
+      accountLimit: 30_000,
+      lowPriorityLimit: 28_500,
+      limitClamped: configuredLimit > 30_000,
     })
   })
   it('reserves part of refresh for metadata without changing explicit or SSR defaults', () => {
@@ -186,8 +197,9 @@ describe('actual module graph and named scheduler registration', () => {
           isGlobal: true,
           ignoreEnvFile: true,
           load: [() => ({
-            JEONGBONARU_API_KEY: 'test-only', JEONGBONARU_DAILY_LIMIT: '500',
-            JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: '25',
+            JEONGBONARU_API_KEY: 'test-only', JEONGBONARU_DAILY_LIMIT: '1900',
+            JEONGBONARU_REFRESH_DAILY_LIMIT: '450', JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: '100',
+            JEONGBONARU_HOLDINGS_DAILY_LIMIT: '100', JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: '1200',
           })],
         }),
         ScheduleModule.forRoot(),
@@ -210,8 +222,13 @@ describe('actual module graph and named scheduler registration', () => {
         refresh_called: 1, library_detail_called: 3,
       }])
       const naru = await request(app.getHttpServer()).get('/naru/status').expect(200)
-      expect(naru.body.budgets).toMatchObject({
-        regularRefresh: { called: 1 }, libraryDetail: { called: 3, limit: 25, configured: 25, scope: 'library_detail' },
+      expect(naru.body).toMatchObject({
+        defaultLimit: 500, accountLimit: 30_000, configuredLimit: 1900,
+        limit: 1900, lowPriorityLimit: 1805, limitClamped: false,
+        budgets: {
+          regularRefresh: { called: 1, limit: 300 },
+          libraryDetail: { called: 3, limit: 1200, configured: 1200, scope: 'library_detail' },
+        },
       })
       jest.spyOn(quota, 'getStatus').mockResolvedValue({ called: 4, limit: 500 } as never)
       ;(db.execute as jest.Mock).mockResolvedValue([

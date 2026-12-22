@@ -1,7 +1,6 @@
 import { ConfigService } from '@nestjs/config'
 import {
   acquisitionBudgets, dedicatedBudgetTotal, holdingsReleasedBy, quotaPolicy, REFRESH_FAMILY, scopeLimit,
-  VERIFIED_ACCOUNT_LIMIT,
 } from './quota-policy'
 import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
 import { LibrariesService } from '../libraries/libraries.service'
@@ -55,11 +54,11 @@ describe('holdings budget policy', () => {
     const b = acquisitionBudgets(cfg)
     expect(b.holdings).toBe(expected)
     if (b.holdings > 0) expect(dedicatedBudgetTotal(b)).toBeLessThanOrEqual(quotaPolicy(cfg).lowPriorityLimit)
-    expect(b.holdings + b.refresh + b.explicit + b.ssr <= VERIFIED_ACCOUNT_LIMIT || b.holdings === 0).toBe(true)
+    expect(dedicatedBudgetTotal(b) <= quotaPolicy(cfg).limit || b.holdings === 0).toBe(true)
   })
 
   it('rejects malformed holdings values like every other budget', () => {
-    for (const value of [-1, 1.5, 'abc', 501])
+    for (const value of [-1, 1.5, 'abc', 30_001])
       expect(() => acquisitionBudgets(config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: value }))).toThrow()
   })
 
@@ -117,11 +116,39 @@ describe('library detail budget policy', () => {
   })
 
   it('rejects invalid values and base allocations already above LOW when enabling detail', () => {
-    for (const value of [-1, 1.5, 'abc', 501])
+    for (const value of [-1, 1.5, 'abc', 30_001])
       expect(() => acquisitionBudgets(config({ JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: value }))).toThrow()
     expect(() => acquisitionBudgets(config({
       JEONGBONARU_EXPLICIT_DAILY_LIMIT: 200, JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: 1,
     }))).toThrow('QUOTA_ACCOUNTING_UNAVAILABLE')
+  })
+
+  describe('expanded day limit', () => {
+    const expanded = {
+      ...holdings, JEONGBONARU_DAILY_LIMIT: 1900, JEONGBONARU_REFRESH_DAILY_LIMIT: 450,
+    }
+
+    it.each([[600, 600], [1200, 1200], [1400, 1205]])(
+      'assigns configured detail %i an effective share of %i after the other budgets',
+      (configured, effective) => {
+        const cfg = config({ ...expanded, JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: configured })
+        const budgets = acquisitionBudgets(cfg)
+        expect(budgets).toMatchObject({
+          refresh: 450, regularRefresh: 300, curation_new: 100, backfill: 50, explicit: 50, ssr: 0,
+          holdings: 100, library_detail: effective, libraryDetailConfigured: configured,
+        })
+        expect(dedicatedBudgetTotal(budgets)).toBe(600 + effective)
+        expect(dedicatedBudgetTotal(budgets)).toBeLessThanOrEqual(quotaPolicy(cfg).lowPriorityLimit)
+      }
+    )
+
+    it('rejects base budgets already above LOW with an expanded account limit', () => {
+      const settings = { ...expanded, JEONGBONARU_REFRESH_DAILY_LIMIT: 1756 }
+      expect(() => acquisitionBudgets(config(settings))).toThrow('QUOTA_ACCOUNTING_UNAVAILABLE')
+      expect(acquisitionBudgets(config({
+        ...settings, JEONGBONARU_REFRESH_DAILY_LIMIT: 1755,
+      })).holdings).toBe(0)
+    })
   })
 })
 
