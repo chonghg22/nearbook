@@ -8,17 +8,25 @@ jest.mock('@nearbook/db', () => {
     throw new Error('Use isolated localhost nearbook_quota_test only')
   const fromDb = jest.requireActual('node:module').createRequire(require.resolve('@nearbook/db'))
   const client = fromDb('postgres')(url, { max: 20, prepare: false })
-  return { db: jest.requireActual('drizzle-orm/postgres-js').drizzle(client), sql, eq, __client: client }
+  const { pgSchema, serial, integer } = jest.requireActual('drizzle-orm/pg-core')
+  const apiUsage = pgSchema('nearbook').table('api_usage', {
+    id: serial('id').primaryKey(),
+    statusCode: integer('status_code'),
+    durationMs: integer('duration_ms'),
+  })
+  return { db: jest.requireActual('drizzle-orm/postgres-js').drizzle(client), sql, eq, apiUsage, __client: client }
 })
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { ConfigService } from '@nestjs/config'
+import axios, { AxiosError } from 'axios'
 import { db, sql } from '@nearbook/db'
 import { QuotaService } from '../quota/quota.service'
 import { ProviderCacheService } from './provider-cache.service'
 import { BookAcquisitionLimiter } from './book-acquisition-limiter.service'
+import { JeongbonaruClient } from './jeongbonaru.client'
 
 const suite = process.env.NEARBOOK_QUOTA_TEST_DATABASE_URL ? describe : describe.skip
 suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
@@ -27,11 +35,16 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     JEONGBONARU_DAILY_LIMIT: String(total), JEONGBONARU_REFRESH_DAILY_LIMIT: String(refresh),
     JEONGBONARU_EXPLICIT_DAILY_LIMIT: String(explicit),
   }))
-  const detail = (libCode: number, fetch: () => Promise<{ response: { results: string[] } }>, refresh = 20) =>
+  const detail = (libCode: number, fetch: () => Promise<{ response: { results: string[] } }>, reserved = quota(20)) =>
     cache().get('/usageTrend', { libCode, type: 'D' }, async (lease) => {
-      await quota(refresh).acquire('jeongbonaru', 'LOW', '/usageTrend', 'refresh', lease)
+      await reserved.acquire('jeongbonaru', 'LOW', '/usageTrend', 'refresh', lease)
       return fetch()
     }, 'kst-day')
+  const librarySettings = (detail: number | undefined) => new ConfigService({
+    JEONGBONARU_API_KEY: 'fixture',
+    JEONGBONARU_REFRESH_DAILY_LIMIT: 300, JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 100,
+    JEONGBONARU_HOLDINGS_DAILY_LIMIT: 100, JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: detail,
+  })
   const midnight = sql`(date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')`
   beforeAll(async () => {
     await db.execute(sql`CREATE SCHEMA IF NOT EXISTS nearbook`)
@@ -118,12 +131,128 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     expect((await quota().getStatus()).called).toBe(3)
   })
 
-  it('reserves at most half the regular daily refresh allowance for detail misses', async () => {
+  it.each([undefined, 0])('charges regular refresh and applies its half-cap when detail is %s', async (value) => {
+    const reserved = new QuotaService(new ConfigService({
+      JEONGBONARU_REFRESH_DAILY_LIMIT: 4, JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: value,
+    }))
     const fetch = jest.fn().mockResolvedValue({ response: { results: [] } })
-    await detail(1, fetch, 2)
-    await expect(detail(2, fetch, 2)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
-    await expect(quota(2).acquire('jeongbonaru', 'LOW', '/usageAnalysisList', 'refresh')).resolves.toBeGreaterThan(0)
+    await reserved.acquire('jeongbonaru', 'LOW', '/loanItemSrch', 'refresh') // a non-detail caller counts in legacy mode
+    await detail(1, fetch, reserved)
+    await expect(detail(2, fetch, reserved)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    await reserved.acquire('jeongbonaru', 'LOW', '/usageAnalysisList', 'refresh')
     expect(fetch).toHaveBeenCalledTimes(1)
+    expect((await reserved.getStatus()).budgets).toMatchObject({
+      regularRefresh: { called: 3, limit: 4 },
+      libraryDetail: { called: 2, limit: 2, configured: 0, scope: 'refresh' },
+    })
+  })
+
+  it('keeps the full regular 150 and separate scopes available after exhausting detail', async () => {
+    const reserved = new QuotaService(librarySettings(1))
+    const fetch = jest.fn().mockResolvedValue({ response: { results: [] } })
+    await db.execute(sql`INSERT INTO nearbook.api_usage(provider, endpoint, status_code, acquisition_scope)
+      SELECT 'jeongbonaru', '/usageAnalysisList', 200, 'refresh' FROM generate_series(1, 149)`)
+    await detail(1, fetch, reserved)
+    await detail(1, fetch, reserved) // fresh cache hit costs zero
+    await expect(detail(2, fetch, reserved)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    await reserved.acquire('jeongbonaru', 'LOW', '/loanItemSrch', 'refresh')
+    await reserved.acquire('jeongbonaru', 'LOW', '/newArrivalBook', 'curation_new')
+    await reserved.acquire('jeongbonaru', 'LOW', '/srchBooks', 'backfill')
+    await reserved.acquire('jeongbonaru', 'HIGH', '/bookExist', 'holdings')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect((await reserved.getStatus()).budgets).toMatchObject({
+      refresh: { called: 152, limit: 300 }, regularRefresh: { called: 150, limit: 150 },
+      newArrivals: { called: 1, limit: 100 }, backfill: { called: 1, limit: 50 }, holdings: { called: 1, limit: 100 },
+      libraryDetail: { called: 1, limit: 1, configured: 1, scope: 'library_detail' },
+    })
+  })
+
+  it('keeps the same day ledger through concurrent detail reservations, expansion and rollback', async () => {
+    const expanded = (limit: number) => new QuotaService(new ConfigService({
+      JEONGBONARU_DAILY_LIMIT: 1900, JEONGBONARU_REFRESH_DAILY_LIMIT: 450,
+      JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 100, JEONGBONARU_HOLDINGS_DAILY_LIMIT: 100,
+      JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: limit,
+    }))
+    const seed = (scope: string, count: number) => db.execute(sql`
+      INSERT INTO nearbook.api_usage(provider, endpoint, status_code, acquisition_scope)
+      SELECT 'jeongbonaru', '/fixture', 200, ${scope} FROM generate_series(1, ${count}::int)`)
+    const fetch = jest.fn().mockResolvedValue({ response: { results: [] } })
+    const legacy = new QuotaService(librarySettings(undefined))
+    await seed('refresh', 149)
+    await detail(1, fetch, legacy)
+    expect(await legacy.getStatus()).toMatchObject({
+      called: 150, limit: 500, lowPriorityLimit: 475,
+      budgets: { regularRefresh: { called: 150, limit: 150 }, libraryDetail: { called: 1, limit: 75 } },
+    })
+
+    await seed('library_detail', 599)
+    const canary = [expanded(600), expanded(600)]
+    const outcomes = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => detail(i + 2, fetch, canary[i % 2])))
+    expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    for (const result of outcomes)
+      if (result.status === 'rejected') expect(result.reason).toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    expect(await canary[0].getStatus()).toMatchObject({
+      called: 750, budgets: { regularRefresh: { called: 150 }, libraryDetail: { called: 600, limit: 600 } },
+    })
+
+    const normal = expanded(1200)
+    await detail(20, fetch, normal)
+    await normal.acquire('jeongbonaru', 'LOW', '/usageAnalysisList', 'refresh')
+    const status = await normal.getStatus()
+    expect(status).toMatchObject({
+      called: 752, succeeded: 748, unresolved: 4, limit: 1900,
+      budgets: { regularRefresh: { called: 151, limit: 300 }, libraryDetail: { called: 601, limit: 1200 } },
+    })
+
+    const restored = new QuotaService(librarySettings(0))
+    await expect(restored.acquire('jeongbonaru', 'HIGH', '/usageAnalysisList', 'refresh'))
+      .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_ALL' })
+    expect(await restored.getStatus()).toMatchObject({
+      called: 752, succeeded: 748, unresolved: 4, dayKey: status.dayKey, limit: 500, remaining: 0,
+      budgets: {
+        regularRefresh: { called: 151, limit: 150 },
+        libraryDetail: { called: 1, limit: 75, scope: 'refresh' },
+      },
+    })
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([0, 4])('keeps 422, 500 and timeout reservations spent through midnight when detail is %i', async (limit) => {
+    const config = librarySettings(limit)
+    const reserved = new QuotaService(config)
+    const complete = jest.spyOn(reserved, 'complete')
+    const get = jest.fn()
+      .mockResolvedValueOnce({ data: { response: { error: 'fixture' } } })
+      .mockRejectedValueOnce(Object.assign(new AxiosError('fixture 500'), { response: { status: 500 } }))
+      .mockRejectedValueOnce(new AxiosError('fixture timeout', 'ECONNABORTED'))
+    const create = jest.spyOn(axios, 'create').mockReturnValue({ get } as never)
+    try {
+      const client = new JeongbonaruClient(config, reserved, cache())
+      client.onModuleInit()
+      for (const libCode of [1, 2, 3]) {
+        await expect(client.getLibraryDetail('/usageTrend', { libCode, type: 'D' })).rejects.toBeInstanceOf(Error)
+        await expect(client.getLibraryDetail('/usageTrend', { libCode, type: 'D' })).rejects.toMatchObject({ status: 503 })
+      }
+      await expect(client.getLibraryDetail('/usageTrend', { libCode: 4, type: 'D' }))
+        .rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' }) // the rolling limit still applies
+      await Promise.all(complete.mock.results.map(({ value }) => value))
+      expect(get).toHaveBeenCalledTimes(3)
+      const scope = limit ? 'library_detail' : 'refresh'
+      expect(await db.execute(sql`SELECT status_code, acquisition_scope FROM nearbook.api_usage ORDER BY id`))
+        .toEqual([422, 500, 500].map(status_code => ({ status_code, acquisition_scope: scope })))
+      expect(await db.execute(sql`SELECT count(*)::int AS cooling_down FROM nearbook.provider_response_cache
+        WHERE retry_after = ${midnight} + interval '1 day' AND payload IS NULL AND lease_until IS NULL`))
+        .toEqual([{ cooling_down: 3 }])
+      expect(await client.getStatus()).toMatchObject({
+        called: 3, failed: 3, unresolved: 0,
+        budgets: {
+          regularRefresh: { called: limit ? 0 : 3, limit: 150 },
+          libraryDetail: { called: 3, limit: limit || 75, configured: limit, scope },
+        },
+      })
+    } finally {
+      create.mockRestore()
+    }
   })
 
   it('shares the cache and lease across actual independent Node processes', async () => {

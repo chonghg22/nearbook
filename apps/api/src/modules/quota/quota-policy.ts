@@ -1,11 +1,12 @@
 import { ConfigService } from '@nestjs/config'
 import { QuotaAccountingUnavailableError } from './quota.errors'
 
-// Account owner confirmed 500/day on 2026-10-15. Raising this requires a new account-limit decision.
-export const VERIFIED_ACCOUNT_LIMIT = 500
+export const DEFAULT_ACCOUNT_LIMIT = 500
+// Information Naru publishes 30,000/day for registered server IPs (notice 194).
+export const MAX_ACCOUNT_LIMIT = 30_000
 export type Priority = 'HIGH' | 'LOW'
 export type QuotaMode = 'normal' | 'warn' | 'critical' | 'blocked'
-export type AcquisitionScope = 'refresh' | 'backfill' | 'curation_new' | 'explicit' | 'ssr' | 'holdings'
+export type AcquisitionScope = 'refresh' | 'backfill' | 'curation_new' | 'explicit' | 'ssr' | 'holdings' | 'library_detail'
 /** Scopes that share the refresh envelope (JEONGBONARU_REFRESH_DAILY_LIMIT). */
 export const REFRESH_FAMILY: readonly AcquisitionScope[] = ['refresh', 'backfill', 'curation_new']
 
@@ -20,10 +21,12 @@ export type AcquisitionBudgets = {
   holdings: number
   /** Raw JEONGBONARU_HOLDINGS_DAILY_LIMIT before clamping to the LOW headroom. */
   holdingsConfigured: number
+  library_detail: number
+  libraryDetailConfigured: number
 }
 
 export function acquisitionBudgets(config: ConfigService): AcquisitionBudgets {
-  const limit = (key: string, fallback: number, max = VERIFIED_ACCOUNT_LIMIT) => {
+  const limit = (key: string, fallback: number, max = MAX_ACCOUNT_LIMIT) => {
     const value = Number(config.get(key) ?? fallback)
     if (!Number.isSafeInteger(value) || value < 0 || value > max)
       throw new QuotaAccountingUnavailableError()
@@ -36,12 +39,19 @@ export function acquisitionBudgets(config: ConfigService): AcquisitionBudgets {
   const ssr = limit('JEONGBONARU_SSR_DAILY_LIMIT', 0)
   // Dedicated bookExist budget for user-facing holdings. 0 (default) keeps the legacy behaviour:
   // holdings share the regular refresh budget, so unsetting the env var is a safe rollback.
-  // It is carved only from the headroom below the LOW ceiling (475 of 500): with every scope at
+  // It is carved only from the headroom below the LOW ceiling: with every scope at
   // full spend the HIGH-only reserve stays intact. Over-allocation is clamped, never fatal, so a
   // bad value cannot take down refresh/explicit acquisition.
   const holdingsConfigured = limit('JEONGBONARU_HOLDINGS_DAILY_LIMIT', 0)
-  const holdings = holdingsConfigured === 0 ? 0 : Math.min(holdingsConfigured, Math.max(0,
-    quotaPolicy(config).lowPriorityLimit - dedicatedBudgetTotal({ refresh, explicit, ssr, holdings: 0 })))
+  const libraryDetailConfigured = limit('JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT', 0)
+  const policy = quotaPolicy(config)
+  const baseTotal = dedicatedBudgetTotal({ refresh, explicit, ssr, holdings: 0, library_detail: 0 })
+  const lowHeadroom = policy.lowPriorityLimit - baseTotal
+  // Enforce the budget sum when opting into a higher limit or a dedicated detail share.
+  if (lowHeadroom < 0 && (policy.limit > DEFAULT_ACCOUNT_LIMIT || libraryDetailConfigured > 0))
+    throw new QuotaAccountingUnavailableError()
+  const holdings = Math.min(holdingsConfigured, Math.max(0, lowHeadroom))
+  const library_detail = Math.min(libraryDetailConfigured, Math.max(0, lowHeadroom - holdings))
   return {
     refresh,
     backfill,
@@ -51,16 +61,20 @@ export function acquisitionBudgets(config: ConfigService): AcquisitionBudgets {
     ssr,
     holdings,
     holdingsConfigured,
+    library_detail,
+    libraryDetailConfigured,
   }
 }
 
-/** Sum of every scope ceiling. Add new dedicated budgets (e.g. a separate library-detail cap) here. */
-export function dedicatedBudgetTotal(b: Pick<AcquisitionBudgets, 'refresh' | 'explicit' | 'ssr' | 'holdings'>) {
-  return b.refresh + b.explicit + b.ssr + b.holdings
+/** Sum of the refresh envelope and every dedicated budget. */
+export function dedicatedBudgetTotal(
+  b: Pick<AcquisitionBudgets, 'refresh' | 'explicit' | 'ssr' | 'holdings' | 'library_detail'>
+) {
+  return b.refresh + b.explicit + b.ssr + b.holdings + b.library_detail
 }
 
-/** Daily cap for /loanItemSrch + /usageTrend library-detail refreshes (currently half the regular share). */
-export function libraryDetailDailyLimit(b: Pick<AcquisitionBudgets, 'regularRefresh'>) {
+/** Daily cap for /loanItemSrch + /usageTrend while detail uses the regular refresh share. */
+export function legacyLibraryDetailDailyLimit(b: Pick<AcquisitionBudgets, 'regularRefresh'>) {
   return Math.floor(b.regularRefresh / 2)
 }
 
@@ -97,13 +111,13 @@ export function positiveInteger(value: unknown, fallback: number): number {
 export function quotaPolicy(config: ConfigService) {
   const configuredLimit = positiveInteger(
     config.get('JEONGBONARU_DAILY_LIMIT'),
-    VERIFIED_ACCOUNT_LIMIT
+    DEFAULT_ACCOUNT_LIMIT
   )
-  const limit = Math.min(configuredLimit, VERIFIED_ACCOUNT_LIMIT)
+  const limit = Math.min(configuredLimit, MAX_ACCOUNT_LIMIT)
   return {
     limit,
-    accountLimit: VERIFIED_ACCOUNT_LIMIT,
-    accountLimitVerifiedOn: '2026-10-15',
+    accountLimit: MAX_ACCOUNT_LIMIT,
+    defaultLimit: DEFAULT_ACCOUNT_LIMIT,
     configuredLimit,
     limitClamped: configuredLimit > limit,
     lowPriorityLimit: Math.ceil(limit * 0.95),
