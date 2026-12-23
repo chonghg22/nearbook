@@ -5,24 +5,26 @@ import { useRouter } from 'next/navigation'
 import { Search } from 'lucide-react'
 import { trackEvent } from '@/lib/analytics'
 import { useLocationContext } from '@/lib/use-location-context'
+import { libraryLocation } from '@/lib/location-state'
+import { SEARCH_LIBRARY_PARAM, rememberSearchLibrary } from '@/lib/search-library'
 
 type Props = {
   library: { id: number; name: string; lat: number | null; lng: number | null }
 }
 
-/** 검색 결과 URL. 검색 페이지가 이미 쓰는 q 파라미터만 쓴다. */
-export function librarySearchHref(query: string) {
-  return `/search?${new URLSearchParams({ q: query.trim() })}`
+/** 검색 결과 URL. base는 이번 검색에만 쓰는 임시 기준의 표식이다. */
+export function librarySearchHref(query: string, base?: string) {
+  return `/search?${new URLSearchParams({ q: query.trim(), ...(base && { [SEARCH_LIBRARY_PARAM]: base }) })}`
 }
 
 /**
  * "이 도서관에서 책 찾기".
- * 검색하면 기준 위치를 이 도서관으로 바꿔 두어, 결과에서 책을 고르면
- * 책 상세의 보유 현황이 이 도서관 주변부터 확인된다(추가 외부 호출 없음).
+ * 이 검색 결과에서 고른 책은 이 도서관을 임시 기준으로 확인한다(추가 외부 호출 없음).
+ * 저장된 내 도서관은 바꾸지 않는다.
  */
 export function LibraryBookSearch({ library }: Props) {
   const router = useRouter()
-  const { selectLibrary } = useLocationContext()
+  const { location, isSet } = useLocationContext()
   const [value, setValue] = useState('')
   const composing = useRef(false)
   const hasCoords = typeof library.lat === 'number' && typeof library.lng === 'number'
@@ -37,15 +39,17 @@ export function LibraryBookSearch({ library }: Props) {
         if (composing.current) return
         const query = value.trim()
         if (!query) return
-        if (hasCoords) {
-          selectLibrary({ id: library.id, name: library.name, lat: library.lat as number, lng: library.lng as number })
-        }
+        const reference = hasCoords
+          ? libraryLocation({ id: library.id, name: library.name, lat: library.lat as number, lng: library.lng as number })
+          : null
+        const isMine = isSet && location.mode === 'library' && location.libraryId === library.id
+        const base = reference && !isMine ? rememberSearchLibrary(reference) : undefined
         trackEvent('library_click', {
           libraryId: String(library.id),
           action: 'book_search',
           source: 'library_detail',
         })
-        router.push(librarySearchHref(query))
+        router.push(librarySearchHref(query, base))
       }}
     >
       <label htmlFor="library-book-search" className="mb-1.5 block text-sm font-semibold text-foreground">

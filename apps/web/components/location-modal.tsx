@@ -3,13 +3,18 @@ import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import { X, Locate, Map, Building2, Search, Loader2 } from 'lucide-react'
 import useSWR from 'swr'
 import { useLocationContext } from '@/lib/use-location-context'
-import { REGION_TREE, REGION_COORDS } from '@/lib/region-coords'
 import { publicApiJson } from '@/lib/public-api-client'
 import { parseLibrarySearch } from '@/lib/api-contracts'
 import * as Dialog from '@radix-ui/react-dialog'
 import { gpsErrorMessage } from '@/lib/location-gps'
-import { locationDescription } from '@/lib/location-state'
+import { districtOf, locationDescription } from '@/lib/location-state'
 import { useVisualViewportHeight } from '@/lib/use-visual-viewport-height'
+import { LibraryChoices, RegionPicker, type RegionStep } from './region-picker'
+
+export const changeButtonClass =
+  'flex items-center gap-1 rounded-full border border-primary-200 bg-white px-3 py-1.5 font-medium text-primary hover:bg-primary-50 disabled:opacity-50'
+export const clearButtonClass =
+  'flex items-center rounded-full border border-border bg-white px-3 py-1.5 font-medium text-muted-foreground hover:border-gray-400 hover:text-foreground'
 
 type Tab = 'gps' | 'region' | 'library'
 
@@ -33,11 +38,13 @@ export function LocationModal({
   onClose: () => void
   returnFocusRef?: React.RefObject<HTMLButtonElement | null>
 }) {
-  const { location, requestGps, selectRegion, selectLibrary } = useLocationContext()
+  const { location, isSet, requestGps, selectDistrict, selectLibrary, clearLocation } =
+    useLocationContext()
   const [activeTab, setActiveTab] = useState<Tab>('region')
   const [gpsLoading, setGpsLoading] = useState(false)
   const [gpsError, setGpsError] = useState<string | null>(null)
-  const [selectedSido, setSelectedSido] = useState<string | null>(null)
+  const [regionStep, setRegionStep] = useState<RegionStep>({ sido: null, sigungu: null })
+  const [selectError, setSelectError] = useState<string | null>(null)
   const [libraryQuery, setLibraryQuery] = useState('')
   const gpsRequestRef = useRef<AbortController | null>(null)
   const viewport = useVisualViewportHeight(isOpen)
@@ -51,11 +58,9 @@ export function LocationModal({
       setGpsError(null)
       setGpsLoading(false)
       setLibraryQuery('')
-      setSelectedSido(
-        location.mode === 'region'
-          ? (REGION_TREE.find((sido) => sido.children.includes(location.regionSlug))?.label ?? null)
-          : null
-      )
+      setSelectError(null)
+      const district = districtOf(location)
+      setRegionStep({ sido: district?.sido ?? null, sigungu: null })
     }
     return () => {
       gpsRequestRef.current?.abort()
@@ -100,14 +105,9 @@ export function LocationModal({
     }
   }
 
-  function handleRegionSelect(slug: string) {
-    selectRegion(slug)
-    onClose()
-  }
-
-  function handleLibrarySelect(lib: LibrarySearchResult) {
-    selectLibrary(lib)
-    onClose()
+  function handleLibrarySelect(lib: { id: number; name: string; lat: number; lng: number }) {
+    if (selectLibrary(lib)) onClose()
+    else setSelectError('이 도서관은 위치 정보가 없어 기준으로 고를 수 없습니다.')
   }
 
   const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
@@ -147,10 +147,36 @@ export function LocationModal({
               <X className="w-5 h-5 text-gray-500" />
             </Dialog.Close>
           </div>
-          <Dialog.Description className="px-4 py-3 text-xs leading-5 text-gray-500">
-            {locationDescription(location).title}: {location.label}. GPS는 선택 사항입니다. 지역이나
-            도서관을 직접 선택해도 됩니다.
-          </Dialog.Description>
+          {isSet ? (
+            <div className="flex items-center justify-between gap-3 px-4 py-3">
+              <Dialog.Description className="min-w-0 text-xs leading-5 text-gray-500 [overflow-wrap:anywhere]">
+                {locationDescription(location).title}:{' '}
+                <strong className="font-semibold text-gray-900">{location.label}</strong>
+                <br />
+                다른 곳을 고르면 바로 바뀝니다.
+              </Dialog.Description>
+              <button
+                type="button"
+                onClick={() => {
+                  clearLocation()
+                  onClose()
+                }}
+                className={`${clearButtonClass} shrink-0 text-sm`}
+              >
+                설정 해제
+              </button>
+            </div>
+          ) : (
+            <Dialog.Description className="px-4 py-3 text-xs leading-5 text-gray-500">
+              아직 고르지 않아 {location.label} 기준으로 보여드리고 있습니다. GPS는 선택 사항입니다.
+              지역이나 도서관을 직접 선택해도 됩니다.
+            </Dialog.Description>
+          )}
+          {selectError && (
+            <p role="alert" className="px-4 pb-3 text-sm text-red-600">
+              {selectError}
+            </p>
+          )}
 
           {/* 탭 */}
           <div className="flex border-b" role="group" aria-label="기준 위치 선택 방법">
@@ -222,66 +248,14 @@ export function LocationModal({
 
             {/* Tab 2: 지역 선택 */}
             {activeTab === 'region' && (
-              <div className="flex flex-col gap-3">
-                <div>
-                  <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">
-                    시·도 선택
-                  </p>
-                  <div className="mt-1.5 flex flex-wrap gap-2">
-                    {REGION_TREE.map((sido) => (
-                      <button
-                        key={sido.label}
-                        type="button"
-                        aria-pressed={selectedSido === sido.label}
-                        onClick={() =>
-                          setSelectedSido(sido.label === selectedSido ? null : sido.label)
-                        }
-                        className={`px-3 py-1.5 rounded-full text-sm border transition-colors
-                        ${
-                          selectedSido === sido.label
-                            ? 'bg-primary text-white border-primary'
-                            : 'bg-white text-gray-700 border-gray-200 hover:border-primary-300'
-                        }`}
-                      >
-                        {sido.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {selectedSido &&
-                  (() => {
-                    const sido = REGION_TREE.find((s) => s.label === selectedSido)
-                    if (!sido) return null
-                    return (
-                      <div>
-                        <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">
-                          기준 지역 선택 (중심 좌표 주변)
-                        </p>
-                        <div className="mt-1.5 flex flex-wrap gap-2">
-                          {sido.children.map((slug) => {
-                            const coord = REGION_COORDS[slug]
-                            if (!coord) return null
-                            return (
-                              <button
-                                key={slug}
-                                type="button"
-                                onClick={() => handleRegionSelect(slug)}
-                                className="px-3 py-1.5 rounded-full text-sm border bg-white text-gray-700 border-gray-200 hover:bg-primary-50 hover:border-primary-300 transition-colors"
-                              >
-                                {coord.label.replace(' 전체', ' 중심')}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )
-                  })()}
-
-                {!selectedSido && (
-                  <p className="text-sm text-gray-400 text-center py-4">시·도를 먼저 선택하세요</p>
-                )}
-              </div>
+              <RegionPicker
+                step={regionStep}
+                onStep={setRegionStep}
+                onDistrict={(sido, sigungu, center) => {
+                  if (selectDistrict(sido, sigungu, center)) onClose()
+                }}
+                onLibrary={handleLibrarySelect}
+              />
             )}
 
             {/* Tab 3: 도서관 직접 선택 */}
@@ -324,20 +298,18 @@ export function LocationModal({
                   libraryQuery.trim().length >= 2 &&
                   libraryResults?.data &&
                   libraryResults.data.length > 0 && (
-                    <ul className="divide-y divide-gray-100">
-                      {libraryResults.data.map((lib) => (
-                        <li key={lib.id}>
-                          <button
-                            onClick={() => handleLibrarySelect(lib)}
-                            className="w-full text-left px-2 py-3 hover:bg-primary-50 rounded-lg transition-colors"
-                          >
-                            <p className="font-medium text-gray-900 text-sm">{lib.name}</p>
-                            <p className="text-xs text-gray-500 mt-0.5">{lib.address}</p>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
+                    <LibraryChoices
+                      libraries={libraryResults.data}
+                      onSelect={handleLibrarySelect}
+                    />
                   )}
+
+                {libraryQuery.trim().length >= 2 && !libLoading && (
+                  <p className="px-2 text-xs leading-5 text-gray-500">
+                    이름으로 찾습니다. 찾는 곳이 없으면 &lsquo;지역 선택&rsquo;에서 시·군·구 목록을
+                    확인해 보세요.
+                  </p>
+                )}
 
                 {libraryQuery.trim().length < 2 && (
                   <p className="text-sm text-gray-400 text-center py-4">

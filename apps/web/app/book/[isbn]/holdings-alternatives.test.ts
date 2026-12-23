@@ -242,12 +242,22 @@ it('manual region selection resets radius and can return to the old region witho
   await screen.findByText(/최대 반경 20km/)
   fireEvent.click(screen.getByRole('button', { name: '다른 지역·도서관 선택' }))
   const dialog = await screen.findByRole('dialog', { name: '어느 지역 도서관을 볼까요?' })
+  fetchMock.mockImplementationOnce(async () =>
+    Response.json({
+      data: [{ id: 1, name: '해운대도서관', address: '부산광역시 해운대구 1', lat: 35.16, lng: 129.16 }],
+      center: { lat: 35.16, lng: 129.16, zoom: 13 },
+      limited: false,
+    })
+  )
   fireEvent.click(within(dialog).getByRole('button', { name: '부산광역시' }))
-  fireEvent.click(within(dialog).getByRole('button', { name: '부산 중심' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '해운대구' }))
+  fireEvent.click(
+    await within(dialog).findByRole('button', { name: '해운대구 전체를 내 동네로 설정' })
+  )
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   await alternatives()
   expect(radiusOf(fetchMock.mock.calls.at(-1)?.[0])).toBe('5')
-  expect(context.location.label).toBe('부산광역시')
+  expect(context.location.label).toBe('부산광역시 해운대구')
   await act(async () => {
     context.selectRegion('seoul')
   })
