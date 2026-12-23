@@ -10,7 +10,7 @@ import {
   restoreLocation,
   locationDescription,
 } from './location-state'
-import { districtCenter, librariesInDistrict } from './region-districts'
+import { REGION_MAP, districtCenter, librariesInDistrict } from './region-districts'
 import { nearbyLibrariesPath, parseHomeLibraries, formatReferenceDistance } from './home-libraries'
 
 describe('reference location, not a guessed current position', () => {
@@ -110,6 +110,10 @@ describe('chosen or not, and nationwide districts', () => {
     expect(librariesInDistrict(rows, '서구')).toEqual([rows[0]])
     expect(librariesInDistrict(rows, '양주시')).toEqual([rows[3]])
     expect(librariesInDistrict(rows, '')).toEqual(rows)
+  })
+  it('lists Gunwi only under Daegu, where it has belonged since July 2023', () => {
+    const provinces = Object.keys(REGION_MAP).filter((sido) => REGION_MAP[sido]!.includes('군위군'))
+    expect(provinces).toEqual(['대구광역시'])
   })
   it('uses a real library as the district centre, never the empty middle between two towns', () => {
     const west = { lat: 37.0, lng: 127.0 }
