@@ -5,10 +5,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { trackEvent } from '@/lib/analytics'
 
-type ScanCleanup = {
-  stop: () => void
-}
-
 type NativeDetector = {
   detect: (input: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>
 }
@@ -19,39 +15,43 @@ export default function ScanPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    let cleanup: ScanCleanup | null = null
-    let active = true
+    const session = new AbortController()
+    const { signal } = session
+
+    const onError = (message: string) => {
+      if (signal.aborted) return
+      session.abort()
+      setError(message)
+    }
 
     async function start() {
       const video = videoRef.current
       if (!video) return
 
       const nativeDetector = await getNativeDetector()
-      if (nativeDetector) {
-        cleanup = await startNativeScanner(video, nativeDetector, (isbn) => {
-          if (!active) return
-          trackEvent('barcode_scan_success', { isbn, source: 'scan' })
-          router.push(`/book/${isbn}?source=scan`)
-        }, setError)
-        return
+      if (signal.aborted) return
+
+      const onDetected = (isbn: string) => {
+        if (signal.aborted) return
+        session.abort()
+        trackEvent('barcode_scan_success', {
+          isbn, source: 'scan', ...(!nativeDetector ? { fallback: 'zxing' } : {}),
+        })
+        router.push(`/book/${isbn}?source=scan`)
       }
 
-      cleanup = await startZxingScanner(video, (isbn) => {
-        if (!active) return
-        trackEvent('barcode_scan_success', { isbn, source: 'scan', fallback: 'zxing' })
-        router.push(`/book/${isbn}?source=scan`)
-      }, setError)
+      if (nativeDetector) {
+        await startNativeScanner(video, nativeDetector, onDetected, onError, signal)
+      } else {
+        await startZxingScanner(video, onDetected, onError, signal)
+      }
     }
 
     start().catch((err: unknown) => {
-      const message = err instanceof Error ? err.message : '카메라를 사용할 수 없어요'
-      setError(message)
+      onError(err instanceof Error ? err.message : '카메라를 사용할 수 없어요')
     })
 
-    return () => {
-      active = false
-      cleanup?.stop()
-    }
+    return () => session.abort()
   }, [router])
 
   if (error) {
@@ -103,49 +103,52 @@ async function getNativeDetector(): Promise<NativeDetector | null> {
   return new BarcodeDetectorCtor({ formats: ['ean_13', 'ean_8'] })
 }
 
-async function startNativeScanner(
-  video: HTMLVideoElement,
-  detector: NativeDetector,
-  onDetected: (isbn: string) => void,
-  onError: (message: string) => void,
-): Promise<ScanCleanup> {
+/** Every way a scan ends (found, error, leaving the page) aborts the signal, which stops the camera. */
+async function openCamera(video: HTMLVideoElement, signal: AbortSignal): Promise<MediaStream | null> {
   const stream = await navigator.mediaDevices.getUserMedia({
     video: {
       facingMode: { ideal: 'environment' },
     },
     audio: false,
   })
+  const stop = () => {
+    stream.getTracks().forEach((track) => track.stop())
+    if (video.srcObject === stream) video.srcObject = null
+  }
+  // The permission prompt can be answered after the user has already left.
+  if (signal.aborted) {
+    stop()
+    return null
+  }
+  signal.addEventListener('abort', stop, { once: true })
+  return stream
+}
+
+async function startNativeScanner(
+  video: HTMLVideoElement,
+  detector: NativeDetector,
+  onDetected: (isbn: string) => void,
+  onError: (message: string) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const stream = await openCamera(video, signal)
+  if (!stream) return
 
   video.srcObject = stream
   await video.play()
 
-  let stopped = false
-
-  const loop = async () => {
-    while (!stopped) {
-      try {
-        const results = await detector.detect(video)
-        const isbn = pickIsbn(results)
-        if (isbn) {
-          stopped = true
-          onDetected(isbn)
-          break
-        }
-      } catch (error) {
-        onError(error instanceof Error ? error.message : '바코드를 읽지 못했어요')
-        break
+  while (!signal.aborted) {
+    try {
+      const isbn = pickIsbn(await detector.detect(video))
+      if (isbn) {
+        onDetected(isbn)
+        return
       }
-      await new Promise((resolve) => setTimeout(resolve, 350))
+    } catch (error) {
+      onError(error instanceof Error ? error.message : '바코드를 읽지 못했어요')
+      return
     }
-  }
-
-  void loop()
-
-  return {
-    stop: () => {
-      stopped = true
-      stream.getTracks().forEach((track) => track.stop())
-    },
+    await new Promise((resolve) => setTimeout(resolve, 350))
   }
 }
 
@@ -153,32 +156,24 @@ async function startZxingScanner(
   video: HTMLVideoElement,
   onDetected: (isbn: string) => void,
   onError: (message: string) => void,
-): Promise<ScanCleanup | null> {
+  signal: AbortSignal,
+): Promise<void> {
   try {
-    const mod = await import('@zxing/browser')
-    const ReaderCtor = (mod as any).BrowserMultiFormatReader
-    const reader = new ReaderCtor()
-    const controls = await reader.decodeFromConstraints(
-      { video: { facingMode: 'environment' }, audio: false },
-      video,
-      (result: { getText: () => string } | null) => {
-        const isbn = pickIsbn(result ? [{ rawValue: result.getText() }] : [])
-        if (isbn) {
-          controls?.stop?.()
-          onDetected(isbn)
-        }
-      },
-    )
+    const { BrowserMultiFormatReader } = await import('@zxing/browser')
+    if (signal.aborted) return
+    // Open the camera here, not inside ZXing: it only hands back a stop control once the video
+    // plays, so leaving before that would keep the camera on.
+    const stream = await openCamera(video, signal)
+    if (!stream) return
 
-    return {
-      stop: () => {
-        controls?.stop?.()
-        reader?.reset?.()
-      },
-    }
+    const controls = await new BrowserMultiFormatReader().decodeFromStream(stream, video, (result) => {
+      const isbn = pickIsbn(result ? [{ rawValue: result.getText() }] : [])
+      if (isbn) onDetected(isbn)
+    })
+    if (signal.aborted) controls.stop()
+    else signal.addEventListener('abort', () => controls.stop(), { once: true })
   } catch (error) {
     onError(error instanceof Error ? error.message : '이 브라우저는 바코드 스캔을 지원하지 않아요')
-    return null
   }
 }
 
