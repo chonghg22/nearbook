@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
 import { buildPageMetadata } from '@/lib/seo/metadata'
 
-const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? 'chonghg22@gmail.com'
+// 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
+const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'chonghg22@gmail.com'
 const UPDATED_AT = '2026년 5월 7일'
 
 export const metadata: Metadata = buildPageMetadata({
