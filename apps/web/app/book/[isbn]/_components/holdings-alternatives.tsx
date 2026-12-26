@@ -56,7 +56,7 @@ export function HoldingsAlternatives({ bookTitle, radiusKm, onRadiusChange }: Pr
           다른 도서관 찾아보기
         </Link>
       </div>
-      <LocationBar changeButtonLabel="다른 지역·도서관 선택" showDescription />
+      <LocationBar changeButtonLabel="다른 지역·도서관 선택" context="book" compact showDescription />
       <div className="space-y-1 text-xs leading-5 text-muted-foreground">
         <p>
           반경을 넓혀도 가까운 후보가 같으면 결과가 같을 수 있습니다. 최대 30곳의 후보 중 10곳만

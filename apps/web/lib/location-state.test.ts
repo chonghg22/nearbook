@@ -2,16 +2,21 @@ import { describe, it, expect } from 'vitest'
 import {
   DEFAULT_LOCATION,
   regionLocation,
+  districtLocation,
+  districtOf,
   libraryLocation,
+  referenceKind,
+  restoreChoice,
   restoreLocation,
   locationDescription,
 } from './location-state'
+import { REGION_MAP, districtCenter, librariesInDistrict } from './region-districts'
 import { nearbyLibrariesPath, parseHomeLibraries, formatReferenceDistance } from './home-libraries'
 
 describe('reference location, not a guessed current position', () => {
   it('first visit uses an explicit Seoul region without GPS', () => {
     expect(restoreLocation(null)).toEqual(DEFAULT_LOCATION)
-    expect(locationDescription(DEFAULT_LOCATION)).toMatchObject({
+    expect(locationDescription(DEFAULT_LOCATION, false)).toMatchObject({
       title: '기준 지역',
       label: '서울특별시',
     })
@@ -56,8 +61,67 @@ describe('reference location, not a guessed current position', () => {
     const library = libraryLocation({ id: 111314, name: ' 서울도서관 ', lat: 37.56, lng: 126.97 })!
     expect(library.label).toBe('서울도서관')
     expect(restoreLocation(JSON.stringify(library))).toEqual(library)
-    expect(locationDescription(library).title).toBe('기준 도서관')
+    expect(locationDescription(library).title).toBe('내 도서관')
     expect(libraryLocation({ id: 0, name: '', lat: 0, lng: 0 })).toBeNull()
+  })
+})
+
+describe('chosen or not, and nationwide districts', () => {
+  const icheon = districtLocation('경기도', '이천시', { lat: 37.28, lng: 127.43 })!
+  it('choosing Seoul is different from choosing nothing', () => {
+    expect(restoreChoice(null)).toBeNull()
+    expect(restoreChoice('broken')).toBeNull()
+    expect(restoreChoice(JSON.stringify(regionLocation('seoul')))).toEqual(DEFAULT_LOCATION)
+  })
+  it('restores every value older versions stored', () => {
+    for (const slug of ['seoul', 'gyeonggi-suwon', 'jeonbuk', 'gangwon'])
+      expect(restoreChoice(JSON.stringify(regionLocation(slug)))).toEqual(regionLocation(slug))
+  })
+  it('round-trips a district and rebuilds its label', () => {
+    expect(restoreChoice(JSON.stringify({ ...icheon, label: '조작' }))).toEqual(icheon)
+    expect(icheon.label).toBe('경기도 이천시')
+    expect(districtOf(icheon)).toEqual({ sido: '경기도', sigungu: '이천시' })
+    const sejong = districtLocation('세종특별자치시', '', { lat: 36.5, lng: 127.3 })!
+    expect(sejong.label).toBe('세종특별자치시')
+    expect(restoreChoice(JSON.stringify(sejong))).toEqual(sejong)
+  })
+  it.each([
+    { regionSlug: '경기도/없는시' },
+    { regionSlug: '없는도/이천시' },
+    { regionSlug: '__proto__/이천시' },
+    { regionSlug: '경기도/' },
+    { regionSlug: '경기도/이천시/x' },
+    { lat: null },
+    { lng: 999 },
+  ])('drops a damaged district %j', (damage) =>
+    expect(restoreChoice(JSON.stringify({ ...icheon, ...damage }))).toBeNull())
+  it('reports only none, region or library', () => {
+    expect(referenceKind(DEFAULT_LOCATION, false)).toBe('none')
+    expect(referenceKind(icheon, true)).toBe('region')
+    expect(referenceKind({ mode: 'gps', lat: 37, lng: 127, label: '' }, true)).toBe('region')
+    expect(
+      referenceKind(libraryLocation({ id: 1, name: '가', lat: 37, lng: 127 })!, true)
+    ).toBe('library')
+  })
+  it('keeps only the exact district when the API matches part of a word', () => {
+    const rows = ['대구광역시 서구 1', '대구광역시 달서구 2', '경기도 남양주시 3', '경기도 양주시 4'].map(
+      (address) => ({ address })
+    )
+    expect(librariesInDistrict(rows, '서구')).toEqual([rows[0]])
+    expect(librariesInDistrict(rows, '양주시')).toEqual([rows[3]])
+    expect(librariesInDistrict(rows, '')).toEqual(rows)
+  })
+  it('lists Gunwi only under Daegu, where it has belonged since July 2023', () => {
+    const provinces = Object.keys(REGION_MAP).filter((sido) => REGION_MAP[sido]!.includes('군위군'))
+    expect(provinces).toEqual(['대구광역시'])
+  })
+  it('uses a real library as the district centre, never the empty middle between two towns', () => {
+    const west = { lat: 37.0, lng: 127.0 }
+    const west2 = { lat: 37.01, lng: 127.0 }
+    const east = { lat: 37.0, lng: 127.4 }
+    expect(districtCenter([west, west2, east])).toEqual(west)
+    expect(districtCenter([west, east])).toEqual(west)
+    expect(districtCenter([])).toBeNull()
   })
 })
 
@@ -77,7 +141,8 @@ describe('home library data follows the selected reference', () => {
   })
   it('keeps zero distance and labels it relative to the reference point', () => {
     expect(parseHomeLibraries({ data: [{ ...library, distanceKm: 0 }] })[0]?.distanceKm).toBe(0)
-    expect(formatReferenceDistance(0)).toBe('기준점에서 0.0km')
+    expect(formatReferenceDistance(0)).toBe('기준점에서 0m')
+    expect(formatReferenceDistance(1.24)).toBe('기준점에서 1.2km')
   })
   it('does not invent a 0.5km distance when missing', () => {
     expect(parseHomeLibraries({ data: [library] })[0]?.distanceKm).toBeNull()

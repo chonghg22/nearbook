@@ -24,7 +24,9 @@ export const revalidate = 21600
  * 페이지 내용을 수정할 때 함께 갱신한다.
  */
 const CONTENT_UPDATED_AT = '2026-08-10'
-const LEGAL_UPDATED_AT = '2026-05-07'
+/** 각 화면의 시행일보다 이르면 안 된다(sitemap.test.ts가 확인). */
+const TERMS_UPDATED_AT = '2026-12-27'
+const PRIVACY_UPDATED_AT = '2026-12-28'
 
 type StaticEntry = {
   path: string
@@ -51,9 +53,9 @@ const STATIC_ENTRIES: StaticEntry[] = [
   { path: '/qna', lastModified: GUIDES_UPDATED_AT, changeFrequency: 'monthly', priority: 0.4 },
   { path: '/notices', lastModified: CONTENT_UPDATED_AT, changeFrequency: 'weekly', priority: 0.4 },
   { path: '/feedback', lastModified: CONTENT_UPDATED_AT, changeFrequency: 'monthly', priority: 0.3 },
-  { path: '/account-deletion', lastModified: '2026-12-26', changeFrequency: 'yearly', priority: 0.2 },
-  { path: '/terms', lastModified: LEGAL_UPDATED_AT, changeFrequency: 'yearly', priority: 0.2 },
-  { path: '/privacy', lastModified: LEGAL_UPDATED_AT, changeFrequency: 'yearly', priority: 0.2 },
+  { path: '/account-deletion', lastModified: '2026-12-28', changeFrequency: 'yearly', priority: 0.2 },
+  { path: '/terms', lastModified: TERMS_UPDATED_AT, changeFrequency: 'yearly', priority: 0.2 },
+  { path: '/privacy', lastModified: PRIVACY_UPDATED_AT, changeFrequency: 'yearly', priority: 0.2 },
 ]
 
 async function collectNotices(

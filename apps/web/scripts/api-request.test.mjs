@@ -40,6 +40,57 @@ test('body length and declared content length limits are enforced', async () => 
     await assert.rejects(requestApiJson(url, { maxChars: 5, fetchImpl: async () => response }), { kind: 'invalid-response' })
   }
 })
+for (const request of [requestApiJson, requestApiResponse]) {
+  for (const cancellation of ['pending', 'rejected']) {
+    test(`${request.name} cancels an oversized open stream even when cancellation is ${cancellation}`, async () => {
+      let cancelled = false
+      const response = new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"secret":"'))
+          controller.enqueue(new TextEncoder().encode('SECRET'))
+          // Intentionally never close: waiting for EOF would hit the deadline.
+        },
+        cancel() {
+          cancelled = true
+          return cancellation === 'pending' ? new Promise(() => {}) : Promise.reject(Error('SECRET'))
+        },
+      }))
+      assert.equal(response.headers.get('content-length'), null)
+      await assert.rejects(request(url, { maxChars: 12, timeoutMs: 500, fetchImpl: async () => response }),
+        (e) => e instanceof ApiRequestError && e.kind === 'invalid-response' && !e.message.includes('SECRET'))
+      assert.equal(cancelled, true)
+    })
+  }
+}
+for (const extra of [0, 1]) {
+  test(`split Korean UTF-8 JSON parses with ${extra} spare characters`, async () => {
+    const expected = { title: '한글 책 📚' }
+    const body = JSON.stringify(expected)
+    const bytes = new TextEncoder().encode(body)
+    const response = new Response(new ReadableStream({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
+        controller.close()
+      },
+    }))
+    assert.deepEqual(await requestApiJson(url, { maxChars: body.length + extra, fetchImpl: async () => response }), expected)
+  })
+}
+test('a declared oversized body is cancelled without being read', async () => {
+  let cancelled = false
+  const response = new Response(new ReadableStream({ cancel() { cancelled = true } }),
+    { headers: { 'content-length': '2000000' } })
+  await assert.rejects(requestApiJson(url, { timeoutMs: 500, fetchImpl: async () => response }), { kind: 'invalid-response' })
+  assert.equal(cancelled, true)
+})
+test('minimal text and JSON fetch adapters remain compatible', async () => {
+  for (const body of [{ text: async () => '{"ok":true}' }, { json: async () => ({ ok: true }) }]) {
+    assert.deepEqual(await requestApiJson(url, { fetchImpl: async () => ({ ok: true, status: 200, ...body }) }), { ok: true })
+  }
+  await assert.rejects(requestApiJson(url, {
+    maxChars: 2, fetchImpl: async () => ({ ok: true, status: 200, text: async () => '{"ok":true}' }),
+  }), { kind: 'invalid-response' })
+})
 test('transport failure discards raw URL/token/exception details', async () => {
   await assert.rejects(requestApiJson(url, { fetchImpl: async () => { throw Error('SECRET internal URL') } }),
     (e) => e.kind === 'network' && !JSON.stringify(e).includes('SECRET') && !e.message.includes('SECRET'))
@@ -75,7 +126,7 @@ test('auth Response body reads use the same deadline, preserving no-content succ
 })
 test('public search is wired to schemas and an explicit error/retry view', async () => {
   const source = await readFile(new URL('../app/search/_components/search-page-inner.tsx', import.meta.url), 'utf8')
-  assert.match(source, /publicApiJson\(path, parseSearchResult/); assert.match(source, /const resultError = error \|\|/)
+  assert.match(source, /publicApiJson\(path, parseSearchResult/); assert.match(source, /const resultError = refreshFailed \? undefined\s+: error \|\|/)
   assert.match(source, /error=\{resultError\}/)
   assert.match(source, /keepPreviousData: false/); assert.match(source, /shouldRetryOnError: false/)
   assert.match(source, /mutate\(\)/); assert.doesNotMatch(source, /import.*apiFetch|supabase|getSession|getUser/)

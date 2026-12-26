@@ -12,8 +12,14 @@ import { ProviderCacheService } from '../jeongbonaru/provider-cache.service'
 import { aggregateRegionalPopular, latestFetchedAt, type RegionalPopularBook } from './regional-popular'
 
 const LIBRARY_POPULAR_PAGE_SIZE = 200
-/** cacheOnly: serve crawlers from cache only, never spending provider budget. */
-export type HoldingLookupOptions = { cacheOnly?: boolean }
+/**
+ * cacheOnly: serve crawlers from cache only, never spending provider budget.
+ * preferredLibraryId: give this library one of the ten checks. It never adds an eleventh.
+ */
+export type HoldingLookupOptions = { cacheOnly?: boolean; preferredLibraryId?: number | undefined }
+/** Nearby candidates per lookup; the web contract rejects more. */
+const MAX_HOLDING_CANDIDATES = 30
+const MAX_OWNERSHIP_CHECKS = 10
 /** 지역 인기도서에 쓰는 다른 도서관 캐시의 최대 나이. 오래된 순위를 지역 인기로 보이지 않게 한다. */
 const REGIONAL_CACHE_MAX_AGE_DAYS = 14
 const REGIONAL_MIN_BOOKS = 3
@@ -119,24 +125,52 @@ export class LibrariesService {
 
   async getNearbyHoldings(lat: number, lng: number, isbn: string, radiusKm = 5,
     options: HoldingLookupOptions = {}): Promise<HoldingsResult> {
-    const nearLibs = await this.findNear(lat, lng, radiusKm, 30)
-    return this.getHoldingsUsingLibs(nearLibs, isbn, options)
+    const { preferredLibraryId, ...lookup } = options
+    const nearLibs = await this.findNear(lat, lng, radiusKm, MAX_HOLDING_CANDIDATES)
+    const preferred = preferredLibraryId === undefined ? undefined
+      : nearLibs.find((lib) => Number((lib as { id?: unknown }).id) === preferredLibraryId)
+        ?? await this.findPreferred(preferredLibraryId, lat, lng)
+    return this.getHoldingsUsingLibs(nearLibs, isbn, lookup, preferred)
   }
 
-  private async getHoldingsUsingLibs(nearLibs: any[], isbn: string, options: HoldingLookupOptions = {}): Promise<HoldingsResult> {
+  /** Outside the radius or the 30 nearest. An unknown id or a failed lookup leaves the nearby result unchanged. */
+  private async findPreferred(id: number, lat: number, lng: number): Promise<any | undefined> {
+    try {
+      const rows = await db.execute(sql`
+        SELECT id, name, address, region, lat, lng, phone, homepage, operating_hours, type,
+          ST_Distance(location, ST_MakePoint(${lng}, ${lat})::geography) AS distance_m
+        FROM "nearbook"."libraries"
+        WHERE id = ${id}
+        LIMIT 1
+      `)
+      const row = (rows as unknown as Record<string, unknown>[])[0]
+      return row ? { ...row, distanceKm: Number((Number(row['distance_m']) / 1000).toFixed(2)) } : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  private async getHoldingsUsingLibs(nearby: any[], isbn: string, options: { cacheOnly?: boolean } = {},
+    preferred?: any): Promise<HoldingsResult> {
+    // The preferred library is always first and always counted, within the same candidate cap.
+    const nearLibs = preferred
+      ? [preferred, ...nearby.filter((lib) => Number(lib.id) !== Number(preferred.id))].slice(0, MAX_HOLDING_CANDIDATES)
+      : nearby
     if (!nearLibs.length) return { libraries: [], holdings: holdingSummary([], 0) }
     // The monthly holding index only prioritizes candidates; absence is not proof of nonownership.
     let prioritized = nearLibs
-    const regionCode = this.getRegionCode(String(nearLibs[0]?.region ?? nearLibs[0]?.address ?? ''))
+    const nearest = nearby[0] ?? preferred
+    const regionCode = this.getRegionCode(String(nearest?.region ?? nearest?.address ?? ''))
     if (regionCode) {
       try {
         const indexed = await this.jeongbonaru.getLibrariesByBook(isbn, regionCode, 200, options)
         const ids = new Set(indexed.map((lib: { id: number }) => Number(lib.id)))
-        prioritized = [...nearLibs.filter((lib) => ids.has(Number(lib.id))), ...nearLibs.filter((lib) => !ids.has(Number(lib.id)))]
+        const first = (lib: any) => lib === preferred || ids.has(Number(lib.id))
+        prioritized = [...nearLibs.filter(first), ...nearLibs.filter((lib) => !first(lib))]
       } catch { /* fall back to nearby candidates, never synthesize not_held */ }
     }
     // Maximum ten bookExist calls; unknown candidates are not retried again within the same request.
-    const result: NearbyHolding[] = await Promise.all(prioritized.slice(0, 10).map(async (lib) => {
+    const result: NearbyHolding[] = await Promise.all(prioritized.slice(0, MAX_OWNERSHIP_CHECKS).map(async (lib) => {
       let observation: HoldingObservation
       try {
         const response = await this.jeongbonaru.getBookOwnership(isbn, String(lib.id), 'HIGH', { ...options, userRequest: true })
