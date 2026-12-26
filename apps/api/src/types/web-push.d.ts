@@ -12,6 +12,7 @@ declare module 'web-push' {
   function sendNotification(
     subscription: PushSubscription,
     payload?: string,
+    options?: { timeout?: number },
   ): Promise<unknown>
 
   const webpush: {
