@@ -57,6 +57,9 @@ const server = createServer(async (req, res) => {
     state.added.reviewer = true
     return send(reviewSession())
   }
+  // An incomplete notice makes the page itself throw; the others do not exist.
+  if (path === '/notices/500') return send({ data: { id: 500, title: 'fixture-internal-detail' } })
+  if (path.startsWith('/notices/')) return send({ error: 'not_found' }, 404)
   if (path === '/search') return send({ data: { items: [book], total: 1, page: 1, pageSize: 10 } }, state.searchStatus)
   if (path === '/search/suggest') return send({ data: [book] })
   if (path === '/books/9788936434120/acquire' && req.method === 'POST') {
