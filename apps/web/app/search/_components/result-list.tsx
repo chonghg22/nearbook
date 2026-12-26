@@ -32,7 +32,7 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
   }
 
   if (isLoading && items.length === 0) {
-    return <ResultSkeleton />
+    return <ResultSkeleton count={pageSize} />
   }
 
   if (!isLoading && items.length === 0) {
@@ -106,10 +106,11 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
   )
 }
 
-function ResultSkeleton() {
+// 결과 한 페이지만큼 자리를 잡아 결과가 뜰 때 아래 안내와 푸터가 밀리지 않게 한다.
+function ResultSkeleton({ count }: { count: number }) {
   return (
     <ul className="space-y-3 mt-4">
-      {Array.from({ length: 5 }).map((_, i) => (
+      {Array.from({ length: count }).map((_, i) => (
         <li
           key={i}
           className="flex gap-4 p-4 bg-white border border-gray-200 rounded-lg animate-pulse"

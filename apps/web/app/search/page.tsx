@@ -20,10 +20,14 @@ export default function SearchPage() {
   )
 }
 
+// 검색어는 브라우저에서만 읽으므로 서버 HTML에는 이 임시 화면만 들어간다.
+// 화면 높이만큼 자리를 잡고, 떠 있는 동안에는 푸터를 숨긴다. 그러지 않으면 짧은 화면 아래
+// 보이던 푸터가 본문이 뜰 때 밀려난다. 검색어 유무에 따라 푸터 위치가 달라 높이만으로는 막지 못한다.
 function SearchPageFallback() {
   return (
-    <main className="max-w-5xl mx-auto px-4 py-6">
+    <div data-search-fallback className="min-h-screen max-w-4xl mx-auto px-4 py-8">
+      <style>{'@media (scripting: enabled) { body > footer { visibility: hidden } }'}</style>
       <div className="h-14 rounded-lg bg-gray-100 animate-pulse" />
-    </main>
+    </div>
   )
 }
