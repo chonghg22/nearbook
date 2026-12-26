@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 원본: apps/web/public/icons/shortcut-wishlist-source.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.6"
+        android:scaleY="0.6"
+        android:translateX="25.2"
+        android:translateY="25.2">
+        <path
+            android:fillColor="#22C55E"
+            android:pathData="M48,72C48,72 22,57.7 22,37.6C22,28.6 29.1,22 37.6,22C42.7,22 47.2,24.6 48,29.1C48.8,24.6 53.3,22 58.4,22C66.9,22 74,28.6 74,37.6C74,57.7 48,72 48,72Z" />
+    </group>
+</vector>
