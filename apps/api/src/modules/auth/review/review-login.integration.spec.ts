@@ -145,6 +145,15 @@ suite('review login on isolated PostgreSQL with the production role shape', () =
     await http().post('/auth/review/session').send({ username: reader.user.id, password: PASSWORD }).expect(401)
   })
 
+  it('ends every review session, and no other, when it is switched off', async () => {
+    const sessions = app.get(SessionService)
+    const reader = await sessions.signIn('kakao', '1', '독자')
+    const session = (await signIn().expect(200)).body
+    await sessions.revokeProvider('review')
+    await http().post('/auth/refresh').send({ refreshToken: session.refreshToken }).expect(401)
+    await http().post('/auth/refresh').send({ refreshToken: reader.refreshToken }).expect(200)
+  })
+
   it('survives sign-ins and a deletion at the same time', async () => {
     for (let round = 0; round < 10; round++) {
       const session = (await signIn().expect(200)).body

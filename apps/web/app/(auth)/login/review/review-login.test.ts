@@ -51,8 +51,8 @@ it('sends the credentials once in the body and opens the requested internal page
   expect(JSON.parse(init.body)).toEqual({ username: 'store-reviewer', password: ' typed value ' })
 })
 
-it('never leaves this origin after signing in', async () => {
-  mocked.params = new URLSearchParams('next=//evil.example')
+it.each(['//evil.example', '/.//evil.example', '/a/..//evil.example', '/%2e//evil.example'])('never leaves this origin after signing in (%s)', async (next) => {
+  mocked.params = new URLSearchParams({ next })
   await submit()
   await waitFor(() => expect(replace).toHaveBeenCalledWith('/'))
 })

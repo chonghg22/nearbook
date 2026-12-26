@@ -64,7 +64,7 @@ export class AuthController {
   async refresh(@Body() body: RefreshTokenDto) {
     const session = await this.sessions.refresh(body.refreshToken)
     if (!session) throw new UnauthorizedException('session_expired')
-    // Turning the review login off also ends the sessions it opened.
+    // Normally ended at startup already (ReviewLoginService); this covers a failure there.
     if (session.user.provider === REVIEW_PROVIDER && !this.review.enabled) {
       await this.sessions.revoke(body.refreshToken)
       throw new UnauthorizedException('session_expired')

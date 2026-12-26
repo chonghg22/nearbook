@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable, Logger, UnauthorizedException } from '@nestjs/common'
+import { HttpException, HttpStatus, Injectable, Logger, OnModuleInit, UnauthorizedException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { SessionService, type IssuedSession } from '../session.service'
 import { ReviewAttemptLimiter } from './review-attempt-limiter'
@@ -12,7 +12,7 @@ const REVIEW_NICKNAME = '심사용 계정 (Reviewer)'
 
 /** 앱 심사자가 카카오 계정 없이 로그인하는 길. 환경변수 두 개가 모두 올바를 때만 켜진다. */
 @Injectable()
-export class ReviewLoginService {
+export class ReviewLoginService implements OnModuleInit {
   private readonly logger = new Logger(ReviewLoginService.name)
   private readonly credentials: ReviewCredentials | null
   private readonly limiter = new ReviewAttemptLimiter()
@@ -27,6 +27,12 @@ export class ReviewLoginService {
     this.credentials = signing ? parseReviewCredentials(id, hash) : null
     if (this.credentials) this.logger.log('review login is on')
     else if (id || hash) this.logger.warn('review login is off: REVIEW_LOGIN_ID, REVIEW_LOGIN_PASSWORD_HASH or AUTH_JWT_SECRET is missing or malformed')
+  }
+
+  /** Starting while off ends every session this login opened, so turning it on again cannot revive them. */
+  async onModuleInit() {
+    if (this.enabled) return
+    await this.sessions.revokeProvider(REVIEW_PROVIDER).catch(() => this.logger.error('review sessions could not be ended'))
   }
 
   get enabled() {

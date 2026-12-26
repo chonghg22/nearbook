@@ -3,10 +3,13 @@ import { isIPv4 } from 'net'
 export const REVIEW_WINDOW_MS = 15 * 60 * 1000
 /** Failures one visitor may make per window. Typing mistakes fit; guessing does not. */
 export const REVIEW_FAILURES_PER_CLIENT = 10
-/** Failures of everyone together. High enough that one or two networks cannot lock the reviewer out. */
-export const REVIEW_FAILURES_TOTAL = 300
+/**
+ * Failures of everyone together. This only bounds hashing work; the generated password is what stops guessing.
+ * It is high because reaching it also locks the reviewer out: that takes hundreds of separate networks.
+ */
+export const REVIEW_FAILURES_TOTAL = 3000
 
-/** One IPv6 subscriber owns a whole /64, so count the prefix rather than the address. */
+/** One IPv6 site can own a whole /48 (65,536 networks), so count that prefix rather than the address. */
 export function clientKey(ip: string) {
   if (isIPv4(ip)) return ip
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)
@@ -15,7 +18,7 @@ export function clientKey(ip: string) {
   const left = head ? head.split(':') : []
   const right = tail ? tail.split(':') : []
   const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
-  return groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')
+  return groups.slice(0, 3).map((group) => group.replace(/^0+(?=.)/, '')).join(':')
 }
 
 /**

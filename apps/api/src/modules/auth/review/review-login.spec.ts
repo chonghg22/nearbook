@@ -26,7 +26,7 @@ const ENV = { AUTH_JWT_SECRET: 's'.repeat(32), REVIEW_LOGIN_ID: ID, REVIEW_LOGIN
 describe('review login', () => {
   let app: INestApplication | undefined
   let logged: string[]
-  const sessions = { signIn: jest.fn() }
+  const sessions = { signIn: jest.fn(), revokeProvider: jest.fn() }
 
   async function start(env: Record<string, string | undefined>) {
     const module = await Test.createTestingModule({
@@ -50,6 +50,7 @@ describe('review login', () => {
     for (const level of ['log', 'warn', 'error'] as const)
       jest.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')))
     sessions.signIn.mockReset().mockResolvedValue({ accessToken: 't', user: { id: 'review-user' } })
+    sessions.revokeProvider.mockReset().mockResolvedValue(undefined)
     jest.mocked(addReviewSamples).mockReset().mockResolvedValue(undefined)
   })
   afterEach(async () => {
@@ -61,6 +62,7 @@ describe('review login', () => {
   it('opens only the fixed review identity, whatever else is sent', async () => {
     const server = await start(ENV)
     await request(server).get('/auth/review').expect(200, { enabled: true })
+    expect(sessions.revokeProvider).not.toHaveBeenCalled()
     await attempt(server, { username: ID, password: PASSWORD }).expect(200)
     expect(sessions.signIn).toHaveBeenCalledWith('review', 'app-review', '심사용 계정 (Reviewer)', undefined)
     expect(addReviewSamples).toHaveBeenCalledWith('review-user')
@@ -98,12 +100,18 @@ describe('review login', () => {
     ['no signing secret', { AUTH_JWT_SECRET: undefined }],
   ])('answers like a missing route with %s', async (_case, change) => {
     const server = await start({ ...ENV, ...change })
+    expect(sessions.revokeProvider).toHaveBeenCalledWith('review')
     const missing = (await request(server).get('/auth/nothing-here').expect(404)).body
     expect((await request(server).get('/auth/review').expect(404)).body).toEqual({ ...missing, message: 'Cannot GET /auth/review' })
     await attempt(server, { username: ID, password: PASSWORD }).expect(404)
     await attempt(server, {}).expect(404)
     expect(sessions.signIn).not.toHaveBeenCalled()
     for (const secret of [PASSWORD, HASH]) expect(logged.join('\n')).not.toContain(secret)
+  })
+
+  it('starts even when old sessions cannot be ended', async () => {
+    sessions.revokeProvider.mockRejectedValue(new Error('db'))
+    await request(await start({})).get('/auth/review').expect(404)
   })
 
   it('stops one visitor after repeated failures, even in parallel, without stopping others', async () => {
@@ -141,9 +149,9 @@ describe('review attempt limiter', () => {
   })
 
   it('counts an IPv6 network as one visitor', () => {
-    expect(clientKey('2001:db8:1:2:aaaa::1')).toBe(clientKey('2001:0DB8:1:2:ffff:1:2:3'))
-    expect(clientKey('2001:db8:1:3::1')).not.toBe(clientKey('2001:db8:1:2::1'))
-    expect(clientKey('2001:db8::1')).toBe('2001:db8:0:0')
+    expect(clientKey('2001:db8:1:2:aaaa::1')).toBe(clientKey('2001:0DB8:1:ffff:1:2:3:4'))
+    expect(clientKey('2001:db8:2::1')).not.toBe(clientKey('2001:db8:1::1'))
+    expect(clientKey('2001:db8::1')).toBe('2001:db8:0')
     expect(clientKey('::ffff:192.0.2.1')).toBe('192.0.2.1')
   })
 })
