@@ -100,8 +100,8 @@ Play Console › 기본 스토어 등록정보에 그대로 붙여 넣는다. �
 
 | 칸 | 값 |
 |---|---|
-| 개발자 이름 | 코디네이터가 채움 |
-| 문의 이메일(공개) | 코디네이터가 채움 |
+| 개발자 이름 | Jack Laps |
+| 문의 이메일(공개) | chonghg22@gmail.com |
 | 전화번호 | 비움(선택 칸) |
 | 웹사이트 | https://www.near-book.com |
 | 개인정보처리방침 URL | https://www.near-book.com/privacy |
