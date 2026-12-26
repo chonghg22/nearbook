@@ -3,7 +3,8 @@ import { buildPageMetadata } from '@/lib/seo/metadata'
 
 // 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'chonghg22@gmail.com'
-const UPDATED_AT = '2026년 5월 7일'
+// 배포일로 맞출 것.
+const UPDATED_AT = '2026년 12월 26일'
 
 export const metadata: Metadata = buildPageMetadata({
   path: '/terms',
@@ -65,9 +66,9 @@ export default function TermsPage() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold text-gray-900">6. 광고와 제휴 링크</h2>
+          <h2 className="text-lg font-semibold text-gray-900">6. 제휴 링크</h2>
           <p className="mt-2">
-            우리동네책은 Google AdSense 광고와 도서·콘텐츠 관련 제휴 링크를 표시할 수 있습니다.
+            우리동네책은 도서·콘텐츠 관련 제휴 링크를 표시할 수 있습니다.
             사용자가 외부 링크를 통해 결제 또는 가입하는 경우 서비스 운영자가 일정 수수료를 받을 수 있으며,
             사용자 결제 가격에는 영향을 주지 않습니다.
           </p>
@@ -82,7 +83,15 @@ export default function TermsPage() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold text-gray-900">8. 문의</h2>
+          <h2 className="text-lg font-semibold text-gray-900">8. 이용 연령</h2>
+          <p className="mt-2">
+            만 14세 미만은 우리동네책을 이용할 수 없습니다.
+            만 14세 미만의 개인정보와 위치정보는 알고 수집하지 않으며, 수집된 사실을 알게 되면 삭제합니다.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-lg font-semibold text-gray-900">9. 문의</h2>
           <p className="mt-2">
             서비스 이용 문의, 오류 신고, 권리 침해 신고는 이메일 또는 오류신고&건의사항 페이지로 접수할 수 있습니다.
           </p>

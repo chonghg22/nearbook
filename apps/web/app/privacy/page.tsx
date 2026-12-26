@@ -4,6 +4,7 @@ import { buildPageMetadata } from '@/lib/seo/metadata'
 
 // 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'chonghg22@gmail.com'
+// 배포일로 맞출 것.
 const UPDATED_AT = '2026년 12월 26일'
 
 export const metadata: Metadata = buildPageMetadata({
@@ -67,7 +68,7 @@ export default function PrivacyPage() {
           <h2 className="text-lg font-semibold text-gray-900">4. 개인정보 이용 목적</h2>
           <p className="mt-2">
             개인정보는 로그인 상태 유지, 위시리스트와 내 도서관 관리, 알림 발송, 문의 답변, 오류 확인,
-            서비스 악용 방지, 품질 개선, 광고 제공 목적에 한해 이용됩니다.
+            서비스 악용 방지, 품질 개선 목적에 한해 이용됩니다.
           </p>
         </section>
 
@@ -96,18 +97,12 @@ export default function PrivacyPage() {
           <p className="mt-2">서비스 제공을 위해 아래 외부 서비스를 사용합니다.</p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li><strong>카카오</strong>: 로그인</li>
-            <li><strong>Google AdSense</strong>: 광고 제공. 웹과 앱에서 Google 등 광고 사업자가 쿠키 등 식별 기술을 사용할 수 있습니다</li>
             <li><strong>네이버 클라우드</strong>: 지도 표시</li>
             <li><strong>Cloudflare</strong>: 접속 요청의 전달과 보호</li>
             <li><strong>Resend</strong>: 알림 이메일 발송(이메일 주소와 메일 내용)</li>
             <li><strong>Discord</strong>: 알림 이메일에 스팸 신고가 접수되면 운영 알림에 해당 이메일 주소가 전달됩니다</li>
             <li><strong>웹 푸시 서비스(Google 등 브라우저 제공사)</strong>: 알림 전달</li>
           </ul>
-          <p className="mt-2">
-            맞춤 광고는{' '}
-            <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Google 광고 설정</a>
-            에서 끌 수 있습니다.
-          </p>
           <p className="mt-2">
             도서 정보와 도서관 정보는 도서관 정보나루, 알라딘 등 외부 데이터 제공처를 통해 조회될 수 있으며, 도서 표지 이미지는 해당 제공처의 서버에서 불러옵니다.
           </p>
@@ -130,7 +125,16 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold text-gray-900">9. 문의처</h2>
+          <h2 className="text-lg font-semibold text-gray-900">9. 만 14세 미만 아동</h2>
+          <p className="mt-2">
+            만 14세 미만은 우리동네책을 이용할 수 없습니다.
+            만 14세 미만의 개인정보와 위치정보는 알고 수집하지 않으며, 수집된 사실을 알게 되면 삭제합니다.
+            보호자는 아래 연락처로 삭제를 요청할 수 있습니다.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-lg font-semibold text-gray-900">10. 문의처</h2>
           <p className="mt-2">
             개인정보 관련 문의는 아래 이메일로 연락해 주세요.
           </p>

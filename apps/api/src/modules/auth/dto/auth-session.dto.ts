@@ -16,3 +16,15 @@ export class RefreshTokenDto {
   @Matches(/^[A-Za-z0-9_-]{43}$/)
   refreshToken!: string
 }
+
+export class ReviewSessionDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  username!: string
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  password!: string
+}

@@ -5,6 +5,8 @@ import { AuthService } from './auth.service'
 import { SessionService } from './session.service'
 import { KakaoOAuthClient } from './kakao-oauth.client'
 import { AuthController } from './auth.controller'
+import { ReviewLoginController } from './review/review-login.controller'
+import { ReviewLoginService } from './review/review-login.service'
 
 @Global()
 @Module({
@@ -17,8 +19,8 @@ import { AuthController } from './auth.controller'
       }),
     }),
   ],
-  controllers: [AuthController],
-  providers: [AuthService, SessionService, KakaoOAuthClient],
+  controllers: [AuthController, ReviewLoginController],
+  providers: [AuthService, SessionService, KakaoOAuthClient, ReviewLoginService],
   exports: [AuthService, SessionService, JwtModule],
 })
 export class AuthModule {}
