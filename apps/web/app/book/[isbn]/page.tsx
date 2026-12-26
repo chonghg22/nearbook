@@ -160,7 +160,6 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
             )}
 
             <section>
-              <h2 className="text-lg font-bold text-foreground mb-4">🛒 구매·대여 옵션</h2>
               <AffiliateOptions isbn={isbn} />
             </section>
 

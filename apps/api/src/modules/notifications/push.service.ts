@@ -12,6 +12,8 @@ interface PushPayload {
 @Injectable()
 export class PushService {
   private readonly logger = new Logger(PushService.name)
+  /** web-push waits forever by default; one silent push server would block everyone after it. */
+  private readonly timeoutMs = 10_000
 
   constructor(private readonly config: ConfigService) {
     const publicKey = this.config.get<string>('NEXT_PUBLIC_VAPID_PUBLIC_KEY')
@@ -50,6 +52,7 @@ export class PushService {
             },
           },
           JSON.stringify(payload),
+          { timeout: this.timeoutMs },
         )
 
         sent += 1
