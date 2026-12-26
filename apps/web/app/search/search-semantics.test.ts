@@ -315,3 +315,26 @@ it('page count is based on returned index total and invalid page input defaults 
   expect(screen.getByRole('button', { name: '2 페이지' })).toBeDefined()
   expect(screen.queryByRole('button', { name: '3 페이지' })).toBeNull()
 })
+it('sorting an ISBN search from a library page keeps that library and does not pin the detected ISBN type', async () => {
+  const view = mount('q=8936434128&base=ab12')
+  await screen.findByRole('link', { name: /ISBN 9788936434120/ })
+  fireEvent.change(screen.getByRole('combobox', { name: '정렬' }), { target: { value: 'recent' } })
+  navigation.params = new URL(navigation.push.mock.calls.at(-1)![0], 'https://example.test').searchParams
+  expect(Object.fromEntries(navigation.params)).toMatchObject({ base: 'ab12', searchType: 'all', sort: 'recent' })
+
+  // The library only changes: the next sort must carry the new one, not the first render's.
+  navigation.params = new URLSearchParams('q=8936434128&base=cd34')
+  view.rerender(createElement(SearchPageInner))
+  await screen.findByRole('link', { name: /ISBN 9788936434120/ })
+  fireEvent.change(screen.getByRole('combobox', { name: '정렬' }), { target: { value: 'recent' } })
+  expect(new URL(navigation.push.mock.calls.at(-1)![0], 'https://example.test').searchParams.get('base')).toBe('cd34')
+})
+it('results kept after a failed refresh still open books for the library the search came from', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  mount('q=소년이 온다&base=ab12')
+  await screen.findByRole('link', { name: /ISBN 9788936434120/ })
+  fetchMock.mockImplementation(async () => new Response(null, { status: 503 }))
+  await returnToTab()
+  await screen.findByText(/이전에 불러온 결과/)
+  expect(screen.getByRole('link', { name: /ISBN 9788936434120/ }).getAttribute('href')).toBe('/book/9788936434120?base=ab12')
+})
