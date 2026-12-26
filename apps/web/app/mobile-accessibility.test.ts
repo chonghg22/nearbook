@@ -214,6 +214,40 @@ it('the actual mobile dialog consumes popup Escape first, then closes and restor
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(document.activeElement).toBe(trigger)
 })
+it.each(['close', 'search'] as const)('mobile suggestion errors consume the first Escape and then allow %s', async (action) => {
+  fetchMock.mockImplementation(async () => new Response('', { status: 503 }))
+  render(h(SWRConfig, { value: { provider: () => new Map() } }, h(MobileSearchTrigger)))
+  const trigger = screen.getByRole('button', { name: '검색 열기' })
+  trigger.focus()
+  fireEvent.click(trigger)
+  const dialog = await screen.findByRole('dialog', { name: '검색' })
+  const input = within(dialog).getByRole('combobox') as HTMLInputElement
+  fireEvent.change(input, { target: { value: '한강' } })
+  expect((await within(dialog).findByRole('status')).textContent).toContain('입력한 검색어로 검색')
+  expect(input.getAttribute('aria-expanded')).toBe('false')
+  expect(input.hasAttribute('aria-controls')).toBe(false)
+  expect(screen.queryByRole('listbox')).toBeNull()
+  expect(screen.queryByRole('option')).toBeNull()
+  expect(document.activeElement).toBe(input)
+
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(screen.getByRole('dialog')).toBe(dialog)
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(input.value).toBe('한강')
+  expect(document.activeElement).toBe(input)
+  expect(input.getAttribute('aria-expanded')).toBe('false')
+  expect(router.push).not.toHaveBeenCalled()
+
+  if (action === 'close') {
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(router.push).not.toHaveBeenCalled()
+  } else {
+    fireEvent.submit(within(dialog).getByRole('search'))
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(`/search?q=${encodeURIComponent('한강')}`)
+  }
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(document.activeElement).toBe(trigger)
+})
 it('mobile search reacts to keyboard viewport resize/offset and keeps suggestions in scroll flow', async () => {
   render(h(SWRConfig, { value: { provider: () => new Map() } }, h(MobileSearchTrigger)))
   fireEvent.click(screen.getByRole('button', { name: '검색 열기' }))

@@ -53,6 +53,8 @@ export function SearchBar({
   const currentQuery = q === debounced && q.trim().length >= 2
   const items = currentQuery && !suggestionError ? (suggestions?.data ?? []) : []
   const expanded = isOpen && items.length > 0
+  const errorVisible = isOpen && currentQuery && Boolean(suggestionError)
+  const consumesEscape = expanded || errorVisible
   const activeIndex = expanded ? items.findIndex((item) => item.isbn === activeIsbn) : -1
   const activeId = activeIndex >= 0 ? `${listId}-${items[activeIndex]!.isbn}` : undefined
 
@@ -128,10 +130,7 @@ export function SearchBar({
           }}
           onKeyDown={(event) => {
             if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
-            if (
-              event.key === 'Escape' &&
-              (expanded || (isOpen && currentQuery && suggestionError))
-            ) {
+            if (event.key === 'Escape' && consumesEscape) {
               event.preventDefault()
               event.stopPropagation()
               closeSuggestions()
@@ -156,6 +155,7 @@ export function SearchBar({
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={expanded}
+          data-search-consumes-escape={consumesEscape}
           aria-controls={expanded ? listId : undefined}
           aria-activedescendant={activeId}
           autoComplete="off"
@@ -193,7 +193,7 @@ export function SearchBar({
         </button>
       </form>
 
-      {isOpen && currentQuery && suggestionError && (
+      {errorVisible && (
         <p
           role="status"
           className={cn(

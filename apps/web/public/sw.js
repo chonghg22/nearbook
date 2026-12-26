@@ -13,7 +13,9 @@ function publicAsset(request) {
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.search) return false
   if (request.headers.has('authorization') || request.headers.has('range') || request.headers.has('rsc')) return false
-  return STATIC_URLS.includes(url.pathname) || /^\/_next\/static\/[a-zA-Z0-9_./-]+\.(?:js|css|woff2?)$/.test(url.pathname)
+  // Fonts stay in the browser's own cache: one page can use dozens of small font
+  // files, which would push JS and CSS out of the MAX_ENTRIES budget.
+  return STATIC_URLS.includes(url.pathname) || /^\/_next\/static\/[a-zA-Z0-9_./-]+\.(?:js|css)$/.test(url.pathname)
 }
 
 async function freshMatch(request) {
@@ -36,8 +38,7 @@ function assetMime(request, response) {
   return path === OFFLINE_URL ? /^text\/html\b/i.test(mime)
     : path.endsWith('.js') ? /^(?:text|application)\/(?:java|ecma)script\b/i.test(mime)
       : path.endsWith('.css') ? /^text\/css\b/i.test(mime)
-        : /\.woff2?$/.test(path) ? /^(?:font\/|application\/(?:font|octet-stream))/i.test(mime)
-          : /^image\/png\b/i.test(mime)
+        : /^image\/png\b/i.test(mime)
 }
 
 async function storePublic(request, response) {

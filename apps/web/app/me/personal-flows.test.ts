@@ -595,3 +595,114 @@ it('authenticated mocked default registration → wishlist → one-library statu
   expect(writes().map(([path]) => path)).toEqual(['/library-cards', '/wishlists'])
   expect(mocked.api.mock.calls.filter(([path]) => path.includes('/holdings?'))).toHaveLength(1)
 })
+
+const libraryChanges = [
+  { kind: 'add', success: '내 도서관에 등록했습니다.', button: '서울도서관 내 도서관에 등록' },
+  { kind: 'default', success: '기본 도서관을 저장했습니다.', button: '기본 도서관으로 선택' },
+  { kind: 'remove', success: '내 도서관에서 제거했습니다.', button: '서울도서관 내 도서관에서 제거' },
+] as const
+
+/** Accepts one change on the server, then answers the following list reloads with `reloads`. */
+async function acceptLibraryChange(
+  { kind, button }: (typeof libraryChanges)[number],
+  reloads: Array<() => Response>
+) {
+  const before = kind === 'add' ? [] : [{ ...card, isDefault: false }]
+  mocked.api.mockReset()
+  mocked.api
+    .mockResolvedValueOnce(list(before))
+    .mockResolvedValueOnce(
+      kind === 'remove' ? new Response(null, { status: 204 }) : Response.json({ data: card })
+    )
+  for (const reload of reloads) mocked.api.mockImplementationOnce(async () => reload())
+  fetchMock.mockResolvedValue(
+    Response.json({ data: [{ id: card.libraryId, ...card.library, region: '서울' }] })
+  )
+  render(h(LibraryCardsView))
+  if (kind === 'add') {
+    await screen.findByText(/등록한 도서관이 없습니다/)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '서울' } })
+    fireEvent.submit(screen.getByRole('search'))
+  }
+  fireEvent.click(await screen.findByRole('button', { name: button }))
+  await waitFor(() => expect(mocked.api).toHaveBeenCalledTimes(3))
+}
+const searchDisabled = () => (screen.getByRole('textbox') as HTMLInputElement).disabled
+
+it.each(libraryChanges)(
+  '$kind: a saved change whose list cannot load shows one message, then succeeds after reloading',
+  async (change) => {
+    const after = change.kind === 'remove' ? [] : [card]
+    await acceptLibraryChange(change, [() => new Response('', { status: 503 }), () => list(after)])
+    const alert = await screen.findByRole('alert') // throws when there is more than one
+    expect(alert.textContent).toContain('변경은 저장됐지만 바뀐 목록을 불러오지 못했습니다')
+    expect(alert.textContent).toContain('‘다시 불러오기’를 눌러')
+    expect(screen.queryByText(change.success)).toBeNull()
+    expect(searchDisabled()).toBe(true)
+    fireEvent.click(within(alert).getByRole('button', { name: '다시 불러오기' }))
+    expect(await screen.findByText(change.success)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(searchDisabled()).toBe(false)
+    expect(writes()).toHaveLength(1)
+  }
+)
+it.each(libraryChanges)(
+  '$kind: a reloaded list without the change is one warning, not a success',
+  async (change) => {
+    const before = change.kind === 'add' ? [] : [{ ...card, isDefault: false }]
+    await acceptLibraryChange(change, [() => list(before), () => list(before)])
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('방금 바꾼 내용이 목록에서 확인되지 않습니다')
+    expect(screen.queryByText(change.success)).toBeNull()
+    expect(searchDisabled()).toBe(true)
+    fireEvent.click(within(alert).getByRole('button', { name: '상태 다시 불러오기' }))
+    await waitFor(() => expect(searchDisabled()).toBe(false))
+    expect(screen.queryByText(/확인되지 않습니다/)).toBeNull()
+    expect(screen.queryByText(change.success)).toBeNull()
+    expect(writes()).toHaveLength(1)
+  }
+)
+it('an expired session after a saved change asks for login in one message', async () => {
+  await acceptLibraryChange(libraryChanges[1], [() => new Response('', { status: 401 })])
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('변경은 저장됐지만')
+  expect(alert.textContent).toContain('다시 로그인한 뒤 확인해 주세요')
+  expect(within(alert).getByRole('link', { name: '다시 로그인' })).toBeTruthy()
+  expect(screen.queryByText('기본 도서관을 저장했습니다.')).toBeNull()
+})
+it('a failed change on a list without a default shows only the failure', async () => {
+  cards = [{ ...card, isDefault: false }]
+  const base = mocked.api.getMockImplementation()!
+  mocked.api.mockImplementation(async (path, options) =>
+    options?.method === 'PATCH' ? new Response('', { status: 503 }) : base(path, options)
+  )
+  render(h(LibraryCardsView))
+  expect((await screen.findByRole('alert')).textContent).toContain('한 곳 선택해 주세요')
+  fireEvent.click(screen.getByRole('button', { name: '기본 도서관으로 선택' }))
+  await screen.findByRole('button', { name: '상태 다시 불러오기' })
+  expect(screen.getByRole('alert').textContent).toContain('저장 결과가 불확실할 수 있으니')
+})
+it('an account change drops the previous account’s unconfirmed change', async () => {
+  let finish!: (response: Response) => void
+  mocked.api.mockReset()
+  mocked.api
+    .mockResolvedValueOnce(list([{ ...card, isDefault: false }]))
+    .mockResolvedValueOnce(Response.json({ data: card }))
+    .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    .mockImplementation(async () => list([]))
+  const signIn = (id: string) =>
+    act(() => {
+      for (const listener of [...mocked.listeners]) listener('SIGNED_IN', { user: { id } })
+    })
+  render(h(LibraryCardsView))
+  await screen.findByRole('button', { name: '기본 도서관으로 선택' })
+  signIn('account-a')
+  fireEvent.click(screen.getByRole('button', { name: '기본 도서관으로 선택' }))
+  await waitFor(() => expect(mocked.api).toHaveBeenCalledTimes(3))
+  signIn('account-b')
+  await screen.findByText(/등록한 도서관이 없습니다/)
+  await act(async () => finish(list([card])))
+  expect(screen.queryByText('기본 도서관을 저장했습니다.')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByRole('button', { name: '현재 기본 도서관' })).toBeNull()
+})
