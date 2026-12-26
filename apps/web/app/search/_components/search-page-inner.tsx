@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { SearchBar } from './search-bar'
 import { FilterPanel } from './filter-panel'
+import { HideFooterWhileLoading } from './hide-footer-while-loading'
 import { ResultList } from './result-list'
 import { Pagination } from './pagination'
 import { PopularQueries } from './popular-queries'
@@ -96,6 +97,9 @@ export function SearchPageInner() {
   const total = data?.data?.total ?? 0
   const exactMatchTotal = data?.data?.exactMatchTotal
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  // The skeleton is on screen and will be replaced by itself. Once automatic checking stops, the footer comes back.
+  const waitingForResults = !input.invalidIsbn && !resultError && (data?.data?.items.length ?? 0) === 0
+    && (pending ? pollAttempts < 15 : isLoading || isValidating)
 
   useEffect(() => {
     if (!q || !data?.data || isLoading || isValidating || error || pending || data.data.enrichmentFailed) return
@@ -164,6 +168,7 @@ export function SearchPageInner() {
 
       {q ? (
         <>
+          {waitingForResults && <HideFooterWhileLoading />}
           <div className="flex items-center gap-3 my-4">
             <p className="min-w-0 text-sm text-gray-500 [overflow-wrap:anywhere]">
               &ldquo;{q}&rdquo; {input.invalidIsbn ? 'ISBN 입력을 확인해 주세요' : resultError ? '검색 결과를 불러오지 못했습니다' : isLoading ? '검색 중...' : pending ? '추가 도서 정보를 확인 중입니다' : `검색결과 ${total}건`}
