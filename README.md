@@ -26,14 +26,14 @@
 - 도서관별 신착 도서 탐색
 - 내 도서관 카드 / 위시리스트 관리
 - 피드백 제출
-- 도서 상세에서 AdSense 광고와 알라딘 TTB 기반 제휴 옵션 제공
+- 도서 상세에서 알라딘 TTB 기반 제휴 옵션 제공
 
 ## 현재 구현 범위
 
 ### Frontend
 - 홈, 검색, 인기, 급상승, 카테고리, 도서관, 신착도서, 마이페이지, 공지/약관/개인정보 페이지
-- 책 상세 페이지에서 제휴 옵션과 광고 슬롯 노출
-- `robots.txt`, `sitemap.xml`, canonical, JSON-LD, `ads.txt` 적용
+- 책 상세 페이지에서 제휴 옵션 노출
+- `robots.txt`, `sitemap.xml`, canonical, JSON-LD 적용
 
 ### Backend
 - 도서, 검색, 도서관, 위시리스트, 피드백, 공지, 인증 API
@@ -42,8 +42,6 @@
 - 알라딘 TTB 기반 제휴 링크 API
 
 ### 최근 반영 작업
-- Google AdSense 스크립트 및 광고 슬롯 통합
-- `ads.txt` 배포
 - 알라딘 TTB + 전자책/오디오북 딥링크 기반 제휴 옵션 추가
 - 카테고리 / 신착도서 화면의 빈 데이터 처리 및 큐레이션 로직 보정
 - 정보나루 응답 오류 처리 강화 및 큐레이션 적재 스크립트 추가
@@ -78,7 +76,6 @@
 
 ### External Services
 - `도서관 정보나루` API
-- `Google AdSense`
 - `Aladin TTB`
 - `Naver Map` 클라이언트 연동용 환경변수 사용
 
@@ -142,7 +139,6 @@ pnpm install
 ```bash
 NEXT_PUBLIC_API_BASE_URL=http://localhost:3001
 NEXT_PUBLIC_SITE_URL=https://www.near-book.com
-NEXT_PUBLIC_ADSENSE_CLIENT=ca-pub-...
 DATABASE_URL=postgres://...
 JEONGBONARU_API_KEY=...
 ALADIN_TTB_KEY=ttb...
@@ -205,12 +201,9 @@ pnpm --filter @nearbook/api refresh:curations --scope=categories,libraries
 - 계측: `apps/web/app/layout.tsx`의 추적 스크립트. `NEXT_PUBLIC_UMAMI_WEBSITE_ID`/`NEXT_PUBLIC_UMAMI_SRC` build-arg로 주입 (Vercel Analytics 대체)
 - 참고: 검색·보유 등 **제품 이벤트 분석**은 자체 이벤트 파이프라인(별도)이며 `docs/analytics-runbook.md` 참고
 
-## 광고 및 수익화
+## 수익화
 
-### AdSense
-- 전역 AdSense 스크립트 삽입
-- 광고 슬롯 컴포넌트 기반 배치
-- `public/ads.txt` 제공
+광고는 넣지 않는다(2026-12-26 결정, `apps/web/lib/no-ads.test.ts`가 지킨다).
 
 ### Affiliate
 - 책 상세에서 제휴 옵션 노출
@@ -221,7 +214,6 @@ pnpm --filter @nearbook/api refresh:curations --scope=categories,libraries
 ## 운영 체크 포인트
 
 - 웹 빌드 공개값(`/opt/stacks/nearbook/.env.web-build`)의 `NEXT_PUBLIC_SITE_URL`은 반드시 `https://www.near-book.com`
-- AdSense 검증 시 `ads.txt`, AdSense 스크립트, 크롤링 가능 여부 확인
 - Search Console에는 `https://www.near-book.com/sitemap.xml` 제출
 - 정보나루는 호출 한도와 IP 등록 여부에 따라 적재 성공 여부가 달라질 수 있음
 
