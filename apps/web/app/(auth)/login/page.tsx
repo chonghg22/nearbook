@@ -1,12 +1,15 @@
-'use client'
-
 import { Suspense } from 'react'
+import { reviewLoginEnabled } from '@/lib/auth/api'
 import { LoginInner } from './_components/login-inner'
 
-export default function LoginPage() {
+// The API decides at request time whether the reviewer login exists.
+export const dynamic = 'force-dynamic'
+
+export default async function LoginPage() {
+  const reviewLogin = await reviewLoginEnabled()
   return (
     <Suspense>
-      <LoginInner />
+      <LoginInner reviewLogin={reviewLogin} />
     </Suspense>
   )
 }
