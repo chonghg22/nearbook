@@ -10,7 +10,7 @@
     "lint": { "outputs": [] },
     "test": {
       "dependsOn": ["^build"],
-      "env": ["NEARBOOK_ACCOUNT_TEST_DATABASE_URL", "NEARBOOK_QUOTA_TEST_DATABASE_URL"],
+      "env": ["NEARBOOK_ACCOUNT_TEST_DATABASE_URL", "NEARBOOK_QUOTA_TEST_DATABASE_URL", "NEARBOOK_REVIEW_TEST_DATABASE_URL"],
       "outputs": ["coverage/**"]
     },
     "type-check": { "dependsOn": ["^build"], "outputs": [] },

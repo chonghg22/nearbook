@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { createHash, randomBytes, randomUUID } from 'crypto'
-import { db, users, authIdentities, authSessions, eq, and, isNull, gt } from '@nearbook/db'
+import { db, users, authIdentities, authSessions, eq, and, isNull, gt, sql } from '@nearbook/db'
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60
 export const REFRESH_IDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000
@@ -153,12 +153,15 @@ export class SessionService {
       .where(and(eq(authSessions.refreshTokenHash, hashRefreshToken(refreshToken)), isNull(authSessions.revokedAt)))
   }
 
-  /** Ends every session opened through one login provider. */
-  async revokeProvider(provider: string) {
-    await db
-      .update(authSessions)
-      .set({ revokedAt: new Date() })
-      .where(and(eq(authSessions.provider, provider), isNull(authSessions.revokedAt)))
+  /** Ends every session opened through one login provider, or none if the database takes longer than `timeoutMs`. */
+  async revokeProvider(provider: string, timeoutMs: number) {
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('statement_timeout', ${`${timeoutMs}ms`}, true)`)
+      await tx
+        .update(authSessions)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(authSessions.provider, provider), isNull(authSessions.revokedAt)))
+    })
   }
 
   async verify(token: string): Promise<AccessTokenClaims | null> {

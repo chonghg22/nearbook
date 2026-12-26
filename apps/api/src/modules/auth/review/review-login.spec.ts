@@ -8,6 +8,7 @@ import request from 'supertest'
 import { SessionService } from '../session.service'
 import { REVIEW_FAILURES_PER_CLIENT, REVIEW_FAILURES_TOTAL, REVIEW_WINDOW_MS, ReviewAttemptLimiter, clientKey } from './review-attempt-limiter'
 import { parseReviewCredentials } from './review-credentials'
+import { REVIEW_HASH_WAITING, ReviewHashQueue } from './review-hash-queue'
 import { ReviewLoginController } from './review-login.controller'
 import { ReviewLoginService } from './review-login.service'
 import { addReviewSamples } from './review-samples'
@@ -39,7 +40,9 @@ describe('review login', () => {
     }).compile()
     app = module.createNestApplication()
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
-    await app.init()
+    // One server on a port of our own: supertest would otherwise open a random port per request, and on macOS
+    // that can be one another program already answers on 127.0.0.1.
+    await app.listen(0, '127.0.0.1')
     return app.getHttpServer()
   }
   const attempt = (server: unknown, body: object, ip = '203.0.113.7') =>
@@ -100,7 +103,7 @@ describe('review login', () => {
     ['no signing secret', { AUTH_JWT_SECRET: undefined }],
   ])('answers like a missing route with %s', async (_case, change) => {
     const server = await start({ ...ENV, ...change })
-    expect(sessions.revokeProvider).toHaveBeenCalledWith('review')
+    expect(sessions.revokeProvider).toHaveBeenCalledWith('review', 3000)
     const missing = (await request(server).get('/auth/nothing-here').expect(404)).body
     expect((await request(server).get('/auth/review').expect(404)).body).toEqual({ ...missing, message: 'Cannot GET /auth/review' })
     await attempt(server, { username: ID, password: PASSWORD }).expect(404)
@@ -109,24 +112,66 @@ describe('review login', () => {
     for (const secret of [PASSWORD, HASH]) expect(logged.join('\n')).not.toContain(secret)
   })
 
-  it('starts even when old sessions cannot be ended', async () => {
-    sessions.revokeProvider.mockRejectedValue(new Error('db'))
+  it.each<[string, () => Promise<void>]>([
+    ['fails', () => Promise.reject(new Error('postgres://user:secret@db'))],
+    ['never answers', () => new Promise(() => {})],
+  ])('starts with a warning when ending old sessions %s', async (_case, revoke) => {
+    sessions.revokeProvider.mockImplementation(revoke)
+    const began = Date.now()
     await request(await start({})).get('/auth/review').expect(404)
+    expect(Date.now() - began).toBeLessThan(4500)
+    expect(logged.join('\n')).toContain('review sessions could not be ended')
+    expect(logged.join('\n')).not.toContain('secret')
   })
 
-  it('stops one visitor after repeated failures, even in parallel, without stopping others', async () => {
+  it('stops one visitor after repeated failures without stopping others', async () => {
     const server = await start(ENV)
     const wrong = { username: ID, password: 'wrong' }
-    const statuses = await Promise.all(Array.from({ length: REVIEW_FAILURES_PER_CLIENT + 3 }, async () => (await attempt(server, wrong)).status))
-    expect(statuses.filter((status) => status === 401)).toHaveLength(REVIEW_FAILURES_PER_CLIENT)
-    expect(statuses.filter((status) => status === 429)).toHaveLength(3)
+    for (let i = 0; i < REVIEW_FAILURES_PER_CLIENT; i++) await attempt(server, wrong).expect(401)
     await attempt(server, { username: ID, password: PASSWORD }).expect(429)
+    await attempt(server, { username: ID, password: PASSWORD }, '203.0.113.8').expect(200)
+  })
+
+  it('turns a burst away unchecked, whatever the id, without using up attempts', async () => {
+    const server = await start(ENV)
+    const burst = async (username: string) => {
+      const statuses = await Promise.all(
+        Array.from({ length: 30 }, async () => (await attempt(server, { username, password: 'wrong' })).status)
+      )
+      return statuses.filter((status) => status === 401).length
+    }
+    // More than one visitor's allowance is refused here; only the checked ones may count.
+    const checked = (await burst(ID)) + (await burst('someone'))
+    expect(checked).toBeGreaterThanOrEqual(2)
+    expect(checked).toBeLessThanOrEqual(REVIEW_FAILURES_PER_CLIENT)
+    let left = 0
+    while ((await attempt(server, { username: ID, password: 'wrong' })).status === 401) left++
+    expect(checked + left).toBe(REVIEW_FAILURES_PER_CLIENT)
     await attempt(server, { username: ID, password: PASSWORD }, '203.0.113.8').expect(200)
   })
 
   it('never counts successful sign-ins', async () => {
     const server = await start(ENV)
     for (let i = 0; i < REVIEW_FAILURES_PER_CLIENT + 2; i++) await attempt(server, { username: ID, password: PASSWORD }).expect(200)
+  })
+})
+
+describe('review hash queue', () => {
+  it('runs one at a time, refuses beyond the waiting room, and recovers after a failure', async () => {
+    const queue = new ReviewHashQueue()
+    let running = 0
+    let most = 0
+    const task = async () => {
+      most = Math.max(most, ++running)
+      await new Promise((resolve) => setTimeout(resolve, 2))
+      running--
+    }
+    const accepted = Array.from({ length: REVIEW_HASH_WAITING + 3 }, () => queue.run(task))
+    expect(accepted.filter((result) => result === null)).toHaveLength(2)
+    await Promise.all(accepted)
+    expect(most).toBe(1)
+    await expect(queue.run(() => Promise.reject(new Error('hash')))).rejects.toThrow('hash')
+    await expect(queue.run(async () => 'ok')).resolves.toBe('ok')
   })
 })
 

@@ -76,7 +76,8 @@ describe('DELETE /me', () => {
       providers: [{ provide: AccountService, useValue: service }, { provide: AuthService, useValue: auth }],
     }).compile()
     const app = module.createNestApplication()
-    await app.init()
+    // Not init(): supertest would open a random port per request, which another program may already answer on.
+    await app.listen(0, '127.0.0.1')
     try {
       const http = () => request(app.getHttpServer()).delete('/me?userId=victim')
       await http().expect(401)

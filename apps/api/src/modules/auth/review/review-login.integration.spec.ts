@@ -54,6 +54,8 @@ suite('review login on isolated PostgreSQL with the production role shape', () =
     url.searchParams.set('client_min_messages', 'warning')
     owner = postgres(url.href, { max: 1 })
     const made = spawnSync(process.execPath, [resolve(root, 'apps/api/scripts/review-login-hash.cjs')], { input: PASSWORD, encoding: 'utf8' })
+    // Without a hash the login is off and every test below would only see 404.
+    expect(made).toMatchObject({ status: 0, stdout: expect.stringMatching(/^REVIEW_LOGIN_PASSWORD_HASH=scrypt:/) })
     Object.assign(process.env, {
       AUTH_JWT_SECRET: 'isolated-test-secret-0123456789abcdef',
       REVIEW_LOGIN_ID: ID,
@@ -63,7 +65,10 @@ suite('review login on isolated PostgreSQL with the production role shape', () =
       imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), AuthModule, AccountModule, LibraryCardsModule],
     }).compile()
     app = module.createNestApplication()
-    await app.init()
+    // One server on a port of our own: supertest would otherwise open a random port per request, and on macOS
+    // that can be one another program already answers on 127.0.0.1.
+    await app.listen(0, '127.0.0.1')
+    await http().get('/auth/review').expect(200, { enabled: true })
   })
   beforeEach(async () => {
     jest.resetAllMocks()
@@ -149,9 +154,20 @@ suite('review login on isolated PostgreSQL with the production role shape', () =
     const sessions = app.get(SessionService)
     const reader = await sessions.signIn('kakao', '1', '독자')
     const session = (await signIn().expect(200)).body
-    await sessions.revokeProvider('review')
+    await sessions.revokeProvider('review', 3000)
     await http().post('/auth/refresh').send({ refreshToken: session.refreshToken }).expect(401)
     await http().post('/auth/refresh').send({ refreshToken: reader.refreshToken }).expect(200)
+  })
+
+  it('gives up ending sessions when the table stays locked', async () => {
+    const session = (await signIn().expect(200)).body
+    await rows('BEGIN; LOCK TABLE nearbook.auth_sessions IN ACCESS EXCLUSIVE MODE')
+    try {
+      await expect(app.get(SessionService).revokeProvider('review', 200)).rejects.toThrow(/statement timeout/)
+    } finally {
+      await rows('ROLLBACK')
+    }
+    await http().post('/auth/refresh').send({ refreshToken: session.refreshToken }).expect(200)
   })
 
   it('survives sign-ins and a deletion at the same time', async () => {
@@ -164,7 +180,8 @@ suite('review login on isolated PostgreSQL with the production role shape', () =
     }
     await signIn().expect(200)
     expect([await count('users'), await count('wishlists'), await count('library_cards')]).toEqual([1, 3, 1])
-  })
+    // 31 password checks run one after another here; on a busy machine that passes Jest's default 5 seconds.
+  }, 30_000)
 
   it('is never picked for notification mail, even with every notification setting on', async () => {
     const session = (await signIn().expect(200)).body
