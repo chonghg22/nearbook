@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
-import { HideFooterWhileLoading } from './hide-footer-while-loading'
 import { trackEvent } from '@/lib/analytics'
 import { authorNames, searchEditionLabels, type SearchBook } from '@nearbook/shared-types'
 import { Fragment } from 'react'
@@ -33,7 +32,7 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
   }
 
   if (isLoading && items.length === 0) {
-    return <><HideFooterWhileLoading /><ResultSkeleton /></>
+    return <ResultSkeleton />
   }
 
   if (!isLoading && items.length === 0) {

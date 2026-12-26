@@ -71,3 +71,38 @@ for (const [width, height] of [[360, 800], [412, 915], [1280, 900], [1920, 1080]
     await expectNoShift(page, 0.1)
   })
 }
+
+test('the footer returns when automatic checking for more books stops', async ({ page }) => {
+  await page.clock.install()
+  let requests = 0
+  await page.route('**/api/search?*', async (route) => {
+    requests += 1
+    await route.fulfill({ json: { data: { items: [], total: 0, page: 1, pageSize: 10, enrichmentPending: true } } })
+  })
+  await page.goto(`/search?q=${encodeURIComponent('없는 책')}`)
+  const footer = page.locator('body > footer')
+  await expect(page.getByText('추가 도서 정보를 확인하고 있습니다', { exact: false })).toBeVisible()
+  await expect(footer).toHaveCSS('visibility', 'hidden')
+  // 처음 한 번과 자동 확인 15번. 2초 간격은 가짜 시계로 넘긴다.
+  await expect.poll(async () => { await page.clock.runFor(1000); return requests }, { intervals: [50], timeout: 30000 }).toBe(16)
+  await expect(page.getByText('추가 도서 확인이 지연되고 있습니다', { exact: false })).toBeVisible()
+  await expect(footer).toHaveCSS('visibility', 'visible')
+  await page.getByRole('button', { name: '다시 시도', exact: true }).click()
+  await expect(page.getByText('추가 도서 정보를 확인하고 있습니다', { exact: false })).toBeVisible()
+  await expect(footer).toHaveCSS('visibility', 'hidden')
+})
+
+test('the footer returns when scripts cannot be loaded', async ({ page }) => {
+  await page.route('**/_next/static/**/*.js*', (route) => route.abort())
+  await page.goto('/search')
+  await expect(page.locator('[data-search-fallback]')).toBeVisible()
+  // 실제로 기다리지 않고 CSS 애니메이션의 시간을 옮겨 앞뒤를 본다.
+  const at = (ms: number) => page.evaluate((time) => {
+    const footer = document.querySelector('body > footer')!
+    const [reveal] = footer.getAnimations()
+    reveal!.currentTime = time
+    return getComputedStyle(footer).visibility
+  }, ms)
+  expect(await at(19000)).toBe('hidden')
+  expect(await at(20100)).toBe('visible')
+})
