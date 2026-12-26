@@ -55,14 +55,21 @@ afterEach(() => {
 })
 function mount(params: string) {
   navigation.params = new URLSearchParams(params)
-  return render(
-    createElement(
-      SWRConfig,
-      { value: { provider: () => new Map(), dedupingInterval: 0 } },
-      createElement(SearchPageInner)
-    )
-  )
+  return render(createElement(SearchPageInner), {
+    wrapper: ({ children }) =>
+      createElement(SWRConfig, { value: { provider: () => new Map(), dedupingInterval: 0 } }, children),
+  })
 }
+/** The browser event for coming back from another app or tab, after SWR's 5s focus throttle. */
+async function returnToTab() {
+  vi.setSystemTime(Date.now() + 6000)
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0) // SWR refreshes on the next timer tick
+  })
+}
+const lastRequest = () =>
+  new URL(String(fetchMock.mock.calls.at(-1)![0]), 'https://example.test').searchParams
 it('default discovery stays same-origin and uses a rollout-compatible omitted all type', async () => {
   mount('q=한강')
   await screen.findByRole('link', { name: /ISBN 9788936434120/ })
@@ -144,6 +151,85 @@ it('automatic ISBN mode does not stick when submitting a new title query', async
   const target = new URL(navigation.push.mock.calls[0]?.[0], 'https://example.test')
   expect(target.searchParams.get('q')).toBe('소년이 온다')
   expect(target.searchParams.has('searchType')).toBe(false)
+})
+it.each(['all', 'title', 'isbn'])(
+  'an ISBN search requested as %s keeps that type through sort, paging and a new title query',
+  async (type) => {
+    fetchMock.mockImplementation(async () => Response.json({ data: { items, total: 20, page: 1, pageSize: 10 } }))
+    const view = mount(new URLSearchParams({ q: '8936434128', ...(type !== 'all' && { searchType: type }) }).toString())
+    const followNavigation = () => {
+      navigation.params = new URL(navigation.push.mock.calls.at(-1)![0], 'https://example.test').searchParams
+      view.rerender(createElement(SearchPageInner))
+      return navigation.params
+    }
+    await screen.findByRole('link', { name: /ISBN 9788936434120/ })
+    fireEvent.change(screen.getByRole('combobox', { name: '정렬' }), { target: { value: 'recent' } })
+    expect(followNavigation().get('searchType')).toBe(type)
+    await screen.findByRole('link', { name: /ISBN 9788936434120/ })
+    expect(Object.fromEntries(lastRequest())).toMatchObject({ q: '9788936434120', searchType: 'isbn', sort: 'recent' })
+    fireEvent.click(screen.getByRole('button', { name: '2 페이지' }))
+    expect(followNavigation().get('searchType')).toBe(type)
+    await screen.findByRole('link', { name: /ISBN 9788936434120/ })
+    expect(Object.fromEntries(lastRequest())).toMatchObject({ q: '9788936434120', searchType: 'isbn', page: '2' })
+
+    fireEvent.change(screen.getByRole('textbox', { name: '검색어' }), { target: { value: '소년이 온다' } })
+    fireEvent.submit(screen.getByRole('search'))
+    const requests = fetchMock.mock.calls.length
+    followNavigation()
+    if (type === 'isbn') {
+      // The user chose ISBN, so a title is still invalid input.
+      expect(screen.getByRole('alert').textContent).toContain('체크 숫자가 유효한')
+      expect(fetchMock).toHaveBeenCalledTimes(requests)
+    } else {
+      await screen.findByRole('link', { name: /ISBN 9788936434120/ })
+      expect(lastRequest().get('q')).toBe('소년이 온다')
+      expect(lastRequest().get('searchType')).toBe(type === 'all' ? null : type)
+      expect(screen.queryByRole('alert')).toBeNull()
+    }
+  }
+)
+it.each(['503', 'timeout'])(
+  'returning to the tab with a %s failure keeps the count, results and paging, then retry replaces them',
+  async (failure) => {
+    vi.useFakeTimers()
+    const page = (item: (typeof items)[number], total: number) =>
+      Response.json({ data: { items: [item], total, page: 2, pageSize: 10 } })
+    fetchMock
+      .mockImplementationOnce(async () => page(items[0]!, 25))
+      .mockImplementationOnce(() => failure === '503'
+        ? Promise.resolve(new Response('unavailable', { status: 503 }))
+        : new Promise(() => {}))
+      .mockImplementationOnce(async () => page(items[1]!, 26))
+    await act(async () => { mount('q=소년이+온다&page=2') })
+    await returnToTab()
+    if (failure === 'timeout') await act(async () => { await vi.advanceTimersByTimeAsync(15000) })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('status').textContent).toContain('이전에 불러온 결과')
+    expect(screen.getByText(/검색결과 25건/)).toBeDefined()
+    expect(screen.queryByText(/검색 결과를 불러오지 못했습니다/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('link', { name: /ISBN 9788936434120/ })).toBeDefined()
+    expect(screen.getByRole('button', { name: '3 페이지' })).toBeDefined()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '다시 시도' })) })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
+    expect(screen.getByText(/검색결과 26건/)).toBeDefined()
+    expect(screen.queryByRole('link', { name: /ISBN 9788936434120/ })).toBeNull()
+    expect(screen.getByRole('link', { name: /ISBN 9788936434410/ })).toBeDefined()
+  }
+)
+it('previous results are not carried into a changed query that fails', async () => {
+  const view = mount('q=소년이+온다')
+  await screen.findByRole('link', { name: /ISBN 9788936434120/ })
+  fetchMock.mockImplementation(async () => new Response('unavailable', { status: 503 }))
+  navigation.params = new URLSearchParams({ q: '다른 제목' })
+  view.rerender(createElement(SearchPageInner))
+  expect((await screen.findByRole('alert')).textContent).toContain('검색 결과가 없다는 뜻은 아닙니다')
+  expect(lastRequest().get('q')).toBe('다른 제목')
+  expect(screen.queryByRole('link', { name: /ISBN 9788936434120/ })).toBeNull()
+  expect(screen.queryByText(/이전에 불러온 결과/)).toBeNull()
+  expect(screen.getAllByRole('button', { name: '다시 시도' })).toHaveLength(1)
 })
 it('new API failures are still errors, not a normal empty search', async () => {
   fetchMock.mockImplementation(async () => new Response('unavailable', { status: 503 }))
