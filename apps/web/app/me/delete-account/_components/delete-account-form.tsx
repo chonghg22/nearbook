@@ -77,7 +77,7 @@ export function DeleteAccountForm({ nickname }: { nickname: string | null }) {
             onChange={(event) => setConfirmed(event.target.checked)}
             className="mt-0.5 h-5 w-5 shrink-0 accent-red-600"
           />
-          <span>모두 삭제되고 되돌릴 수 없다는 것을 확인했습니다.</span>
+          <span>위 정보가 삭제되고 되돌릴 수 없다는 것을 확인했습니다.</span>
         </label>
 
         {error && <p role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm leading-6 text-red-700">{error}</p>}

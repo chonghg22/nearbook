@@ -12,7 +12,7 @@ export default function AccountDeletionCompletePage() {
       <div className="rounded-3xl border bg-white p-8 shadow-sm">
         <h1 className="text-2xl font-semibold text-gray-900">계정을 삭제했습니다</h1>
         <p className="mt-4 text-sm leading-6 text-gray-600">
-          계정과 연결된 정보를 모두 지우고 모든 기기에서 로그아웃했습니다. 로그인하지 않아도 책 검색은 계속 쓸 수 있습니다.
+          계정과 안내한 정보를 지우고 모든 기기에서 로그아웃했습니다. 로그인하지 않아도 책 검색은 계속 쓸 수 있습니다.
         </p>
         <p className="mt-3 text-sm leading-6 text-gray-600">
           카카오의 연결된 서비스 목록에는 우리동네책이 남아 있습니다.{' '}
