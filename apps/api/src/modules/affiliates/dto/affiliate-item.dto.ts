@@ -1,11 +1,6 @@
-export type AffiliateProvider =
-  | 'aladin'
-  | 'aladin-used'
-  | 'millie'
-  | 'ridi'
-  | 'welaaa'
+export type AffiliateProvider = 'kyobo' | 'aladin'
 
-export type AffiliateType = 'new' | 'used' | 'ebook' | 'audiobook'
+export type AffiliateType = 'new'
 
 export class AffiliateItemDto {
   provider!: AffiliateProvider
