@@ -70,8 +70,26 @@ jobs:
         run: pnpm build
 
       # turbo test는 ^build에 의존하므로 Build 다음에 두어 캐시를 재사용한다.
-      - name: Test
-        run: pnpm test
+      - name: Test (web and packages)
+        run: pnpm exec turbo test --filter='!@nearbook/api'
+
+      # 위의 통계 시험 DB와 따로 쓴다. 하나라도 만들지 못하면 검사가 실패한다.
+      - name: Create isolated databases for API tests
+        run: |
+          for name in account quota review; do
+            docker exec "$POSTGRES" createdb -U postgres "nearbook_${name}_test"
+          done
+        env:
+          POSTGRES: ${{ job.services.analytics-db.id }}
+
+      # DB 주소가 시험까지 전달되지 않으면 이 설정 파일이 건너뛰지 않고 실패시킨다.
+      # --force: 저장된 결과를 다시 쓰지 않고 항상 실제로 돌린다.
+      - name: Test (API with isolated PostgreSQL)
+        run: pnpm exec turbo test --filter=@nearbook/api --force -- --config ../../scripts/jest-api-db.config.js
+        env:
+          NEARBOOK_ACCOUNT_TEST_DATABASE_URL: postgresql://postgres:fixture-only@127.0.0.1:5432/nearbook_account_test
+          NEARBOOK_QUOTA_TEST_DATABASE_URL: postgresql://postgres:fixture-only@127.0.0.1:5432/nearbook_quota_test
+          NEARBOOK_REVIEW_TEST_DATABASE_URL: postgresql://postgres:fixture-only@127.0.0.1:5432/nearbook_review_test
 
       - name: Install isolated E2E browser
         run: pnpm --filter @nearbook/web exec playwright install --with-deps chromium
