@@ -43,7 +43,7 @@ export class LibraryCardsService {
 
   async add(supabaseUserId: string, dto: AddLibraryCardDto) {
     return db.transaction(async (tx) => {
-      const user = await lockUser(tx, supabaseUserId, true)
+      const user = await lockUser(tx, supabaseUserId)
       if (!user) throw new NotFoundException()
       const existing = await tx.select().from(libraryCards).where(eq(libraryCards.userId, user.id))
       const duplicate = existing.find((card) => card.libraryId === dto.libraryId)

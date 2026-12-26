@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { trackEvent } from '@/lib/analytics'
+import { isAndroidApp } from '@/lib/android-app'
 import { hasUsefulAction, PWA_USEFUL_ACTION_EVENT } from '@/lib/pwa-install-eligibility'
 
 type BeforeInstallPromptEvent = Event & {
@@ -31,7 +32,8 @@ export function InstallPrompt() {
     const standalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
-    if (standalone) return
+    // Custom Tab fallback reports display-mode: browser, so check the app signal too.
+    if (standalone || isAndroidApp()) return
 
     setEligible(hasUsefulAction())
     const complete = () => setEligible(true)

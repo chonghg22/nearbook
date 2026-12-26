@@ -10,6 +10,7 @@ import { AuthModule } from './modules/auth/auth.module'
 import { JeongbonaruModule } from './modules/jeongbonaru/jeongbonaru.module'
 import { LibrariesModule } from './modules/libraries/libraries.module'
 import { BooksModule } from './modules/books/books.module'
+import { AccountModule } from './modules/account/account.module'
 import { SearchModule } from './modules/search/search.module'
 import { WishlistsModule } from './modules/wishlists/wishlists.module'
 import { LibraryCardsModule } from './modules/library-cards/library-cards.module'
@@ -45,6 +46,7 @@ import { AdminModule } from './modules/admin/admin.module'
     LibrariesModule,
     BooksModule,
     AuthModule,
+    AccountModule,
     SearchModule,
     WishlistsModule,
     LibraryCardsModule,

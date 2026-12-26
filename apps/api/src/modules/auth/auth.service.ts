@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { db, users, eq } from '@nearbook/db'
 import type { AuthUser } from './jwt-payload.interface'
@@ -55,6 +55,7 @@ export class AuthService {
         email: '',
         provider: claims.prv,
         nickname: claims.nick,
+        sessionId: claims.sid,
       }
     }
     return this.verifyLegacySupabaseToken(accessToken)
@@ -70,53 +71,48 @@ export class AuthService {
         : this.decodeJwtFallback(accessToken)
     }
 
-    const res = await fetch(`${supabaseOrigin}/auth/v1/user`, {
-      headers: {
-        apikey: serviceRoleKey,
-        Authorization: `Bearer ${accessToken}`,
-      },
-    })
+    try {
+      const res = await fetch(`${supabaseOrigin}/auth/v1/user`, {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${accessToken}`,
+        },
+      })
 
-    if (!res.ok) {
-      return this.config.get<string>('NODE_ENV') === 'production'
-        ? null
-        : this.decodeJwtFallback(accessToken)
-    }
+      if (!res.ok) {
+        return this.config.get<string>('NODE_ENV') === 'production'
+          ? null
+          : this.decodeJwtFallback(accessToken)
+      }
 
-    const user = await res.json() as {
-      id: string
-      email?: string | null
-      app_metadata?: { provider?: string }
-      user_metadata?: { nickname?: string; name?: string }
-    }
+      const user = await res.json() as {
+        id: string
+        email?: string | null
+        app_metadata?: { provider?: string }
+        user_metadata?: { nickname?: string; name?: string }
+      }
 
-    const nickname = user.user_metadata?.nickname ?? user.user_metadata?.name
-    return {
-      supabaseUserId: user.id,
-      email: user.email ?? '',
-      provider: user.app_metadata?.provider ?? 'unknown',
-      nickname: typeof nickname === 'string' ? nickname.slice(0, 64) : undefined,
+      const nickname = user.user_metadata?.nickname ?? user.user_metadata?.name
+      return {
+        supabaseUserId: user.id,
+        email: user.email ?? '',
+        provider: user.app_metadata?.provider ?? 'unknown',
+        nickname: typeof nickname === 'string' ? nickname.slice(0, 64) : undefined,
+      }
+    } catch {
+      // Unreachable or malformed answer: the token is unverified, which is not a server error.
+      return null
     }
   }
 
-  async getOrCreateUser(supabaseUserId: string, email?: string, nickname?: string) {
-    const existing = await db.query.users.findFirst({
-      where: eq(users.supabaseUserId, supabaseUserId),
-    })
-    if (existing) return existing
+  /** Only SessionService.signIn creates users. A valid token without a row belongs to a deleted account. */
+  findUser(supabaseUserId: string) {
+    return db.query.users.findFirst({ where: eq(users.supabaseUserId, supabaseUserId) })
+  }
 
-    const [created] = await db.insert(users).values({
-      supabaseUserId,
-      email: email?.trim() || null,
-      nickname: nickname ?? null,
-    }).onConflictDoNothing({ target: users.supabaseUserId }).returning()
-
-    if (created) return created
-    // Two verified requests may initialize the same account concurrently.
-    const concurrent = await db.query.users.findFirst({
-      where: eq(users.supabaseUserId, supabaseUserId),
-    })
-    if (!concurrent) throw new Error('Unable to initialize local user')
-    return concurrent
+  async requireUser(supabaseUserId: string) {
+    const user = await this.findUser(supabaseUserId)
+    if (!user) throw new UnauthorizedException()
+    return user
   }
 }

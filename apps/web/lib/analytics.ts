@@ -1,3 +1,5 @@
+import { isAndroidApp } from './android-app'
+
 const ANONYMOUS_ID_KEY = 'nearbook-anonymous-id'
 const SESSION_ID_KEY = 'nearbook-session-id'
 const SESSION_STARTED_AT_KEY = 'nearbook-session-started-at'
@@ -88,6 +90,7 @@ export async function trackEvent(type: string, payload: Record<string, unknown> 
             clientTimeMs: Date.now(),
             anonymousId,
             ...(source && { trafficSource: source }),
+            ...(isAndroidApp() && { appPlatform: 'android-app' }),
           },
           sessionId,
           pathname: window.location.pathname.slice(0, 256),

@@ -2,8 +2,9 @@ import Link from 'next/link'
 import { Mail } from 'lucide-react'
 import { BrandMark } from './brand-mark'
 
-const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? 'chonghg22@gmail.com'
-const OPERATOR_NAME = process.env.NEXT_PUBLIC_OPERATOR_NAME ?? '우리동네책 운영자'
+// 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
+const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'chonghg22@gmail.com'
+const OPERATOR_NAME = process.env.NEXT_PUBLIC_OPERATOR_NAME || 'Jack Laps'
 
 export function SiteFooter() {
   const year = new Date().getFullYear()
@@ -41,6 +42,7 @@ export function SiteFooter() {
             <ul className="mt-4 space-y-2 text-sm text-gray-600">
               <li><Link href="/terms" className="hover:text-primary">이용약관</Link></li>
               <li><Link href="/privacy" className="hover:text-primary">개인정보처리방침</Link></li>
+              <li><Link href="/account-deletion" className="hover:text-primary">계정 삭제 안내</Link></li>
               <li><Link href="/notices" className="hover:text-primary">공지사항</Link></li>
               <li><Link href="/qna" className="hover:text-primary">자주 묻는 질문</Link></li>
               <li><Link href="/feedback" className="hover:text-primary">오류신고&건의사항</Link></li>
