@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SERVER_API_BASE_URL } from '@/lib/server-api'
 
@@ -118,8 +120,18 @@ describe('sitemap 메타 라우트', () => {
     const terms = entries.find((entry) => entry.url === 'https://www.near-book.com/terms')
 
     expect(home?.lastModified).toBe('2026-11-02')
-    expect(terms?.lastModified).toBe('2026-05-07')
+    expect(terms?.lastModified).toBe('2026-12-26')
     expect(entries.find((entry) => entry.url === 'https://www.near-book.com/popular')?.lastModified).toBe('2026-08-10')
+  })
+
+  it.each(['terms', 'privacy'])('%s 날짜는 화면에 적힌 시행일보다 이르지 않다', async (page) => {
+    const source = readFileSync(resolve(__dirname, page, 'page.tsx'), 'utf8')
+    const [, year, month, day] = source.match(/UPDATED_AT = '(\d{4})년 (\d{1,2})월 (\d{1,2})일'/) ?? []
+    const effective = [year, month?.padStart(2, '0'), day?.padStart(2, '0')].join('-')
+    expect(effective).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+
+    const entry = (await sitemap()).find((item) => item.url === `https://www.near-book.com/${page}`)
+    expect(String(entry?.lastModified) >= effective).toBe(true)
   })
 
   it('publishes the guide hub and both unique guides once with their real revision date', async () => {
