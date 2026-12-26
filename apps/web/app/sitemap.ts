@@ -51,6 +51,7 @@ const STATIC_ENTRIES: StaticEntry[] = [
   { path: '/qna', lastModified: GUIDES_UPDATED_AT, changeFrequency: 'monthly', priority: 0.4 },
   { path: '/notices', lastModified: CONTENT_UPDATED_AT, changeFrequency: 'weekly', priority: 0.4 },
   { path: '/feedback', lastModified: CONTENT_UPDATED_AT, changeFrequency: 'monthly', priority: 0.3 },
+  { path: '/account-deletion', lastModified: '2026-12-26', changeFrequency: 'yearly', priority: 0.2 },
   { path: '/terms', lastModified: LEGAL_UPDATED_AT, changeFrequency: 'yearly', priority: 0.2 },
   { path: '/privacy', lastModified: LEGAL_UPDATED_AT, changeFrequency: 'yearly', priority: 0.2 },
 ]

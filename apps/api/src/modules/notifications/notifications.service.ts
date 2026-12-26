@@ -37,7 +37,7 @@ export class NotificationsService {
   ) {}
 
   async getPref(supabaseUserId: string) {
-    const user = await this.authService.getOrCreateUser(supabaseUserId)
+    const user = await this.authService.requireUser(supabaseUserId)
     const pref = await this.ensurePreference(user.id)
 
     return {
@@ -55,7 +55,7 @@ export class NotificationsService {
   }
 
   async updatePref(supabaseUserId: string, dto: UpdatePrefDto) {
-    const user = await this.authService.getOrCreateUser(supabaseUserId)
+    const user = await this.authService.requireUser(supabaseUserId)
     await this.ensurePreference(user.id)
 
     const [row] = await db
@@ -80,7 +80,7 @@ export class NotificationsService {
   }
 
   async reactivate(supabaseUserId: string) {
-    const user = await this.authService.getOrCreateUser(supabaseUserId)
+    const user = await this.authService.requireUser(supabaseUserId)
     await this.ensurePreference(user.id)
 
     const [row] = await db
@@ -105,7 +105,7 @@ export class NotificationsService {
   }
 
   async getPushStatus(supabaseUserId: string) {
-    const user = await this.authService.getOrCreateUser(supabaseUserId)
+    const user = await this.authService.requireUser(supabaseUserId)
     const rows = await db
       .select({
         id: pushSubscriptions.id,
@@ -132,7 +132,7 @@ export class NotificationsService {
       throw new BadRequestException('invalid push subscription')
     }
 
-    const user = await this.authService.getOrCreateUser(supabaseUserId)
+    const user = await this.authService.requireUser(supabaseUserId)
 
     const [row] = await db
       .insert(pushSubscriptions)
@@ -168,7 +168,7 @@ export class NotificationsService {
   }
 
   async deletePushSubscription(supabaseUserId: string, endpoint?: string) {
-    const user = await this.authService.getOrCreateUser(supabaseUserId)
+    const user = await this.authService.requireUser(supabaseUserId)
 
     if (endpoint?.trim()) {
       await db

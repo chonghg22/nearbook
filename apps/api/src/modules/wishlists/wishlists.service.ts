@@ -48,9 +48,9 @@ export class WishlistsService {
     }
   }
 
-  async add(supabaseUserId: string, email: string | undefined, dto: AddWishlistDto) {
+  async add(supabaseUserId: string, dto: AddWishlistDto) {
     return db.transaction(async (tx) => {
-      const user = await lockUser(tx, supabaseUserId, true, email)
+      const user = await lockUser(tx, supabaseUserId)
       if (!user) throw new NotFoundException()
       const [existing] = await tx
         .select()

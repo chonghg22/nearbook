@@ -3,6 +3,7 @@ import { isProductionApiEnvironment, resolveServerApiBaseUrl } from '../api-base
 import { parseIssuedSession, type IssuedSession } from './session-cookies'
 
 const TIMEOUT_MS = 8_000
+const DELETE_TIMEOUT_MS = 15_000
 
 function apiBase() {
   return resolveServerApiBaseUrl({
@@ -62,5 +63,21 @@ export async function revokeSession(refreshToken: string) {
     })
   } catch {
     /* Cookies are cleared regardless; the server session then expires on its own. */
+  }
+}
+
+/** `unavailable` also covers a lost response: the account may already be gone, and a retry is safe. */
+export async function deleteAccount(accessToken: string): Promise<'ok' | 'rejected' | 'unavailable'> {
+  try {
+    const response = await fetch(`${apiBase()}/me`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(DELETE_TIMEOUT_MS),
+    })
+    if (response.ok) return 'ok'
+    return response.status === 401 ? 'rejected' : 'unavailable'
+  } catch {
+    return 'unavailable'
   }
 }
