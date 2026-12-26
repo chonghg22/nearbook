@@ -4,7 +4,6 @@ import { HeroSection } from './_components/hero-section'
 import { BookListSection } from './_components/book-list-section'
 import { LibrariesNearMe } from './_components/libraries-near-me'
 import { AboutSection } from './_components/about-section'
-import { AdSenseSlot } from './_components/adsense-slot'
 import { SERVER_API_BASE_URL } from '@/lib/server-api'
 import { JsonLd } from '@/components/seo/json-ld'
 import { buildHomeJsonLd } from '@/lib/seo/json-ld'
@@ -79,10 +78,6 @@ export default async function HomePage() {
 
       <LibraryGuideLinks />
       <AboutSection />
-      <AdSenseSlot
-        slot={process.env.NEXT_PUBLIC_ADSENSE_SLOT_HOME_FOOTER}
-        label="홈 하단 광고"
-      />
     </main>
   )
 }
