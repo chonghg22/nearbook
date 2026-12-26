@@ -8,10 +8,13 @@ import { trackEvent } from '@/lib/analytics'
 import { hasUsefulAction } from '@/lib/pwa-install-eligibility'
 
 const navigation = vi.hoisted(() => ({ params: new URLSearchParams(), push: vi.fn() }))
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => navigation.params,
-  useRouter: () => ({ push: navigation.push }),
-}))
+vi.mock('next/navigation', () => {
+  const router = { push: navigation.push } // stable between renders, like Next's
+  return {
+    useSearchParams: () => navigation.params,
+    useRouter: () => router,
+  }
+})
 vi.mock('next/image', () => ({ default: () => null }))
 vi.mock('@/lib/analytics', () => ({ trackEvent: vi.fn() }))
 const fetchMock = vi.fn<typeof fetch>()
