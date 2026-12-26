@@ -10,6 +10,8 @@ export function safeReturnPath(value: string | null | undefined): string {
   try {
     const url = new URL(value, 'https://nearbook.invalid')
     if (url.origin !== 'https://nearbook.invalid') return '/'
+    // Dot segments are resolved above, so '/.//host' only now shows itself as another site.
+    if (url.pathname.startsWith('//')) return '/'
     return `${url.pathname}${url.search}${url.hash}`
   } catch {
     return '/'

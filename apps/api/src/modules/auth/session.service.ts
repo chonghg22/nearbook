@@ -153,6 +153,14 @@ export class SessionService {
       .where(and(eq(authSessions.refreshTokenHash, hashRefreshToken(refreshToken)), isNull(authSessions.revokedAt)))
   }
 
+  /** Ends every session opened through one login provider. */
+  async revokeProvider(provider: string) {
+    await db
+      .update(authSessions)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(authSessions.provider, provider), isNull(authSessions.revokedAt)))
+  }
+
   async verify(token: string): Promise<AccessTokenClaims | null> {
     try {
       const claims = await this.jwt.verifyAsync<AccessTokenClaims>(token, {

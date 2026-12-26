@@ -1,9 +1,10 @@
 'use client'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useRef, useState } from 'react'
 import { safeReturnPath } from '@/lib/auth-return-path'
 
-export function LoginInner() {
+export function LoginInner({ reviewLogin }: { reviewLogin: boolean }) {
   const params = useSearchParams()
   const next = safeReturnPath(params.get('next'))
   const [pending, setPending] = useState(false)
@@ -39,6 +40,15 @@ export function LoginInner() {
         </p>
       )}
       <p className="text-xs text-gray-400 mt-6">검색·도서관 보기는 로그인 없이 사용 가능합니다</p>
+      {reviewLogin && (
+        <Link
+          href={`/login/review?next=${encodeURIComponent(next)}`}
+          prefetch={false}
+          className="mt-4 inline-block px-3 py-2 text-xs text-gray-600 underline hover:text-gray-900"
+        >
+          심사용 로그인 (Reviewer sign-in)
+        </Link>
+      )}
     </div>
   )
 }
