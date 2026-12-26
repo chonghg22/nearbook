@@ -206,6 +206,82 @@ it('searches and selects a library without GPS; closed modal never fetches libra
   expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/^\/api\/libraries\?q=/)
   expect(gpsMock).not.toHaveBeenCalled()
 })
+it('retries the same failed library search, blocks duplicate clicks and recovers after another failure', async () => {
+  let resolveRetry!: (response: Response) => void
+  fetchMock.mockResolvedValueOnce(new Response('', { status: 503 }))
+  fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve }))
+  fetchMock.mockResolvedValueOnce(Response.json({ data: [library] }))
+  mount()
+  const dialog = await openLocation()
+  fireEvent.click(within(dialog).getByRole('button', { name: '도서관 선택' }))
+  const input = within(dialog).getByRole('textbox', { name: '기준 도서관 이름 검색' })
+  fireEvent.change(input, { target: { value: ' 서울 ' } })
+  expect((await within(dialog).findByRole('alert')).textContent).toContain('검색 결과가 없다는 뜻은 아닙니다')
+  expect(within(dialog).queryByText(/해당하는 도서관이 없어요/)).toBeNull()
+  fireEvent.click(within(dialog).getByRole('button', { name: '다시 시도' }))
+  const pending = within(dialog).getByRole('button', { name: '다시 시도 중...' }) as HTMLButtonElement
+  expect(pending.disabled).toBe(true)
+  fireEvent.click(pending)
+  fireEvent.click(pending)
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  await act(async () => resolveRetry(new Response('', { status: 503 })))
+  const retry = await within(dialog).findByRole('button', { name: '다시 시도' })
+  expect((retry as HTMLButtonElement).disabled).toBe(false)
+  expect(within(dialog).getByRole('alert')).toBeTruthy()
+  expect(within(dialog).queryByText(/해당하는 도서관이 없어요/)).toBeNull()
+  fireEvent.click(retry)
+  const result = await within(dialog).findByRole('button', { name: /서울도서관/ })
+  expect(within(dialog).queryByRole('alert')).toBeNull()
+  expect((input as HTMLInputElement).value).toBe(' 서울 ')
+  expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(
+    Array(3).fill(`/api/libraries?q=${encodeURIComponent('서울')}&limit=10`)
+  )
+  fireEvent.click(result)
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(current.location).toMatchObject({ mode: 'library', libraryId: library.id, label: library.name })
+  expect(gpsMock).not.toHaveBeenCalled()
+})
+it('a successful empty library search shows an empty result without an error or retry', async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({ data: [] }))
+  mount()
+  const dialog = await openLocation()
+  fireEvent.click(within(dialog).getByRole('button', { name: '도서관 선택' }))
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '기준 도서관 이름 검색' }), {
+    target: { value: '서울' },
+  })
+  expect(await within(dialog).findByText(/해당하는 도서관이 없어요/)).toBeTruthy()
+  expect(within(dialog).queryByRole('alert')).toBeNull()
+  expect(within(dialog).queryByRole('button', { name: '다시 시도' })).toBeNull()
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+it('a late library retry response cannot overwrite results for a changed query', async () => {
+  let resolveOld!: (response: Response) => void
+  const newLibrary = { ...library, id: 2, name: '부산도서관', lat: 35.18, lng: 129.07 }
+  fetchMock.mockResolvedValueOnce(new Response('', { status: 503 }))
+  fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
+  fetchMock.mockResolvedValueOnce(Response.json({ data: [newLibrary] }))
+  mount()
+  const dialog = await openLocation()
+  fireEvent.click(within(dialog).getByRole('button', { name: '도서관 선택' }))
+  const input = within(dialog).getByRole('textbox', { name: '기준 도서관 이름 검색' })
+  fireEvent.change(input, { target: { value: '서울' } })
+  fireEvent.click(await within(dialog).findByRole('button', { name: '다시 시도' }))
+  expect(within(dialog).getByRole('button', { name: '다시 시도 중...' })).toBeTruthy()
+  fireEvent.change(input, { target: { value: '부산' } })
+  expect(await within(dialog).findByRole('button', { name: /부산도서관/ })).toBeTruthy()
+  await act(async () => resolveOld(Response.json({ data: [library] })))
+  expect(within(dialog).queryByRole('button', { name: /서울도서관/ })).toBeNull()
+  expect(within(dialog).queryByRole('alert')).toBeNull()
+  expect((input as HTMLInputElement).value).toBe('부산')
+  expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+    `/api/libraries?q=${encodeURIComponent('서울')}&limit=10`,
+    `/api/libraries?q=${encodeURIComponent('서울')}&limit=10`,
+    `/api/libraries?q=${encodeURIComponent('부산')}&limit=10`,
+  ])
+  fireEvent.click(within(dialog).getByRole('button', { name: /부산도서관/ }))
+  expect(current.location).toMatchObject({ mode: 'library', libraryId: 2, label: '부산도서관' })
+  expect(gpsMock).not.toHaveBeenCalled()
+})
 it('invalid storage and blocked writes do not prevent manual selection', async () => {
   localStorage.setItem(LOCATION_STORAGE_KEY, 'invalid')
   mount()
