@@ -72,28 +72,39 @@ B에 필요한 개발:
 3. 데모 사용자에 위시리스트·내 도서관 예시를 넣고, 심사자가 계정 삭제를 시험해도 다음 로그인 때 다시 만들어지게 함.
 4. 시험: 틀린 비밀번호, 꺼진 상태, 삭제 뒤 재로그인.
 
-콘솔에 넣을 영어 안내(아이디·비밀번호는 콘솔에만 입력하고 저장소에 적지 않는다. 배포 뒤 유효하며, 버튼 이름과 순서를 실제 화면과 맞춰 본다):
+콘솔에 넣을 영어 안내(아이디·비밀번호는 콘솔에만 입력하고 저장소에 적지 않는다. 배포되고 서버에서 심사용 로그인을 켠 뒤 유효하다. 버튼 이름은 PR #53(3f2539f)의 코드와 대조했다):
 
 ```
 Search, barcode scan, book details, library map and browsing work without sign-in.
 Wishlist, My libraries, notification settings and account deletion require sign-in.
 1. Tap the button at the top right labeled "로그인" (Sign in).
-2. Tap "심사용 로그인" (Reviewer sign-in).
-3. Enter the username and password given above and submit.
+2. Tap "심사용 로그인 (Reviewer sign-in)" at the bottom of the sign-in page.
+3. Enter the username and password given above and tap "로그인 (Sign in)".
 No Kakao account, SMS code or 2-step verification is needed.
+Example wishlist and library data are added at sign-in. If you delete the account, sign in again to get a fresh one.
 ```
 
 ## 3. 콘텐츠 등급 설문 (IARC)
 
-| 질문 | 답 | 구분 |
-|---|---|---|
-| 이메일 | chonghg22@gmail.com | [확인] |
-| 카테고리 | 게임·소셜이 아닌 "기타 모든 앱"(참고·정보) | [오너] 화면의 선택지에 맞춰 |
-| 폭력, 공포, 성적 콘텐츠, 비속어, 약물·술·담배, 도박 | 모두 아니요 | [오너] 도서 자료는 외부 것이라 성인 도서가 검색될 수 있다. 질문 문구를 보고 확정 |
-| 사용자끼리 소통·콘텐츠 공유 | 아니요 (오류 신고는 운영자만 본다) | [확인] |
-| 사용자 위치를 다른 사용자에게 공유 | 아니요 | [확인] |
-| 디지털 상품 구매 | 아니요 (외부 서점 링크만 연다) | [확인] |
-| 웹 브라우저·검색 엔진인가 | 아니요 (자기 사이트를 담은 앱) | [확인] |
+2026-12-26에 콘솔에 저장한 실제 답이다(검토는 아직 보내지 않음). 원본: `releases/android/content-rating-2026-12-26.md`.
+
+| 질문 | 답 |
+|---|---|
+| 이메일 | chonghg22@gmail.com |
+| 카테고리 | 다른 모든 앱 유형 |
+| 온라인 콘텐츠 | 예 (도서 목록) |
+| 폭력 (시각 묘사, 문구 언급) | 예 |
+| 선정성 (시각 묘사, 문구 언급) | 예 |
+| 비속어 (가벼운/절제된 욕설) | 예 |
+| 마약 (문구 언급) | 예 |
+| 앱 패키지 내 콘텐츠, 사용자 소통, 각 항목이 중심 내용인지 | 아니요 |
+| 유혈, 만화 묘사로만 제한, 노출, 음란물, 차별 언어, 성적 비속어, 마약 시각 묘사 | 아니요 |
+| 연령 제한 상품 홍보, 위치 공유, 디지털 구매, 현금 보상/NFT | 아니요 |
+| 브라우저/검색 엔진, 뉴스/교육 | 아니요 |
+
+결과: 한국 12+, IARC 12+, ESRB Teen, PEGI 부모 지도, USK 12, 브라질 14, 러시아 12.
+
+노출·음란물 "아니요"는 공공도서관 소장 도서라는 판단이며 **전수 확인은 아니다.** 성인 도서를 거르는 코드는 없다.
 
 등급은 앱 내용으로 정하며 대상 연령 선택과 별개다([9898843](https://support.google.com/googleplay/android-developer/answer/9898843)).
 
