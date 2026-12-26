@@ -1,14 +1,16 @@
-import { HttpException, HttpStatus, Injectable, Logger, OnModuleInit, UnauthorizedException } from '@nestjs/common'
+import { HttpException, HttpStatus, Injectable, Logger, OnModuleInit, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { SessionService, type IssuedSession } from '../session.service'
 import { ReviewAttemptLimiter } from './review-attempt-limiter'
 import { matchesReviewCredentials, parseReviewCredentials, type ReviewCredentials } from './review-credentials'
+import { ReviewHashQueue } from './review-hash-queue'
 import { addReviewSamples } from './review-samples'
 
 /** The only identity this login can open. It is never taken from the request, so no input reaches another account. */
 export const REVIEW_PROVIDER = 'review'
 const REVIEW_IDENTITY = 'app-review'
 const REVIEW_NICKNAME = '심사용 계정 (Reviewer)'
+const REVOKE_TIMEOUT_MS = 3_000
 
 /** 앱 심사자가 카카오 계정 없이 로그인하는 길. 환경변수 두 개가 모두 올바를 때만 켜진다. */
 @Injectable()
@@ -16,6 +18,7 @@ export class ReviewLoginService implements OnModuleInit {
   private readonly logger = new Logger(ReviewLoginService.name)
   private readonly credentials: ReviewCredentials | null
   private readonly limiter = new ReviewAttemptLimiter()
+  private readonly hashing = new ReviewHashQueue()
 
   constructor(
     config: ConfigService,
@@ -29,10 +32,19 @@ export class ReviewLoginService implements OnModuleInit {
     else if (id || hash) this.logger.warn('review login is off: REVIEW_LOGIN_ID, REVIEW_LOGIN_PASSWORD_HASH or AUTH_JWT_SECRET is missing or malformed')
   }
 
-  /** Starting while off ends every session this login opened, so turning it on again cannot revive them. */
+  /**
+   * Starting while off ends every session this login opened, so turning it on again cannot revive them.
+   * A slow or missing database must not keep the API from starting; refresh still refuses these sessions while off.
+   */
   async onModuleInit() {
     if (this.enabled) return
-    await this.sessions.revokeProvider(REVIEW_PROVIDER).catch(() => this.logger.error('review sessions could not be ended'))
+    let timer: NodeJS.Timeout | undefined
+    const ended = await Promise.race([
+      this.sessions.revokeProvider(REVIEW_PROVIDER, REVOKE_TIMEOUT_MS).then(() => true, () => false),
+      new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), REVOKE_TIMEOUT_MS) }),
+    ])
+    clearTimeout(timer)
+    if (!ended) this.logger.warn('review sessions could not be ended; restart the API while the login is off before turning it on again')
   }
 
   get enabled() {
@@ -41,9 +53,16 @@ export class ReviewLoginService implements OnModuleInit {
 
   /** `clientIp` is null when the caller's address is unknown; only the shared limit applies then. */
   async signIn(id: string, password: string, clientIp: string | null, userAgent?: string): Promise<IssuedSession> {
-    const giveBack = this.credentials && this.limiter.take(clientIp)
-    if (!this.credentials || !giveBack) throw new HttpException('too_many_attempts', HttpStatus.TOO_MANY_REQUESTS)
-    if (!(await matchesReviewCredentials(this.credentials, id, password))) {
+    const credentials = this.credentials
+    const giveBack = credentials && this.limiter.take(clientIp)
+    if (!credentials || !giveBack) throw new HttpException('too_many_attempts', HttpStatus.TOO_MANY_REQUESTS)
+    const matches = this.hashing.run(() => matchesReviewCredentials(credentials, id, password))
+    if (!matches) {
+      // Nothing was checked, so this must not use up the reviewer's attempts. The answer is the same for any id.
+      giveBack()
+      throw new ServiceUnavailableException('login_busy')
+    }
+    if (!(await matches)) {
       this.logger.warn('review login failed')
       throw new UnauthorizedException('login_failed')
     }

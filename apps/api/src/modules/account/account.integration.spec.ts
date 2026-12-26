@@ -81,7 +81,9 @@ suite('account deletion on isolated PostgreSQL', () => {
       ],
     }).compile()
     app = module.createNestApplication()
-    await app.init()
+    // One server on a port of our own: supertest would otherwise open a random port per request, and on macOS
+    // that can be one another program already answers on 127.0.0.1.
+    await app.listen(0, '127.0.0.1')
     sessions = app.get(SessionService)
   })
   beforeEach(rebuild)
