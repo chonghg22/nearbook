@@ -129,7 +129,7 @@ test('A → logout → B → offline never serves A HTML or old API', async () =
   h.offline()
   for (const path of ['/me/wishlist', '/login', '/auth/callback?code=secret', '/book/123']) {
     const out = await h.dispatch(path, { navigate: true })
-    assert.equal(out.status, 503)
+    assert.equal(out.status, 200)
     const body = await out.text()
     assert.match(body, /인터넷 연결/)
     assert.doesNotMatch(body, /ACCOUNT_A_SECRET|ACCOUNT_B_ONLY/)
@@ -141,6 +141,16 @@ test('offline navigation uses standalone fallback, never a cached user page', as
   await h.seed(legacy[1], '/me/wishlist', 'ACCOUNT_A_SECRET')
   const body = await (await h.dispatch('/me/wishlist', { navigate: true })).text()
   assert.match(body, /개인정보/); assert.doesNotMatch(body, /ACCOUNT_A_SECRET/)
+})
+test('offline screen stays a 200 response after the asset TTL and cache trimming', async () => {
+  const h = harness(); await h.lifecycle('install')
+  await Promise.all(Array.from({ length: 70 }, (_, n) => h.dispatch(`/_next/static/build/${n}.js`)))
+  assert.equal(h.stores.get(current).size, 64)
+  h.advance(30 * 86400000); h.offline()
+  const out = await h.dispatch('/search', { navigate: true })
+  assert.equal(out.status, 200)
+  assert.match(out.headers.get('content-type'), /text\/html/)
+  assert.ok(out.headers.get('x-nearbook-cached-at'))
 })
 test('cached public asset works offline without resetting original TTL', async () => {
   const h = harness(); const path = '/_next/static/build/app.js'
@@ -188,7 +198,7 @@ test('storage/network failure does not block privacy worker activation or offlin
   const h = harness(); h.storageFailure(); h.offline()
   await h.lifecycle('install'); await h.lifecycle('activate')
   assert.equal(h.skipped, true); assert.equal(h.claimed, true)
-  assert.equal((await h.dispatch('/me', { navigate: true })).status, 503)
+  assert.equal((await h.dispatch('/me', { navigate: true })).status, 200)
 })
 test('client cleanup preserves unrelated caches and works without CacheStorage', async () => {
   const h = harness()

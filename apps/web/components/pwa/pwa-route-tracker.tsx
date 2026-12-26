@@ -3,6 +3,8 @@
 import { useEffect, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { trackEvent } from '@/lib/analytics'
+import { isAndroidApp } from '@/lib/android-app'
+import { reportAndroidAppSession } from '@/lib/umami'
 
 const VISIT_COUNT_KEY = 'pwa-visit-count'
 const VISIT_SESSION_KEY = 'pwa-visit-session-marked'
@@ -16,6 +18,7 @@ export function PwaRouteTracker() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
+    if (isAndroidApp()) reportAndroidAppSession()
     const changed = lastPath.current !== pathname
     lastPath.current = pathname
     if (changed && !/^\/(?:me|login|auth|unsubscribe|digest|api)(?:\/|$)/.test(pathname)) {
@@ -39,7 +42,7 @@ export function PwaRouteTracker() {
       }
       const searchParams = new URLSearchParams(window.location.search)
       const source = searchParams.get('source')
-      if (source === 'pwa' || source === 'scan') {
+      if (source === 'pwa' || source === 'scan' || source === 'android-app') {
         const dedupeKey = `${source}:${pathname}`
         if (window.sessionStorage.getItem(LAST_SOURCE_KEY) !== dedupeKey) {
           trackEvent('source_visit', { source, pathname })
