@@ -4,8 +4,8 @@ import { DELETED_ITEMS } from '@/lib/account-deletion'
 import { buildPageMetadata } from '@/lib/seo/metadata'
 
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? 'chonghg22@gmail.com'
-// Google Play에 등록한 개발자 이름과 같아야 한다.
-const OPERATOR_NAME = process.env.NEXT_PUBLIC_OPERATOR_NAME ?? '우리동네책 운영자'
+// Google Play에 등록한 개발자 이름과 같아야 한다. 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
+const OPERATOR_NAME = process.env.NEXT_PUBLIC_OPERATOR_NAME || 'Jack Laps'
 
 export const metadata: Metadata = buildPageMetadata({
   path: '/account-deletion',
@@ -25,6 +25,10 @@ const KEPT_ITEMS = [
   {
     title: '검색어 통계',
     body: '누가 검색했는지 없이 검색어와 결과 수만 저장합니다. 인기 검색어를 보여 주는 데 씁니다.',
+  },
+  {
+    title: '새 책 정보 요청 횟수 기록',
+    body: '너무 잦은 요청을 막기 위한 것으로, 누구인지 알 수 없게 바꾼 값과 시각만 있습니다. 계정을 삭제하면 이 값을 계정과 이을 정보도 사라집니다.',
   },
   {
     title: '서버 접속 기록과 백업',

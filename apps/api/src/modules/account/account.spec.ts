@@ -36,8 +36,10 @@ describe('AccountService', () => {
       .filter((table) => getTableConfig(table).columns.some((column) => column.name === 'user_id'))
       .map(name)
     expect(owned.length).toBeGreaterThan(5)
-    expect([...deleted].sort()).toEqual([...owned, 'book_acquisition_attempts', 'users'].sort())
+    expect([...deleted].sort()).toEqual([...owned, 'users'].sort())
     expect(deleted.at(-1)).toBe('users')
+    // The production role may not delete here; trying would roll back every deletion.
+    expect(deleted).not.toContain('book_acquisition_attempts')
   })
 
   it('treats an account that is already gone as done and deletes nothing', async () => {

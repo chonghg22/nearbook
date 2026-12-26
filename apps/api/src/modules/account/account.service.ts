@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common'
 import {
   authIdentities,
   authSessions,
-  bookAcquisitionAttempts,
   db,
   eq,
   events,
@@ -17,11 +16,12 @@ import {
   wishlists,
 } from '@nearbook/db'
 import { lockUser } from '../../common/lock-user'
-import { acquisitionSubjectHash } from '../jeongbonaru/book-acquisition-limiter.service'
 
 /**
  * Every table with a user_id. Deleted explicitly: events/feedback/search_logs are only
  * `ON DELETE SET NULL`, and the rest must not depend on the cascade existing in the target DB.
+ * book_acquisition_attempts is left alone: production grants the app only SELECT/INSERT there, so a
+ * DELETE would fail the whole transaction. It holds a hash of the random id deleted here, and a time.
  */
 const OWNED_TABLES = [
   events,
@@ -58,9 +58,6 @@ export class AccountService {
       if (!user) return false
 
       for (const table of OWNED_TABLES) await tx.delete(table).where(eq(table.userId, user.id))
-      await tx
-        .delete(bookAcquisitionAttempts)
-        .where(eq(bookAcquisitionAttempts.subjectHash, acquisitionSubjectHash(supabaseUserId)))
       await tx.delete(users).where(eq(users.id, user.id))
       return true
     })

@@ -68,7 +68,7 @@ test('the deletion guide is public and complete', async ({ page }, info) => {
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: '계정 삭제 안내' })).toBeVisible()
   await expect(main).toContainText('우리동네책')
-  await expect(main).toContainText('개발자')
+  await expect(main).toContainText('Jack Laps')
   for (const heading of ['직접 삭제하기', '로그인할 수 없을 때', '삭제되는 것', '남는 것과 그 이유', '카카오 연결 끊기'])
     await expect(main.getByRole('heading', { name: heading })).toBeVisible()
   await expect(main.locator('a[href^="mailto:"]')).toBeVisible()

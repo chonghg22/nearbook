@@ -21,7 +21,6 @@ import { AnalyticsModule } from '../analytics/analytics.module'
 import { AuthModule } from '../auth/auth.module'
 import { SessionService } from '../auth/session.service'
 import { FeedbackModule } from '../feedback/feedback.module'
-import { acquisitionSubjectHash } from '../jeongbonaru/book-acquisition-limiter.service'
 import { LibraryCardsModule } from '../library-cards/library-cards.module'
 import { AccountModule } from './account.module'
 import { AccountService } from './account.service'
@@ -72,22 +71,20 @@ suite('account deletion on isolated PostgreSQL', () => {
       INSERT INTO nearbook.push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (${id}, 'https://push.invalid/${kakaoId}', 'k', 'a');
       INSERT INTO nearbook.events (user_id, type, payload, session_id) VALUES (${id}, 'visit', '{"anonymousId":"anon_${kakaoId}"}', 's'), (${id}, 'search_submit', '{}', 's');
       INSERT INTO nearbook.feedback (user_id, category, title, body, contact_email) VALUES (${id}, 'bug', 't', 'b', 'reader@example.invalid');
-      INSERT INTO nearbook.search_logs (user_id, query, result_count) VALUES (${id}, 'q', 1);
-      INSERT INTO nearbook.book_acquisition_attempts (subject_hash) VALUES ('${acquisitionSubjectHash(session.user.id)}');`)
-    return { id, session, other, hash: acquisitionSubjectHash(session.user.id) }
+      INSERT INTO nearbook.search_logs (user_id, query, result_count) VALUES (${id}, 'q', 1);`)
+    return { id, session, other }
   }
 
-  async function owned(user: { id: number; hash: string }) {
+  async function owned(user: { id: number }) {
     const counts: Record<string, number> = {}
     for (const table of OWNED)
       counts[table] = (await rows(`SELECT count(*)::int AS n FROM nearbook.${table} WHERE user_id = ${user.id}`))[0].n
     counts.users = (await rows(`SELECT count(*)::int AS n FROM nearbook.users WHERE id = ${user.id}`))[0].n
-    counts.attempts = (await rows(`SELECT count(*)::int AS n FROM nearbook.book_acquisition_attempts WHERE subject_hash = '${user.hash}'`))[0].n
     return counts
   }
   const FULL = {
     wishlists: 1, library_cards: 1, notification_preferences: 1, notification_logs: 1, push_subscriptions: 1,
-    auth_identities: 1, auth_sessions: 2, events: 2, feedback: 1, search_logs: 1, users: 1, attempts: 1,
+    auth_identities: 1, auth_sessions: 2, events: 2, feedback: 1, search_logs: 1, users: 1,
   }
   const NONE = Object.fromEntries(Object.keys(FULL).map((key) => [key, 0]))
   const total = async (table: string) => (await rows(`SELECT count(*)::int AS n FROM nearbook.${table}`))[0].n
