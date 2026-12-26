@@ -1,15 +1,21 @@
+import { createECDH, randomBytes } from 'crypto'
+import { AddressInfo, createServer, Socket } from 'net'
 import { Logger } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
 import { QuotaBlockedError, QuotaAccountingUnavailableError } from '../quota/quota.errors'
+import { PushService } from './push.service'
 import { WishlistDigestCron } from './wishlist-digest.cron'
 
-// In-memory stand-in for the tables the digest touches. No mail, push or provider call leaves this file.
+// In-memory stand-in for the tables the digest touches. No mail, push or provider call leaves this machine.
 jest.mock('@nearbook/db', () => {
-  const users = { id: 'users.id' }, wishlists = {}, notificationPreferences = {}, bookCache = {}
+  const users = { id: 'users.id' }, wishlists = {}, bookCache = {}, pushSubscriptions = {}
+  const notificationPreferences = { emailOnAvailable: 'pref.on', emailStatus: 'pref.status' }
   const notificationLogs = { id: 'logs.id', userId: 'logs.userId', isbn: 'logs.isbn', status: 'logs.status' }
   const state = {
     readers: [] as { userId: number; isbns: string[]; frequency: string }[],
-    deleted: new Set<number>(), insertError: new Map<number, string>(),
+    deleted: new Set<number>(), mailOff: new Set<number>(), bounced: new Set<number>(),
+    subscriptions: [] as { id: number; userId: number }[], removedSubscriptions: 0, insertError: new Map<number, string>(),
     callsToday: 0,
     logs: [] as { id: number; userId: number; isbn: string; status: string; resendMessageId?: string | null }[],
   }
@@ -20,16 +26,20 @@ jest.mock('@nearbook/db', () => {
       from: (table: unknown) => ({
         innerJoin: () => ({ where: async (conditions: any[]) => state.readers
           .filter((r) => conditions.some((c) => c?.value === r.frequency))
+          .filter((r) => [undefined, r.userId].includes(value(conditions, 'users.id')) && !state.deleted.has(r.userId))
+          .filter((r) => !(value(conditions, 'pref.on') && state.mailOff.has(r.userId)))
+          .filter((r) => !(value(conditions, 'pref.status') === 'active' && state.bounced.has(r.userId)))
           .map((r) => ({ userId: r.userId, email: `reader${r.userId}@example.com`, nickname: null, region: null,
             unsubscribeToken: 't', digestFrequency: r.frequency })) }),
         leftJoin: () => ({ where: async (c: any) =>
           (state.readers.find((r) => r.userId === c.value)?.isbns ?? []).map((isbn) => ({ isbn, title: isbn })) }),
-        where: (c: any) => table === users
-          ? Promise.resolve(state.deleted.has(c.value) ? [] : [{ id: c.value }])
+        where: (c: any) => table === pushSubscriptions
+          ? Promise.resolve(state.subscriptions.filter((s) => s.userId === c.value))
           : { limit: async () => state.logs.filter((log) => log.userId === value(c, 'logs.userId') &&
               log.isbn === value(c, 'logs.isbn') && log.status === value(c, 'logs.status')) },
       }),
     }),
+    delete: () => ({ where: async () => { state.removedSubscriptions += 1 } }),
     insert: () => ({ values: (rows: any[]) => ({ returning: async () => {
       const code = state.insertError.get(rows[0].userId)
       if (code) throw Object.assign(new Error('insert'), { code })
@@ -42,13 +52,13 @@ jest.mock('@nearbook/db', () => {
     } }) }),
   }
   const condition = (column: unknown, value: unknown) => ({ column, value })
-  return { state, db, users, wishlists, notificationPreferences, bookCache, notificationLogs,
+  return { state, db, users, wishlists, notificationPreferences, bookCache, notificationLogs, pushSubscriptions,
     eq: condition, inArray: condition, and: (...all: unknown[]) => all, sql: () => ({}) }
 })
 const { state } = jest.requireMock('@nearbook/db')
 
 beforeEach(() => {
-  Object.assign(state, { readers: [], deleted: new Set(), insertError: new Map(), logs: [], callsToday: 0 })
+  Object.assign(state, { readers: [], deleted: new Set(), mailOff: new Set(), bounced: new Set(), subscriptions: [], removedSubscriptions: 0, insertError: new Map(), logs: [], callsToday: 0 })
   jest.useFakeTimers({ now: new Date('2026-12-26T19:00:00Z') }) // Sunday 04:00 KST: daily only
   jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
   jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
@@ -59,7 +69,7 @@ afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks() })
 const answer = (loanAvailable: 'Y' | 'N') => ({ response: { result: { hasBook: 'Y', loanAvailable } } })
 
 /** Real JeongbonaruService over a fake transport, so priority, cache and answer checks are the shipped ones. */
-function setup(provider: (isbn: string) => unknown = () => answer('Y')) {
+function setup(provider: (isbn: string) => unknown = () => answer('Y'), pushService?: PushService) {
   const stored = new Map<string, unknown>()
   const client = { get: jest.fn<Promise<unknown>, [string, { isbn13: string }, object]>(async (_path, params) => provider(params.isbn13)) }
   const cache = { get: (key: string) => stored.get(key), set: (key: string, v: unknown) => stored.set(key, v) }
@@ -70,7 +80,7 @@ function setup(provider: (isbn: string) => unknown = () => answer('Y')) {
   const cron = new WishlistDigestCron(
     new JeongbonaruService(client as never, cache as never),
     { getDefaultLibraryForUser: async () => ({ libraryId: 1, libraryName: '도서관' }) } as never,
-    resend as never, notify as never, push as never,
+    resend as never, notify as never, pushService ?? (push as never),
   )
   const asked = () => client.get.mock.calls.map(([, params]) => params.isbn13)
   const mailed = () => resend.send.mock.calls.map(([mail]) => mail.to)
@@ -219,11 +229,55 @@ describe('no repeated mail', () => {
   })
 })
 
+it('a push server that never answers costs one subscription its message, not the run', async () => {
+  jest.useRealTimers()
+  const sockets: Socket[] = []
+  const silent = createServer((socket) => { sockets.push(socket) }) // accepts, never replies
+  await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve))
+  const endpoint = `https://127.0.0.1:${(silent.address() as AddressInfo).port}/push`
+  const [receiver, vapid] = [createECDH('prime256v1'), createECDH('prime256v1')]
+  receiver.generateKeys()
+  vapid.setPrivateKey(Buffer.alloc(32, 1)) // fixture, not a real key
+  const keys = { p256dh: receiver.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') }
+  const push = new PushService(new ConfigService({
+    NEXT_PUBLIC_VAPID_PUBLIC_KEY: vapid.getPublicKey('base64url'), VAPID_PRIVATE_KEY: vapid.getPrivateKey('base64url'),
+  }))
+  expect(push).toMatchObject({ timeoutMs: 10_000 })
+  Object.assign(push, { timeoutMs: 100 })
+  try {
+    readers(['a'], ['b'])
+    state.subscriptions = [1, 1, 2].map((userId, id) => ({ id, userId, endpoint, ...keys }))
+    const { cron, mailed } = setup(undefined, push)
+    expect(await cron.run()).toMatchObject({ skipped: false, daily: { sentUsers: 2 } })
+    expect(sockets).toHaveLength(3)
+    expect(mailed()).toEqual(['reader1@example.com', 'reader2@example.com'])
+    expect(state.removedSubscriptions).toBe(0) // slow is not gone
+    expect(await cron.run()).toMatchObject({ skipped: false }) // the next day still starts
+  } finally {
+    sockets.forEach((socket) => socket.destroy())
+    silent.close()
+  }
+})
+
+it('does not mail or push someone who turned mail off, or bounced, while books were being checked', async () => {
+  readers(['a'], ['b'], ['c'])
+  const { cron, mailed, push } = setup((isbn) => {
+    if (isbn === 'c') { state.mailOff.add(1); state.bounced.add(2) } // the last lookup, before the first mail
+    return answer('Y')
+  })
+  await cron.run()
+  expect(mailed()).toEqual(['reader3@example.com'])
+  expect(push.sendToUser).toHaveBeenCalledTimes(1)
+  expect(state.logs).toHaveLength(1)
+})
+
 it('skips accounts deleted during the run and still notifies everyone after them', async () => {
   readers(['a'], ['b'], ['c'], ['d'])
-  state.deleted.add(2) // left before their turn
   state.insertError.set(3, '23503') // left between the check and the log
-  const { cron, mailed, push } = setup()
+  const { cron, mailed, push } = setup((isbn) => {
+    if (isbn === 'd') state.deleted.add(2) // left before their turn
+    return answer('Y')
+  })
   expect(await cron.run()).toMatchObject({ daily: { sentUsers: 2, failedUsers: 1 } })
   expect(mailed()).toEqual(['reader1@example.com', 'reader4@example.com'])
   expect(push.sendToUser).toHaveBeenCalledTimes(2)

@@ -151,8 +151,17 @@ export class WishlistDigestCron {
       if (!first) continue
 
       try {
-        // Candidates were collected minutes ago; the account may be gone by now.
-        const [current] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId))
+        // Candidates were collected minutes ago; the account may be gone or mail turned off by now.
+        const [current] = await db
+          .select({ id: users.id })
+          .from(users)
+          .innerJoin(notificationPreferences, eq(notificationPreferences.userId, users.id))
+          .where(and(
+            eq(users.id, userId),
+            eq(notificationPreferences.emailOnAvailable, true),
+            eq(notificationPreferences.emailStatus, 'active'),
+            eq(notificationPreferences.digestFrequency, frequency),
+          ))
         if (!current) continue
 
         const unsubscribeUrl = this.makeUnsubscribeUrl(first.unsubscribeToken)
