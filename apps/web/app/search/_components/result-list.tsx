@@ -6,6 +6,7 @@ import { trackEvent } from '@/lib/analytics'
 import { authorNames, searchEditionLabels, type SearchBook } from '@nearbook/shared-types'
 import { Fragment } from 'react'
 import { similarDividerIndex } from '@/lib/search-exact'
+import { HideFooterWhileLoading } from './hide-footer-while-loading'
 
 type Item = SearchBook
 
@@ -32,7 +33,7 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
   }
 
   if (isLoading && items.length === 0) {
-    return <ResultSkeleton count={pageSize} />
+    return <><HideFooterWhileLoading /><ResultSkeleton /></>
   }
 
   if (!isLoading && items.length === 0) {
@@ -106,11 +107,10 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
   )
 }
 
-// 결과 한 페이지만큼 자리를 잡아 결과가 뜰 때 아래 안내와 푸터가 밀리지 않게 한다.
-function ResultSkeleton({ count }: { count: number }) {
+function ResultSkeleton() {
   return (
     <ul className="space-y-3 mt-4">
-      {Array.from({ length: count }).map((_, i) => (
+      {Array.from({ length: 5 }).map((_, i) => (
         <li
           key={i}
           className="flex gap-4 p-4 bg-white border border-gray-200 rounded-lg animate-pulse"

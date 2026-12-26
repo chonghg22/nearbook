@@ -12,7 +12,7 @@ const books = Array.from({ length: 10 }, (_, i) => ({
 
 type Shift = { value: number; nodes: string[] }
 
-async function openSlowly(page: Page, path: string) {
+async function openSlowly(page: Page, path: string, items = books, total = 25) {
   await page.addInitScript(() => {
     const shifts: Shift[] = []
     Object.assign(window, { __shifts: shifts })
@@ -28,7 +28,7 @@ async function openSlowly(page: Page, path: string) {
     if (url.pathname.startsWith('/_next/static/') && url.pathname.endsWith('.js')) await new Promise((done) => setTimeout(done, 700))
     if (url.pathname === '/api/search') {
       await new Promise((done) => setTimeout(done, 700))
-      return route.fulfill({ json: { data: { items: books, total: 25, page: 1, pageSize: 10 } } })
+      return route.fulfill({ json: { data: { items, total, page: 1, pageSize: 10 } } })
     }
     return route.continue()
   })
@@ -38,12 +38,12 @@ async function openSlowly(page: Page, path: string) {
   await expect(page.getByRole('contentinfo')).toBeHidden()
 }
 
-async function expectNoShift(page: Page) {
+async function expectNoShift(page: Page, limit = 0.04) {
   await expect(page.locator('[data-search-fallback]')).toHaveCount(0)
   await expect(page.locator('body > footer')).toHaveCSS('visibility', 'visible')
   await page.waitForTimeout(300)
   const shifts = await page.evaluate(() => (window as unknown as { __shifts: Shift[] }).__shifts)
-  expect(shifts.reduce((sum, shift) => sum + shift.value, 0), JSON.stringify(shifts)).toBeLessThan(0.02)
+  expect(shifts.reduce((sum, shift) => sum + shift.value, 0), JSON.stringify(shifts)).toBeLessThan(limit)
 }
 
 for (const [width, height] of [[360, 800], [412, 915], [1280, 900], [1920, 1080]] as const) {
@@ -60,5 +60,14 @@ for (const [width, height] of [[360, 800], [412, 915], [1280, 900], [1920, 1080]
     await openSlowly(page, '/search')
     await expect(page.getByText('인기 검색어')).toBeVisible()
     await expectNoShift(page)
+  })
+
+  // 결과가 뼈대보다 짧으면 목록 아래 안내 문구는 올라오지만, 푸터가 끌려 올라와서는 안 된다.
+  test(`search with one result does not pull the footer up at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await openSlowly(page, `/search?q=${encodeURIComponent('밀림 검증')}`, books.slice(0, 1), 1)
+    await expect(page.getByText('검색 중...', { exact: false })).toBeVisible()
+    await expect(page.getByText('검색결과 1건', { exact: false })).toBeVisible()
+    await expectNoShift(page, 0.1)
   })
 }

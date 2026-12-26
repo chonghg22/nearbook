@@ -1,5 +1,6 @@
 import { Suspense } from 'react'
 import type { Metadata } from 'next'
+import { HideFooterWhileLoading } from './_components/hide-footer-while-loading'
 import { SearchPageInner } from './_components/search-page-inner'
 import { buildPageMetadata } from '@/lib/seo/metadata'
 
@@ -26,7 +27,7 @@ export default function SearchPage() {
 function SearchPageFallback() {
   return (
     <div data-search-fallback className="min-h-screen max-w-4xl mx-auto px-4 py-8">
-      <style>{'@media (scripting: enabled) { body > footer { visibility: hidden } }'}</style>
+      <HideFooterWhileLoading />
       <div className="h-14 rounded-lg bg-gray-100 animate-pulse" />
     </div>
   )
