@@ -1,8 +1,8 @@
 // usage: node graphics.js <repo root> <out dir>
 const {chromium}=require('playwright'), fs=require('fs'), path=require('path')
 const [repo,out]=process.argv.slice(2)
-// store icon = launcher icon source, as a full square (Play rounds the corners itself)
-const icon=fs.readFileSync(path.join(repo,'apps/web/public/icons/icon-source.svg'),'utf8').replace('rx="132" ','')
+// store icon = site logo (same as the app icon), as a full square (Play rounds the corners itself)
+const icon=fs.readFileSync(path.join(repo,'apps/web/app/icon.svg'),'utf8').replace('rx="128" ','')
 const feature=`<style>body{margin:0;width:1024px;height:500px;background:#f6f8ef;font-family:'Apple SD Gothic Neo',sans-serif;color:#162a20;position:relative;overflow:hidden}
 .t{position:absolute;left:80px;top:100px}.n{font-size:34px;font-weight:800;color:#2f704f}h1{font-size:56px;line-height:1.32;margin:26px 0 24px;letter-spacing:-1.5px;font-weight:800}p{font-size:25px;margin:0;color:#4b5f53;font-weight:600}
 .i{position:absolute;right:80px;top:130px;width:240px;height:240px;border-radius:54px;overflow:hidden}.i svg{width:100%;height:100%;display:block}.b{position:absolute;left:0;bottom:0;width:100%;height:12px;background:#2f704f}</style>

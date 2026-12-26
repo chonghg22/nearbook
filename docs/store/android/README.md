@@ -7,4 +7,4 @@
 
 ## 알려진 점
 
-- 스토어 아이콘은 Android 앱·PWA 아이콘(`apps/web/public/icons/icon-source.svg`, 남색)과 같다. 웹 헤더의 로고(초록 집 모양)와는 다르다. 하나로 맞출지는 오너가 정한다. 바꾸면 앱 아이콘과 스토어 아이콘을 함께 바꾼다.
+- 스토어 아이콘과 대표 이미지는 확정된 앱 아이콘(사이트 로고 `apps/web/app/icon.svg`, 초록 책)을 쓴다. 아이콘 PNG는 `releases/android/icon/icon-512.png`를 32비트로 바꾼 것이다.
