@@ -11,7 +11,7 @@ const PAGE_TITLE = '자주 묻는 질문'
 export const metadata: Metadata = buildPageMetadata({
   path: PAGE_PATH,
   title: PAGE_TITLE,
-  description: '우리동네책의 예약 가능 여부, 데이터 정확도, 위치 권한, 제휴 링크 안내',
+  description: '우리동네책의 예약 가능 여부, 데이터 정확도, 위치 권한, 서점 링크 안내',
 })
 
 /**
@@ -44,8 +44,8 @@ const QNA_ITEMS = [
     answer: '책 검색, 책 상세, 도서관 정보 확인은 로그인 없이 사용할 수 있습니다. 위시리스트, 내 도서관, 알림 설정처럼 개인화가 필요한 기능은 로그인이 필요합니다.',
   },
   {
-    question: '구매·대여 옵션 링크는 광고인가요?',
-    answer: '일부 외부 링크는 제휴 링크입니다. 사용자가 링크를 통해 결제하거나 가입하면 운영자가 일정 수수료를 받을 수 있지만, 사용자 결제 가격에는 영향을 주지 않습니다.',
+    question: '책 화면의 서점 링크는 광고인가요?',
+    answer: '아니요. 교보문고와 알라딘에서 그 책을 검색하는 일반 링크입니다. 이 링크로 책을 사도 우리동네책이 받는 수수료는 없습니다.',
   },
   {
     question: '위시리스트 알림은 어떤 기준으로 오나요?',
@@ -65,7 +65,7 @@ export default function QnaPage() {
       <header className="mb-8">
         <h1 className="text-2xl font-bold">{PAGE_TITLE}</h1>
         <p className="mt-2 text-gray-600">
-          도서관 데이터, 대출 가능성, 위치 권한, 제휴 링크에 대해 자주 묻는 내용을 정리했습니다.
+          도서관 데이터, 대출 가능성, 위치 권한, 서점 링크에 대해 자주 묻는 내용을 정리했습니다.
         </p>
       </header>
 
