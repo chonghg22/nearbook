@@ -4,6 +4,7 @@ import { buildPageMetadata } from '@/lib/seo/metadata'
 
 // 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'chonghg22@gmail.com'
+// 배포일로 맞출 것.
 const UPDATED_AT = '2026년 12월 26일'
 
 export const metadata: Metadata = buildPageMetadata({
@@ -130,7 +131,16 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold text-gray-900">9. 문의처</h2>
+          <h2 className="text-lg font-semibold text-gray-900">9. 만 14세 미만 아동</h2>
+          <p className="mt-2">
+            만 14세 미만은 우리동네책을 이용할 수 없습니다.
+            만 14세 미만의 개인정보와 위치정보는 알고 수집하지 않으며, 수집된 사실을 알게 되면 삭제합니다.
+            보호자는 아래 연락처로 삭제를 요청할 수 있습니다.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-lg font-semibold text-gray-900">10. 문의처</h2>
           <p className="mt-2">
             개인정보 관련 문의는 아래 이메일로 연락해 주세요.
           </p>
