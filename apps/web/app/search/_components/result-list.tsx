@@ -2,11 +2,11 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
+import { HideFooterWhileLoading } from './hide-footer-while-loading'
 import { trackEvent } from '@/lib/analytics'
 import { authorNames, searchEditionLabels, type SearchBook } from '@nearbook/shared-types'
 import { Fragment } from 'react'
 import { similarDividerIndex } from '@/lib/search-exact'
-import { HideFooterWhileLoading } from './hide-footer-while-loading'
 
 type Item = SearchBook
 
