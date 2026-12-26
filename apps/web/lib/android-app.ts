@@ -3,11 +3,16 @@ export const ANDROID_PACKAGE_NAME = 'com.nearbook.app'
 
 /**
  * 앱 서명 인증서 SHA-256 지문. `AB:CD:…`(대문자 16진수 32쌍) 형식으로 넣는다.
- * 지문은 비밀값이 아니다. 비어 있으면 assetlinks.json 은 `[]` 이고, 앱은 주소창이 보이는 상태로 열린다.
+ * 지문은 비밀값이 아니다. 목록이 비면 assetlinks.json 은 `[]` 이고, 앱은 주소창이 보이는 상태로 열린다.
  */
 export const ANDROID_CERT_SHA256_FINGERPRINTS: readonly string[] = [
-  // Play 앱 서명 키 (Play Console > 앱 서명, 첫 업로드 뒤)
-  // 업로드 키 (keytool -list -v 의 SHA256)
+  // Play 앱 서명 키: 지금 Play 가 만든 설치 파일의 서명 (2026-12-26 확인)
+  '33:78:CF:4C:A1:5C:60:D2:13:73:5D:59:9F:4C:A6:28:3D:58:16:77:FD:46:17:3A:68:63:E3:8E:48:29:35:C6',
+  // Play Console 의 "모든 인증서 지문 복사"에 함께 나온 값 (이전 키·양자 내성 키로 추정)
+  '3A:CF:85:67:5C:DB:B2:69:2B:E4:55:19:8F:3D:C7:58:1E:E1:51:B1:8C:23:2F:06:DA:59:E1:1F:03:1B:5B:3E',
+  '51:8E:A4:24:CA:70:30:F9:79:B9:84:6B:EC:9F:10:D0:B9:01:B0:D4:24:34:EB:B3:8B:80:3A:62:4D:84:46:B7',
+  // 업로드 키: APK 를 직접 설치해 시험할 때
+  '0D:4E:73:D9:07:D7:9C:1E:4B:8C:2E:B0:2C:8C:FF:A3:7A:77:2E:D6:5F:9C:36:C6:4F:43:EC:04:95:5F:36:1A',
 ]
 
 const FINGERPRINT = /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/

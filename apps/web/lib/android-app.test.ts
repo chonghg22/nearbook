@@ -38,12 +38,30 @@ describe('assetlinks.json', () => {
     const response = GET()
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toContain('application/json')
-    expect(await response.json()).toEqual(buildAssetLinks(ANDROID_CERT_SHA256_FINGERPRINTS))
+    expect(await response.json()).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'com.nearbook.app',
+          sha256_cert_fingerprints: ANDROID_CERT_SHA256_FINGERPRINTS,
+        },
+      },
+    ])
   })
-  it('publishes no statement until a fingerprint exists', () => {
+  it('lists the three Play certificates and the upload certificate', () => {
+    expect(ANDROID_CERT_SHA256_FINGERPRINTS).toEqual([
+      '33:78:CF:4C:A1:5C:60:D2:13:73:5D:59:9F:4C:A6:28:3D:58:16:77:FD:46:17:3A:68:63:E3:8E:48:29:35:C6',
+      '3A:CF:85:67:5C:DB:B2:69:2B:E4:55:19:8F:3D:C7:58:1E:E1:51:B1:8C:23:2F:06:DA:59:E1:1F:03:1B:5B:3E',
+      '51:8E:A4:24:CA:70:30:F9:79:B9:84:6B:EC:9F:10:D0:B9:01:B0:D4:24:34:EB:B3:8B:80:3A:62:4D:84:46:B7',
+      '0D:4E:73:D9:07:D7:9C:1E:4B:8C:2E:B0:2C:8C:FF:A3:7A:77:2E:D6:5F:9C:36:C6:4F:43:EC:04:95:5F:36:1A',
+    ])
+    expect(new Set(ANDROID_CERT_SHA256_FINGERPRINTS).size).toBe(4)
+  })
+  it('publishes no statement for an empty list', () => {
     expect(buildAssetLinks([])).toEqual([])
   })
-  it('lists both certificates for the app package', () => {
+  it('lists every given certificate for the app package', () => {
     const second = Array(32).fill('09').join(':')
     expect(buildAssetLinks([fingerprint, second])[0]!.target).toEqual({
       namespace: 'android_app',
