@@ -194,6 +194,7 @@ export default async function LibraryPage({
           <div className="mt-5">
             <LibraryFavoriteButton
               libraryId={library.id}
+              library={{ id: Number(library.id), name: library.name, lat: library.lat ?? null, lng: library.lng ?? null }}
             />
           </div>
         </section>

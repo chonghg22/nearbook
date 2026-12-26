@@ -6,6 +6,7 @@ import { trackEvent } from '@/lib/analytics'
 import { authorNames, searchEditionLabels, type SearchBook } from '@nearbook/shared-types'
 import { Fragment } from 'react'
 import { similarDividerIndex } from '@/lib/search-exact'
+import { SEARCH_LIBRARY_PARAM } from '@/lib/search-library'
 
 type Item = SearchBook
 
@@ -20,9 +21,11 @@ type Props = {
   sort?: string
   /** The whole result has no exact match; label the list as similar books. */
   allSimilar?: boolean
+  /** Marker of the library this search started from. */
+  base?: string
 }
 
-export function ResultList({ isLoading, items = [], error, query, page = 1, pageSize = 10, searchType = 'all', sort = 'relevance', allSimilar = false }: Props) {
+export function ResultList({ isLoading, items = [], error, query, page = 1, pageSize = 10, searchType = 'all', sort = 'relevance', allSimilar = false, base = '' }: Props) {
   if (error) {
     return (
       <p role="alert" className="py-12 text-center text-sm text-gray-500">
@@ -53,7 +56,7 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
         )}
         <li>
           <Link
-            href={`/book/${item.isbn}`}
+            href={`/book/${item.isbn}${base ? `?${new URLSearchParams({ [SEARCH_LIBRARY_PARAM]: base })}` : ''}`}
             onClick={() => {
               trackEvent('book_result_click', {
                 isbn: item.isbn,

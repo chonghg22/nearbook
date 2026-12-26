@@ -2,11 +2,14 @@
 import { Star } from 'lucide-react'
 import Link from 'next/link'
 import { useSavedToggle } from '@/lib/use-saved-toggle'
+import { MyLibrarySetting } from './my-library-setting'
 
 export function LibraryFavoriteButton({
   libraryId,
+  library,
 }: {
   libraryId: number
+  library?: { id: number; name: string; lat: number | null; lng: number | null }
   initialAdded?: boolean
 }) {
   const saved = useSavedToggle({
@@ -18,13 +21,10 @@ export function LibraryFavoriteButton({
   return (
     <div className="max-w-full">
       {saved.mode === 'anonymous' ? (
-        <Link
-          href={`/login?next=${encodeURIComponent(`/library/${libraryId}`)}`}
-          prefetch={false}
-          className="inline-flex rounded-full border px-4 py-2 text-sm"
-        >
-          로그인하고 내 도서관 등록
-        </Link>
+        <MyLibrarySetting
+          library={library}
+          loginHref={`/login?next=${encodeURIComponent(`/library/${libraryId}`)}`}
+        />
       ) : (
         <button
           type="button"

@@ -10,6 +10,7 @@ import { LibrariesNearMe } from './_components/libraries-near-me'
 import { LOCATION_STORAGE_KEY } from '@/lib/location-state'
 
 const router = vi.hoisted(() => ({ push: vi.fn() }))
+vi.mock('@/lib/analytics', () => ({ trackEvent: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => router }))
 vi.mock('next/image', () => ({
   default: ({ src, alt }: { src: string; alt: string }) => h('img', { src, alt }),
@@ -59,8 +60,17 @@ function mount(content: ReactNode = h(LocationBar, { showDescription: true })) {
     )
   )
 }
+const pickButton = () =>
+  screen.getByRole('button', { name: /^(내 동네·도서관 고르기|지역·도서관 변경)$/ })
+async function chooseDistrict(dialog: HTMLElement, sido: string, sigungu: string) {
+  fireEvent.click(within(dialog).getByRole('button', { name: sido }))
+  fireEvent.click(within(dialog).getByRole('button', { name: sigungu }))
+  fireEvent.click(
+    await within(dialog).findByRole('button', { name: `${sigungu} 전체를 내 동네로 설정` })
+  )
+}
 async function openLocation() {
-  fireEvent.click(screen.getByRole('button', { name: '지역·도서관 변경' }))
+  fireEvent.click(pickButton())
   return screen.findByRole('dialog', { name: '어느 지역 도서관을 볼까요?' })
 }
 beforeEach(() => {
@@ -73,9 +83,18 @@ beforeEach(() => {
     value: { getCurrentPosition: gpsMock },
   })
   vi.stubGlobal('fetch', fetchMock)
-  fetchMock.mockImplementation(async (url) =>
-    Response.json({ data: String(url).includes('/search/') ? [] : [library] })
-  )
+  fetchMock.mockImplementation(async (url) => {
+    if (String(url).includes('/by-region')) {
+      const params = new URL(String(url), 'https://example.test').searchParams
+      const address = `${params.get('sido')} ${params.get('sigungu')} 1`
+      return Response.json({
+        data: [{ ...library, address }],
+        center: { lat: library.lat, lng: library.lng, zoom: 13 },
+        limited: false,
+      })
+    }
+    return Response.json({ data: String(url).includes('/search/') ? [] : [library] })
+  })
 })
 afterEach(() => {
   cleanup()
@@ -88,8 +107,9 @@ it('first visit exposes a home search and desktop/mobile scan link without login
   mount(h(HeroSection, { monthlyKeywords: [] }))
   expect(screen.getByRole('search', { name: '홈 도서 검색' })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'ISBN 바코드 스캔' }).getAttribute('href')).toBe('/scan')
-  expect(screen.getByText('서울특별시')).toBeTruthy()
-  expect(screen.getByRole('button', { name: '지역·도서관 변경' })).toBeTruthy()
+  expect(screen.getByText(/지금은 서울특별시 기준으로 보여드려요/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: '내 동네·도서관 고르기' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '설정 해제' })).toBeNull()
   expect(gpsMock).not.toHaveBeenCalled()
 })
 it('home form submits a trimmed encoded query, but not blank input', () => {
@@ -105,17 +125,16 @@ it('home form submits a trimmed encoded query, but not blank input', () => {
 it('a visitor changes region manually and it survives reload without requesting GPS', async () => {
   const rendered = mount()
   const dialog = await openLocation()
-  fireEvent.click(within(dialog).getByRole('button', { name: '부산광역시' }))
-  fireEvent.click(within(dialog).getByRole('button', { name: '부산 중심' }))
+  await chooseDistrict(dialog, '부산광역시', '해운대구')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(current.location).toMatchObject({
     mode: 'region',
-    regionSlug: 'busan',
-    label: '부산광역시',
+    regionSlug: '부산광역시/해운대구',
+    label: '부산광역시 해운대구',
   })
   rendered.unmount()
   mount()
-  expect(current.location).toMatchObject({ mode: 'region', regionSlug: 'busan' })
+  expect(current.location).toMatchObject({ mode: 'region', regionSlug: '부산광역시/해운대구' })
   expect(gpsMock).not.toHaveBeenCalled()
 })
 it('GPS denial retains the previous region and exposes a direct manual fallback', async () => {
@@ -127,7 +146,7 @@ it('GPS denial retains the previous region and exposes a direct manual fallback'
   expect(await within(dialog).findByRole('alert')).toBeTruthy()
   expect(current.location.mode).toBe('region')
   fireEvent.click(within(dialog).getByRole('button', { name: 'GPS 없이 지역 직접 선택' }))
-  fireEvent.click(within(dialog).getByRole('button', { name: '강남구' }))
+  await chooseDistrict(dialog, '서울특별시', '강남구')
   await waitFor(() => expect(current.location.label).toBe('서울특별시 강남구'))
 })
 it('unsupported GPS keeps manual selection available without requesting permission', async () => {
@@ -140,7 +159,7 @@ it('unsupported GPS keeps manual selection available without requesting permissi
     'GPS를 사용할 수 없습니다'
   )
   fireEvent.click(within(dialog).getByRole('button', { name: 'GPS 없이 지역 직접 선택' }))
-  fireEvent.click(within(dialog).getByRole('button', { name: '강남구' }))
+  await chooseDistrict(dialog, '서울특별시', '강남구')
   await waitFor(() => expect(current.location.mode).toBe('region'))
   expect(gpsMock).not.toHaveBeenCalled()
 })
@@ -222,10 +241,8 @@ it('blocked storage reads still render the default reference and change control'
   })
   mount()
   expect(current.isLoaded).toBe(true)
-  expect(screen.getByText('서울특별시')).toBeTruthy()
-  expect(
-    (screen.getByRole('button', { name: '지역·도서관 변경' }) as HTMLButtonElement).disabled
-  ).toBe(false)
+  expect(current.isSet).toBe(false)
+  expect((pickButton() as HTMLButtonElement).disabled).toBe(false)
 })
 it('the location dialog traps keyboard focus instead of tabbing into the page behind it', async () => {
   mount()
@@ -240,7 +257,7 @@ it('the location dialog traps keyboard focus instead of tabbing into the page be
 })
 it('Escape closes the dialog and returns focus to the change button', async () => {
   mount()
-  const button = screen.getByRole('button', { name: '지역·도서관 변경' })
+  const button = pickButton()
   button.focus()
   const dialog = await openLocation()
   fireEvent.keyDown(dialog, { key: 'Escape' })
@@ -250,7 +267,7 @@ it('Escape closes the dialog and returns focus to the change button', async () =
 it('home list uses the manual reference, including zero distance, independent of map panning', async () => {
   mount(h(LibrariesNearMe))
   expect(await screen.findByRole('link', { name: /서울도서관/ })).toBeTruthy()
-  expect(screen.getByText('기준점에서 0.0km')).toBeTruthy()
+  expect(screen.getByText('기준점에서 0m')).toBeTruthy()
   const count = fetchMock.mock.calls.length
   fireEvent.click(screen.getByRole('button', { name: '지도 이동' }))
   expect(fetchMock).toHaveBeenCalledTimes(count)
@@ -275,7 +292,7 @@ it('a delayed previous-region response never appears under the new reference', a
   expect(await screen.findByRole('link', { name: /부산도서관/ })).toBeTruthy()
   await act(async () => resolveOld(Response.json({ data: [library] })))
   expect(screen.queryByRole('link', { name: /서울도서관/ })).toBeNull()
-  expect(screen.getByText('부산광역시')).toBeTruthy()
+  expect(screen.getByText(/^부산광역시 중심 좌표 반경 5km/)).toBeTruthy()
 })
 it('empty near list is not replaced by unrelated popular libraries or a permanent spinner', async () => {
   fetchMock.mockImplementation(async () => Response.json({ data: [] }))

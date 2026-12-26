@@ -4,12 +4,16 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import {
   DEFAULT_LOCATION,
   LOCATION_STORAGE_KEY,
+  districtLocation,
   libraryLocation,
+  referenceKind,
   regionLocation,
-  restoreLocation,
+  restoreChoice,
 } from './location-state'
 import type { GpsLocation, LocationContext } from './location-state'
 import { GpsError, requestBrowserLocation } from './location-gps'
+import { forgetSearchLibraries } from './search-library'
+import { trackEvent } from './analytics'
 export type {
   GpsLocation,
   RegionLocation,
@@ -19,28 +23,43 @@ export type {
 } from './location-state'
 
 interface LocationContextValue {
+  /** The chosen reference, or Seoul while nothing is chosen. */
   location: LocationContext
+  /** false: nothing chosen yet, so `location` is only the Seoul fallback. */
+  isSet: boolean
   isLoaded: boolean
+  /** true: the browser refused to store the choice, so it lasts only until this page is reloaded. */
+  saveFailed: boolean
   requestGps: (signal?: AbortSignal) => Promise<GpsLocation>
   selectRegion: (regionSlug: string) => void
-  selectLibrary: (lib: { id: number; name: string; lat: number; lng: number }) => void
+  selectDistrict: (
+    sido: string,
+    sigungu: string,
+    center: { lat: number; lng: number }
+  ) => boolean
+  /** @returns false when the library has no usable coordinates; the choice is then unchanged */
+  selectLibrary: (lib: { id: number; name: string; lat: number; lng: number }) => boolean
+  clearLocation: () => void
   toSearchParams: () => Record<string, string>
 }
 
 const Context = createContext<LocationContextValue | undefined>(undefined)
 
 export function LocationProvider({ children }: { children: React.ReactNode }) {
-  const [location, setLocationState] = useState<LocationContext>(DEFAULT_LOCATION)
+  const [choice, setChoice] = useState<LocationContext | null>(null)
   const [isLoaded, setIsLoaded] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
   const version = useRef(0)
   const mounted = useRef(false)
+  const location = choice ?? DEFAULT_LOCATION
+  const isSet = choice !== null
 
   // localStorage에서 복원
   useEffect(() => {
     mounted.current = true
     version.current++
     try {
-      setLocationState(restoreLocation(localStorage.getItem(LOCATION_STORAGE_KEY)))
+      setChoice(restoreChoice(localStorage.getItem(LOCATION_STORAGE_KEY)))
     } catch {
       // ignore
     }
@@ -52,13 +71,29 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
 
   const setLocation = useCallback((ctx: LocationContext) => {
     version.current++
-    setLocationState(ctx)
+    forgetSearchLibraries()
+    setChoice(ctx)
     try {
       localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(ctx))
+      setSaveFailed(false)
+    } catch {
+      setSaveFailed(true)
+    }
+    void trackEvent('reference_set', { referenceKind: referenceKind(ctx, true) })
+  }, [])
+
+  const clearLocation = useCallback(() => {
+    version.current++
+    forgetSearchLibraries()
+    setChoice(null)
+    setSaveFailed(false)
+    try {
+      localStorage.removeItem(LOCATION_STORAGE_KEY)
     } catch {
       // ignore
     }
-  }, [])
+    void trackEvent('reference_clear', { referenceKind: referenceKind(location, isSet) })
+  }, [location, isSet])
 
   const requestGps = useCallback(
     async (signal?: AbortSignal): Promise<GpsLocation> => {
@@ -81,10 +116,20 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     [setLocation]
   )
 
+  const selectDistrict = useCallback(
+    (sido: string, sigungu: string, center: { lat: number; lng: number }) => {
+      const ctx = districtLocation(sido, sigungu, center)
+      if (ctx) setLocation(ctx)
+      return ctx !== null
+    },
+    [setLocation]
+  )
+
   const selectLibrary = useCallback(
     (lib: { id: number; name: string; lat: number; lng: number }) => {
       const ctx = libraryLocation(lib)
       if (ctx) setLocation(ctx)
+      return ctx !== null
     },
     [setLocation]
   )
@@ -110,10 +155,14 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     <Context.Provider
       value={{
         location,
+        isSet,
         isLoaded,
+        saveFailed,
         requestGps,
         selectRegion,
+        selectDistrict,
         selectLibrary,
+        clearLocation,
         toSearchParams,
       }}
     >

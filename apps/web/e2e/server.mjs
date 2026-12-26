@@ -23,13 +23,20 @@ function reviewSession() {
   return { accessToken: `${unsigned}.${signature}`, accessTokenExpiresAt: exp, refreshToken: 'r'.repeat(43),
     refreshTokenExpiresAt: exp, user: { id: 'reviewer', nickname, provider: 'review' } }
 }
-function holdings() {
+// Same contract as the API: a known libraryId comes first; an unknown one changes nothing.
+function holdings(libraryId) {
   const at = new Date().toISOString()
+  const preferred = state.legacyHoldings ? undefined : directory.find((row) => row.id !== library.id && String(row.id) === libraryId)
+  const known = !state.holdingsUnknown
+  const libraries = [...(preferred ? [preferred] : []), library].map((row, i) => ({ ...row,
+    status: known ? 'available' : 'unknown', hasBook: known ? true : null, loanAvailable: known ? true : null,
+    source: 'jeongbonaru:bookExist', checkedAt: known ? at : null, lastAttemptAt: at, stale: false, distanceKm: 0.5 + i }))
+  const total = libraries.length
+  const checked = known ? total : 0
   return {
-    libraries: [{ ...library, status: 'available', hasBook: true, loanAvailable: true,
-      source: 'jeongbonaru:bookExist', checkedAt: at, lastAttemptAt: at, stale: false, distanceKm: 0.5 }],
-    holdings: { source: 'jeongbonaru:bookExist', nearbyCount: 1, attemptedCount: 1, checkedCount: 1,
-      heldCount: 1, availableCount: 1, borrowedCount: 0, notHeldCount: 0, unknownCount: 0, uncheckedCount: 0, limited: false },
+    libraries,
+    holdings: { source: 'jeongbonaru:bookExist', nearbyCount: total, attemptedCount: total, checkedCount: checked,
+      heldCount: checked, availableCount: checked, borrowedCount: 0, notHeldCount: 0, unknownCount: total - checked, uncheckedCount: 0, limited: false },
   }
 }
 const server = createServer(async (req, res) => {
@@ -41,7 +48,7 @@ const server = createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.end(); return }
   let body = ''
   for await (const chunk of req) body += chunk
-  const path = new URL(req.url, 'http://127.0.0.1:4101').pathname
+  const { pathname: path, searchParams } = new URL(req.url, 'http://127.0.0.1:4101')
   const send = (data, status = 200) => { res.statusCode = status; res.end(JSON.stringify(data)) }
   if (path === '/__health') return send({ ok: true })
   if (path === '/__reset' && req.method === 'POST') { state = { ...initialState(), ...JSON.parse(body || '{}') }; return send(state) }
@@ -71,13 +78,21 @@ const server = createServer(async (req, res) => {
     const status = state.bookStatus ?? 200
     return status === 200 ? send(book) : send({ code: status === 409 ? 'BOOK_NOT_ACQUIRED' : 'fixture_error' }, status)
   }
-  if (path === `/books/${isbn}/holdings`) return send(holdings())
+  if (path === `/books/${isbn}/holdings`) {
+    state.holdingRequests = [...(state.holdingRequests ?? []), searchParams.toString()]
+    return send(holdings(searchParams.get('libraryId')))
+  }
   if (path === `/books/${isbn}/analysis`) return send({ data: {} })
   if (path === '/libraries/111314') return send({ data: library })
+  if (path === '/libraries/111315') return send({ data: directory[1] })
   if (path === '/libraries/111314/regional-popular') return send({ data: { scope: 'sigungu', regionLabel: '서울특별시 중구',
     libraryCount: 2, fetchedAt: new Date().toISOString(), books: [{ isbn, title: book.title, author: book.author, coverUrl: null }] } })
   if (path === '/libraries') return send({ data: directory })
-  if (path === '/libraries/near' || path === '/libraries/by-region') return send({ data: [library] })
+  if (path === '/libraries/near') return send({ data: [library] })
+  if (path === '/libraries/by-region') {
+    const address = [searchParams.get('sido'), searchParams.get('sigungu'), '검증로 1'].filter(Boolean).join(' ')
+    return send({ data: directory.slice(0, 2).map((row) => ({ ...row, address })) })
+  }
   if (path.startsWith('/me/') || path === '/wishlists' || path.startsWith('/wishlists/')) {
     const id = identity(req)
     if (id === 'anonymous') return send({ error: 'authentication_required' }, 401)

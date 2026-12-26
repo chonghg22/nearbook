@@ -4,6 +4,13 @@ import { AuthGuard } from '../auth/auth.guard'
 import { ApiTags, ApiOperation } from '@nestjs/swagger'
 import { BooksService } from './books.service'
 
+/** Optional hint only: anything but one positive int4 id is ignored, so it can never fail a lookup. */
+export function parsePreferredLibraryId(value: unknown): number | undefined {
+  if (typeof value !== 'string' || !/^[1-9]\d{0,9}$/.test(value)) return undefined
+  const id = Number(value)
+  return id <= 2147483647 ? id : undefined
+}
+
 @ApiTags('books')
 @Controller('books')
 export class BooksController {
@@ -106,6 +113,7 @@ export class BooksController {
     @Query('lng') lng: string,
     @Query('radius', new DefaultValuePipe(5), ParseIntPipe) radius: number,
     @Headers('user-agent') userAgent?: string,
+    @Query('libraryId') libraryId?: string,
   ) {
     const latitude = lat === undefined ? 37.5665 : Number(lat)
     const longitude = lng === undefined ? 126.978 : Number(lng)
@@ -114,7 +122,11 @@ export class BooksController {
       throw new BadRequestException('유효한 ISBN, 위치, 반경(1~20km)이 필요합니다.')
     }
     // Crawlers get cached holdings only: never spend the provider budget on bot renders.
-    return this.service.getHoldings(isbn, latitude, longitude, radius, { cacheOnly: isCrawlerUserAgent(userAgent) })
+    const preferredLibraryId = parsePreferredLibraryId(libraryId)
+    return this.service.getHoldings(isbn, latitude, longitude, radius, {
+      cacheOnly: isCrawlerUserAgent(userAgent),
+      ...(preferredLibraryId === undefined ? {} : { preferredLibraryId }),
+    })
   }
 
   @Get(':isbn')
