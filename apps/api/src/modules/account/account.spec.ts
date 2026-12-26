@@ -1,0 +1,75 @@
+// Real schema, no connection: the client is lazy and every query goes to the recorder below.
+jest.mock('@nearbook/db', () => {
+  process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unused'
+  return jest.requireActual('@nearbook/db')
+})
+import { Test } from '@nestjs/testing'
+import { getTableConfig, PgTable } from 'drizzle-orm/pg-core'
+import request from 'supertest'
+import * as schema from '@nearbook/db'
+import { AuthService } from '../auth/auth.service'
+import { AccountController } from './account.controller'
+import { AccountService } from './account.service'
+
+const name = (table: PgTable) => getTableConfig(table).name
+
+function recorder(user: { id: number } | undefined) {
+  const deleted: string[] = []
+  const reads = [[], user ? [user] : []]
+  const tx = {
+    execute: jest.fn(async () => []),
+    select: () => ({ from: () => ({ where: () => ({ for: async () => reads.shift() }) }) }),
+    delete: (table: PgTable) => ({ where: async () => void deleted.push(name(table)) }),
+  }
+  jest.spyOn(schema.db, 'transaction').mockImplementation(((run: (value: unknown) => unknown) => run(tx)) as never)
+  return deleted
+}
+
+describe('AccountService', () => {
+  afterEach(() => jest.restoreAllMocks())
+
+  it('deletes from every table that has a user_id, then the user last', async () => {
+    const deleted = recorder({ id: 7 })
+    await new AccountService().deleteAccount('subject')
+    const owned = (Object.values(schema) as unknown[])
+      .filter((value): value is PgTable => value instanceof PgTable)
+      .filter((table) => getTableConfig(table).columns.some((column) => column.name === 'user_id'))
+      .map(name)
+    expect(owned.length).toBeGreaterThan(5)
+    expect([...deleted].sort()).toEqual([...owned, 'book_acquisition_attempts', 'users'].sort())
+    expect(deleted.at(-1)).toBe('users')
+  })
+
+  it('treats an account that is already gone as done and deletes nothing', async () => {
+    const deleted = recorder(undefined)
+    await expect(new AccountService().deleteAccount('subject')).resolves.toBeUndefined()
+    expect(deleted).toEqual([])
+  })
+})
+
+describe('DELETE /me', () => {
+  it('needs a valid token and targets only its owner', async () => {
+    const service = { deleteAccount: jest.fn(async () => undefined) }
+    const auth = {
+      verifyAccessToken: jest.fn(async (token: string) => (token === 'valid' ? { supabaseUserId: 'owner', email: '', provider: 'kakao' } : null)),
+    }
+    const module = await Test.createTestingModule({
+      controllers: [AccountController],
+      providers: [{ provide: AccountService, useValue: service }, { provide: AuthService, useValue: auth }],
+    }).compile()
+    const app = module.createNestApplication()
+    await app.init()
+    try {
+      const http = () => request(app.getHttpServer()).delete('/me?userId=victim')
+      await http().expect(401)
+      await http().set('Authorization', 'Bearer forged').expect(401)
+      // Cookies are never credentials for this API.
+      await http().set('Cookie', 'nb_at=valid').expect(401)
+      expect(service.deleteAccount).not.toHaveBeenCalled()
+      await http().set('Authorization', 'Bearer valid').send({ supabaseUserId: 'victim' }).expect(204)
+      expect(service.deleteAccount.mock.calls).toEqual([['owner']])
+    } finally {
+      await app.close()
+    }
+  })
+})

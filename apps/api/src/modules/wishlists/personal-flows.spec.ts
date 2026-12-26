@@ -233,7 +233,7 @@ it('deleting a default is scoped and never auto-promotes another library', async
 it('wishlist re-add is idempotent before checking the ten-book limit', async () => {
   const item = { id: 1, userId: 42, isbn }
   mock.reads = [[user], [item]]
-  expect((await wishes.add('owner', undefined, { isbn })).data).toBe(item)
+  expect((await wishes.add('owner', { isbn })).data).toBe(item)
   expect(mock.select).toHaveBeenCalledTimes(2)
   expect(
     mock.events.filter((event) => event.kind === 'insert' && event.table?.id === 'wishlists.id')
@@ -241,18 +241,24 @@ it('wishlist re-add is idempotent before checking the ten-book limit', async () 
 })
 it('new wishlist entries still enforce free ten-book cap under the same user lock', async () => {
   mock.reads = [[user], [], [{ value: 10 }]]
-  await expect(wishes.add('owner', undefined, { isbn })).rejects.toMatchObject({ status: 403 })
+  await expect(wishes.add('owner', { isbn })).rejects.toMatchObject({ status: 403 })
   expect(mock.events.filter((event) => event.lock === 'update')).toHaveLength(1)
 })
 it('new successful wishlist entry does not mutate existing email/plan or enable notifications', async () => {
   mock.reads = [[user], [], [{ value: 9 }]]
   mock.returning = [[{ isbn }]]
-  await wishes.add('owner', 'owner@example.test', { isbn })
+  await wishes.add('owner', { isbn })
   expect(
-    mock.events.find((event) => event.kind === 'insert' && event.table?.id === 'users.id').conflict
-  ).toEqual({ target: 'users.supabaseUserId' })
+    mock.events.some((event) => event.kind === 'insert' && event.table?.id === 'users.id')
+  ).toBe(false)
   expect(mock.update).not.toHaveBeenCalled()
   expect(mock.events.at(-1).kind).toBe('commit')
+})
+it('a request that outlives its deleted account writes nothing and never recreates the user', async () => {
+  mock.reads = [[], []]
+  await expect(wishes.add('owner', { isbn })).rejects.toMatchObject({ status: 404 })
+  await expect(cards.add('owner', { libraryId: 111314 })).rejects.toMatchObject({ status: 404 })
+  expect(mock.insert).not.toHaveBeenCalled()
 })
 it('delete by ISBN is scoped to the authenticated user under a lock', async () => {
   mock.reads = [[user]]

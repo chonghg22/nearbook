@@ -2,11 +2,15 @@ import { Injectable, HttpException } from '@nestjs/common'
 import { createHash } from 'crypto'
 import { db, sql } from '@nearbook/db'
 
+export function acquisitionSubjectHash(subject: string) {
+  return createHash('sha256').update('book-acquire:' + subject).digest('hex')
+}
+
 /** Authenticated subject, never a caller-supplied IP/UA/trust header. Shared across instances. */
 @Injectable()
 export class BookAcquisitionLimiter {
   async check(subject: string): Promise<void> {
-    const key = createHash('sha256').update('book-acquire:' + subject).digest('hex')
+    const key = acquisitionSubjectHash(subject)
     await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT set_config('lock_timeout', '1500ms', true), set_config('statement_timeout', '2500ms', true)`)
       await tx.execute(sql`SELECT pg_advisory_xact_lock(73291013, hashtext(${key}))`)

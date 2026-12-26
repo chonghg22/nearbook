@@ -1,4 +1,4 @@
-import { BookOpen, Heart, Star, Settings } from 'lucide-react'
+import { BookOpen, Heart, Star, Settings, UserX } from 'lucide-react'
 import type { NavItem } from './types'
 
 export const userNavItems: NavItem[] = [
@@ -7,4 +7,5 @@ export const userNavItems: NavItem[] = [
   { label: '즐겨찾기 도서관', href: '/me/libraries', icon: Star, requireAuth: true },
   // TODO Phase 1: 설정 페이지 구현 후 활성
   { label: '설정', href: '/me/settings', icon: Settings, requireAuth: true, disabled: true, disabledReason: '준비 중' },
+  { label: '계정 삭제', href: '/me/delete-account', icon: UserX, requireAuth: true },
 ]

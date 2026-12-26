@@ -60,7 +60,7 @@ export class WishlistsController {
   @Post('wishlists')
   @ApiOperation({ summary: '위시리스트 추가 (Free: 10개 한도)' })
   add(@Req() req: any, @Body() dto: AddWishlistDto) {
-    return this.service.add(req.user.supabaseUserId, req.user.email, dto)
+    return this.service.add(req.user.supabaseUserId, dto)
   }
 
   @Patch('wishlists/:isbn')

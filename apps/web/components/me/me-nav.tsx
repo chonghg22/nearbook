@@ -8,6 +8,7 @@ const navItems = [
   { href: '/me/wishlist', label: '위시리스트' },
   { href: '/me/libraries', label: '내 도서관' },
   { href: '/me/notifications', label: '알림 설정' },
+  { href: '/me/delete-account', label: '계정 삭제' },
 ]
 
 export function MeNav() {

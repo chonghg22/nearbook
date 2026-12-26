@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { db, users, eq } from '@nearbook/db'
 import type { AuthUser } from './jwt-payload.interface'
@@ -41,6 +41,7 @@ export class AuthService {
         supabaseUserId: parsed.sub,
         email: parsed.email ?? '',
         provider: parsed.app_metadata?.provider ?? 'unknown',
+        legacy: true,
       }
     } catch {
       return null
@@ -96,7 +97,19 @@ export class AuthService {
       email: user.email ?? '',
       provider: user.app_metadata?.provider ?? 'unknown',
       nickname: typeof nickname === 'string' ? nickname.slice(0, 64) : undefined,
+      legacy: true,
     }
+  }
+
+  /** Our own sessions always start with an existing row, so a missing one means a deleted account. */
+  findUser(supabaseUserId: string) {
+    return db.query.users.findFirst({ where: eq(users.supabaseUserId, supabaseUserId) })
+  }
+
+  async requireUser(supabaseUserId: string) {
+    const user = await this.findUser(supabaseUserId)
+    if (!user) throw new UnauthorizedException()
+    return user
   }
 
   async getOrCreateUser(supabaseUserId: string, email?: string, nickname?: string) {
