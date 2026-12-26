@@ -59,6 +59,19 @@ API 새 이미지는 Supabase 토큰과 자체 토큰을 모두 받으므로 웹
 - 서버 DB의 `auth.uid()/role()/jwt()` 호환 함수와 RLS 정책 12개 정리(API는 소유자 권한이라 RLS 미사용). 컬럼명 `supabase_user_id` 변경은 선택.
 - Supabase 프로젝트: 최종 백업 후 일시중지/삭제(별도 승인).
 
+## 심사용 로그인 (앱 스토어 심사)
+
+카카오 계정이 없는 심사자를 위한 아이디·비밀번호 로그인이다. `/login`의 "심사용 로그인 (Reviewer sign-in)"으로 들어가며, 전용 사용자 한 명(`auth_identities` = `review`/`app-review`)의 세션만 연다. 로그인할 때 사용자와 예시 자료가 없으면 만들므로 계정을 지워도 다음 로그인 때 새로 생긴다.
+
+| 위치 | 이름 | 값 |
+|---|---|---|
+| API `/opt/stacks/nearbook/.env.api` | `REVIEW_LOGIN_ID` | 영문·숫자·`.` `_` `-` 4~64자 |
+| | `REVIEW_LOGIN_PASSWORD_HASH` | `node apps/api/scripts/review-login-hash.cjs`가 출력한 값. 따옴표 없이 |
+
+- **켜기**: 두 값을 넣고 API 컨테이너를 다시 만든다. 웹 설정은 없다. `GET /auth/review`가 200이면 켜진 것이다.
+- **끄기**: 두 값 중 하나를 비우고 API 컨테이너를 다시 만든다. 새 로그인은 바로 404가 되고, 이미 열린 심사용 세션은 액세스 토큰이 끝나는 15분 안에 끊긴다.
+- 실패 횟수는 API 메모리에 센다(15분에 방문자별 10번, 전체 300번). API를 다시 시작하면 0이 된다.
+
 ## 알려진 사항
 
 - API의 전역 rate limit(`ThrottlerGuard`)은 `req.ip` 기준인데 Cloudflare 터널 뒤라 모든 요청이 하나의 IP로 묶인다(기존 문제). 인증 엔드포인트에는 별도 제한을 두지 않았다.
