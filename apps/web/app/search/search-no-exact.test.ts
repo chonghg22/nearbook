@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createElement } from 'react'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SWRConfig } from 'swr'
 import { SearchPageInner } from './_components/search-page-inner'
@@ -42,6 +42,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   fetchMock.mockReset()
 })
@@ -129,6 +130,24 @@ describe('search page with no exact match', () => {
     const list = screen.getAllByRole('listitem').map((li) => li.textContent ?? '')
     expect(list.findIndex((text) => text.startsWith('비슷한 책'))).toBe(1)
     expect(trackEvent).toHaveBeenCalledWith('search_result_view', expect.objectContaining({ exactMatchTotal: 1, hasExactMatch: true, noExactNotice: false }))
+  })
+  it.each([
+    ['all similar', similar, 0, 0],
+    ['exact first', [book('9780000000019', '정확한 책', true), ...similar], 1, 1],
+  ] as const)('keeps the similar-books split for %s when a refresh on return fails', async (_name, items, exact, before) => {
+    respond({ items, total: 12, exactMatchTotal: exact })
+    mount('q=베네딕트+비밀클럽')
+    await screen.findByRole('heading', { name: '비슷한 책' })
+    fetchMock.mockImplementation(async () => new Response('unavailable', { status: 503 }))
+    vi.setSystemTime(Date.now() + 6000) // past SWR's 5s focus throttle
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(await screen.findByText(/이전에 불러온 결과/)).toBeDefined()
+    const heading = screen.getByRole('heading', { name: '비슷한 책' })
+    const links = screen.getAllByRole('link', { name: /ISBN/ })
+    expect(links.filter((link) => link.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING))
+      .toHaveLength(before)
+    expect(links).toHaveLength(items.length)
+    expect(screen.queryAllByRole('heading', { name: /정확히 일치/ })).toHaveLength(exact === 0 ? 1 : 0)
   })
   it('older API responses without exact fields keep the previous view', async () => {
     respond({ items: similar.map(({ exactMatch: _exact, ...rest }) => rest), total: 2 })
