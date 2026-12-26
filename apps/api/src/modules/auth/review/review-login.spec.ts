@@ -1,13 +1,13 @@
-import { spawnSync } from 'child_process'
+import { spawn } from 'child_process'
 import { randomBytes } from 'crypto'
-import { resolve } from 'path'
 import { Logger, ValidationPipe, type INestApplication } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Test } from '@nestjs/testing'
 import request from 'supertest'
+import { hashScript, makeReviewHash } from '../../../../test/review-login-hash'
 import { SessionService } from '../session.service'
 import { REVIEW_FAILURES_PER_CLIENT, REVIEW_FAILURES_TOTAL, REVIEW_WINDOW_MS, ReviewAttemptLimiter, clientKey } from './review-attempt-limiter'
-import { parseReviewCredentials } from './review-credentials'
+import { matchesReviewCredentials, parseReviewCredentials } from './review-credentials'
 import { REVIEW_HASH_WAITING, ReviewHashQueue } from './review-hash-queue'
 import { ReviewLoginController } from './review-login.controller'
 import { ReviewLoginService } from './review-login.service'
@@ -16,12 +16,12 @@ import { addReviewSamples } from './review-samples'
 jest.mock('@nearbook/db', () => ({}))
 jest.mock('./review-samples', () => ({ addReviewSamples: jest.fn() }))
 
-const script = resolve(__dirname, '../../../../scripts/review-login-hash.cjs')
-const makeHash = (password: string) => spawnSync(process.execPath, [script], { input: `${password}\n`, encoding: 'utf8' })
+// Password checks run one at a time and are slow on purpose; a busy machine passes Jest's default 5 seconds.
+jest.setTimeout(30_000)
 
 const ID = 'store-reviewer'
 const PASSWORD = randomBytes(18).toString('base64url')
-const HASH = makeHash(PASSWORD).stdout.trim().replace('REVIEW_LOGIN_PASSWORD_HASH=', '')
+const HASH = makeReviewHash(PASSWORD)
 const ENV = { AUTH_JWT_SECRET: 's'.repeat(32), REVIEW_LOGIN_ID: ID, REVIEW_LOGIN_PASSWORD_HASH: HASH }
 
 describe('review login', () => {
@@ -202,17 +202,55 @@ describe('review attempt limiter', () => {
 })
 
 describe('review-login-hash script', () => {
-  it('prints a value the API accepts and never the password', () => {
-    const made = makeHash(PASSWORD)
-    expect(made.status).toBe(0)
-    expect(made.stdout + made.stderr).not.toContain(PASSWORD)
-    expect(parseReviewCredentials(ID, made.stdout.trim().split('=')[1])).not.toBeNull()
-    expect(made.stdout).not.toBe(makeHash(PASSWORD).stdout)
+  /** Writes each piece to the script's piped input after a pause, then closes it. */
+  async function run(pieces: string[], pauseMs = 0) {
+    const child = spawn(process.execPath, [hashScript])
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (data) => (stdout += data))
+    child.stderr.on('data', (data) => (stderr += data))
+    child.stdin.on('error', () => {}) // The script may already have given up; its exit code tells.
+    const closed = new Promise<number | null>((resolve) => child.on('close', resolve))
+    for (const piece of [...pieces, null]) {
+      if (pauseMs) await new Promise((resolve) => setTimeout(resolve, pauseMs))
+      if (piece === null) child.stdin.end()
+      else child.stdin.write(piece)
+    }
+    return { status: await closed, stdout, stderr }
+  }
+
+  it.each<[string, string[], number]>([
+    ['at once', [`${PASSWORD}\n`], 0],
+    ['late', [`${PASSWORD}\n`], 600],
+    ['late and in pieces', [PASSWORD.slice(0, 5), PASSWORD.slice(5), '\r\n'], 400],
+  ])('reads a password that arrives %s and never prints it', async (_case, pieces, pauseMs) => {
+    const made = await run(pieces, pauseMs)
+    expect(made).toMatchObject({ status: 0, stderr: '' })
+    expect(made.stdout).not.toContain(PASSWORD)
+    const credentials = parseReviewCredentials(ID, made.stdout.trim().split('=')[1])
+    expect(await matchesReviewCredentials(credentials!, ID, PASSWORD)).toBe(true)
   })
 
-  it.each(['short', '한글비밀번호한글비밀번호한글비밀번호', 'has a space in the middle'])('refuses %s', (password) => {
-    const made = makeHash(password)
+  it('salts every hash', () => {
+    expect(makeReviewHash(PASSWORD)).not.toBe(HASH)
+  })
+
+  it.each<[string, string[], number]>([
+    ['nothing', [], 0],
+    ['nothing, closed late', [], 600],
+    ['only a line break', ['\n'], 0],
+    ['a short value', ['short\n'], 0],
+    ['Korean', ['한글비밀번호한글비밀번호한글비밀번호\n'], 0],
+    ['spaces', ['has a space in the middle\n'], 0],
+  ])('prints no hash and fails for %s', async (_case, pieces, pauseMs) => {
+    const made = await run(pieces, pauseMs)
     expect(made.status).toBe(1)
     expect(made.stdout).toBe('')
+    expect(made.stderr).not.toBe('')
+    for (const piece of pieces) if (String(piece).trim()) expect(made.stderr).not.toContain(String(piece).trim())
+  })
+
+  it('makes a failed test hash name its reason', () => {
+    expect(() => makeReviewHash('short')).toThrow(/exit 1.*16~128자/)
   })
 })
