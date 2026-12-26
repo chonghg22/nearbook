@@ -12,7 +12,7 @@ export function PersonalLoadState({
   retry: () => void
   next: string
   /** Replaces the general explanation when the caller knows more. */
-  message?: string
+  message?: string | undefined
 }) {
   if (loading)
     return (
