@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 웹 manifest(apps/web/app/manifest.ts)의 shortcuts와 같게 유지한다. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://www.near-book.com/search"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:targetPackage="com.nearbook.app" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_scan"
+        android:shortcutShortLabel="@string/shortcut_scan">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://www.near-book.com/scan"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:targetPackage="com.nearbook.app" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="wishlist"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_wishlist"
+        android:shortcutShortLabel="@string/shortcut_wishlist">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://www.near-book.com/me/wishlist"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:targetPackage="com.nearbook.app" />
+    </shortcut>
+</shortcuts>

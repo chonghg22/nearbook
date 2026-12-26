@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 웹 manifest의 theme_color / background_color -->
+    <color name="brand">#0F172A</color>
+    <!-- 앱 아이콘 배경 (apps/web/app/icon.svg) -->
+    <color name="brand_icon">#2F704F</color>
+    <color name="splash_background">#FFFFFF</color>
+
+    <color name="status_bar">@color/brand</color>
+    <color name="status_bar_dark">@color/brand</color>
+    <color name="navigation_bar">#FFFFFF</color>
+    <color name="navigation_bar_dark">@color/brand</color>
+</resources>
