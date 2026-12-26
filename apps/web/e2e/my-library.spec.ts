@@ -118,3 +118,23 @@ test('blocked browser storage still renders every page and keeps the choice for 
   await page.goto(`/book/${isbn}`)
   await expect(page.getByText(/아래는 서울특별시 기준 결과입니다/)).toBeVisible()
 })
+
+test('my library stays first after the reviewer signs in, and account favourites take over on the library page', async ({
+  page,
+  request,
+}) => {
+  await setOnLibraryPage(page)
+  await request.post(`${fixture}/__reset`, { data: { reviewLogin: true } })
+  await page.goto('/login?next=/me/wishlist')
+  await page.getByRole('link', { name: '심사용 로그인 (Reviewer sign-in)' }).click()
+  await page.getByLabel('아이디 (Username)').fill('e2e-reviewer')
+  await page.getByLabel('비밀번호 (Password)').fill('e2e-only-password')
+  await page.getByRole('button', { name: '로그인 (Sign in)' }).click()
+  await expect(page.getByText('독자 reviewer의 비공개 책')).toBeVisible()
+
+  await page.goto(`/book/${isbn}`)
+  await expect(pinned(page, `내 도서관 ${mine}`)).toContainText('소장 확인')
+  await page.goto('/library/111314')
+  await expect(page.getByRole('button', { name: /즐겨찾기 도서관/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: '내 도서관으로 설정' })).toHaveCount(0)
+})
