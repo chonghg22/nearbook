@@ -121,6 +121,7 @@ describe('sitemap 메타 라우트', () => {
 
     expect(home?.lastModified).toBe('2026-11-02')
     expect(terms?.lastModified).toBe('2026-12-27')
+    expect(entries.find((entry) => entry.url === 'https://www.near-book.com/privacy')?.lastModified).toBe('2026-12-28')
     expect(entries.find((entry) => entry.url === 'https://www.near-book.com/popular')?.lastModified).toBe('2026-08-10')
   })
 
