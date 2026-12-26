@@ -212,6 +212,14 @@ suite('account deletion on isolated PostgreSQL', () => {
     expect(await owned(mine)).toEqual(NONE)
   })
 
+  it('restores everything instead of claiming success when the user row is silently kept', async () => {
+    const mine = await seed('1')
+    await rows(`CREATE FUNCTION nearbook.keep_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+      CREATE TRIGGER keep_row BEFORE DELETE ON nearbook.users FOR EACH ROW EXECUTE FUNCTION nearbook.keep_row()`)
+    await remove(mine.session.accessToken).expect(500)
+    expect(await owned(mine)).toEqual(FULL)
+  })
+
   it('gives the same Kakao account a new empty account, which an old request cannot delete', async () => {
     const mine = await seed('1')
     await remove(mine.session.accessToken).expect(204)

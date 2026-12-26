@@ -44,4 +44,11 @@ describe('verifyAccessToken order', () => {
     await expect(removed.verifyAccessToken('t')).resolves.toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('treats an unreachable Supabase as an unverified token instead of failing the request', async () => {
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'))
+    const env = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k', NODE_ENV: 'production' }
+    const service = new AuthService(config(env), { verify: jest.fn().mockResolvedValue(null) } as never)
+    await expect(service.verifyAccessToken('expired')).resolves.toBeNull()
+  })
 })

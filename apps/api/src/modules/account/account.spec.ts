@@ -13,13 +13,18 @@ import { AccountService } from './account.service'
 
 const name = (table: PgTable) => getTableConfig(table).name
 
-function recorder(user: { id: number } | undefined, session: { id: string } | null = { id: 'sid' }) {
+function recorder(user: { id: number } | undefined, session: { id: string } | null = { id: 'sid' }, removed = 1) {
   const deleted: string[] = []
   const reads = [[], user ? [user] : [], session ? [session] : []]
   const tx = {
     execute: jest.fn(async () => []),
     select: () => ({ from: () => ({ where: () => ({ for: async () => reads.shift() }) }) }),
-    delete: (table: PgTable) => ({ where: async () => void deleted.push(name(table)) }),
+    delete: (table: PgTable) => ({
+      where: () => {
+        deleted.push(name(table))
+        return Object.assign(Promise.resolve([]), { returning: async () => Array.from({ length: removed }, () => ({ id: 7 })) })
+      },
+    }),
   }
   jest.spyOn(schema.db, 'transaction').mockImplementation(((run: (value: unknown) => unknown) => run(tx)) as never)
   return deleted
@@ -46,6 +51,11 @@ describe('AccountService', () => {
     const deleted = recorder(undefined)
     await expect(new AccountService().deleteAccount('subject', 'sid')).resolves.toBeUndefined()
     expect(deleted).toEqual([])
+  })
+
+  it('fails, so the transaction rolls back, when the database silently keeps the user row', async () => {
+    recorder({ id: 7 }, { id: 'sid' }, 0)
+    await expect(new AccountService().deleteAccount('subject', 'sid')).rejects.toThrow('account row was not deleted')
   })
 
   it.each([['revoked or unknown', 'sid'], ['missing', undefined]])('refuses a %s session and deletes nothing', async (_case, sid) => {

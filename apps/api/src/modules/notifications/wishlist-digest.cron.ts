@@ -156,10 +156,11 @@ export class WishlistDigestCron {
           failedUsers += 1
         }
       } catch (error) {
-        // One reader (for example an account deleted mid-send) must not stop everyone after them.
+        // Only an account deleted mid-send (foreign key violation) is skipped. Any other failure to save the
+        // log must stop the batch, or everyone would get the same mail again on the next run.
+        if ((error as { code?: unknown })?.code !== '23503') throw error
         failedUsers += 1
-        const code = (error as { code?: unknown })?.code
-        this.logger.warn(`wishlist digest skipped one user: ${typeof code === 'string' ? code : 'error'}`)
+        this.logger.warn('wishlist digest skipped one user: account deleted mid-send')
       }
     }
 

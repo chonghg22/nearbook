@@ -3,8 +3,9 @@ import Link from 'next/link'
 import { DELETED_ITEMS } from '@/lib/account-deletion'
 import { buildPageMetadata } from '@/lib/seo/metadata'
 
-const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? 'chonghg22@gmail.com'
-// Google Play에 등록한 개발자 이름과 같아야 한다. 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
+// 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
+const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'chonghg22@gmail.com'
+// Google Play에 등록한 개발자 이름과 같아야 한다.
 const OPERATOR_NAME = process.env.NEXT_PUBLIC_OPERATOR_NAME || 'Jack Laps'
 
 export const metadata: Metadata = buildPageMetadata({

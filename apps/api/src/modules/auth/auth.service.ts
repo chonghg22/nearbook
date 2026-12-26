@@ -71,32 +71,37 @@ export class AuthService {
         : this.decodeJwtFallback(accessToken)
     }
 
-    const res = await fetch(`${supabaseOrigin}/auth/v1/user`, {
-      headers: {
-        apikey: serviceRoleKey,
-        Authorization: `Bearer ${accessToken}`,
-      },
-    })
+    try {
+      const res = await fetch(`${supabaseOrigin}/auth/v1/user`, {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${accessToken}`,
+        },
+      })
 
-    if (!res.ok) {
-      return this.config.get<string>('NODE_ENV') === 'production'
-        ? null
-        : this.decodeJwtFallback(accessToken)
-    }
+      if (!res.ok) {
+        return this.config.get<string>('NODE_ENV') === 'production'
+          ? null
+          : this.decodeJwtFallback(accessToken)
+      }
 
-    const user = await res.json() as {
-      id: string
-      email?: string | null
-      app_metadata?: { provider?: string }
-      user_metadata?: { nickname?: string; name?: string }
-    }
+      const user = await res.json() as {
+        id: string
+        email?: string | null
+        app_metadata?: { provider?: string }
+        user_metadata?: { nickname?: string; name?: string }
+      }
 
-    const nickname = user.user_metadata?.nickname ?? user.user_metadata?.name
-    return {
-      supabaseUserId: user.id,
-      email: user.email ?? '',
-      provider: user.app_metadata?.provider ?? 'unknown',
-      nickname: typeof nickname === 'string' ? nickname.slice(0, 64) : undefined,
+      const nickname = user.user_metadata?.nickname ?? user.user_metadata?.name
+      return {
+        supabaseUserId: user.id,
+        email: user.email ?? '',
+        provider: user.app_metadata?.provider ?? 'unknown',
+        nickname: typeof nickname === 'string' ? nickname.slice(0, 64) : undefined,
+      }
+    } catch {
+      // Unreachable or malformed answer: the token is unverified, which is not a server error.
+      return null
     }
   }
 

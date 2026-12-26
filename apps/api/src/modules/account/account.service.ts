@@ -77,7 +77,9 @@ export class AccountService {
       if (!session) throw new UnauthorizedException()
 
       for (const table of OWNED_TABLES) await tx.delete(table).where(eq(table.userId, user.id))
-      await tx.delete(users).where(eq(users.id, user.id))
+      const removed = await tx.delete(users).where(eq(users.id, user.id)).returning({ id: users.id })
+      // Row-level security or a trigger can skip a row without an error; never report that as deleted.
+      if (removed.length !== 1) throw new Error('account row was not deleted')
       return true
     })
     // No identifier: the log must not outlive the account it describes.
