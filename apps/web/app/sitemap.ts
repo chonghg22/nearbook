@@ -24,7 +24,8 @@ export const revalidate = 21600
  * 페이지 내용을 수정할 때 함께 갱신한다.
  */
 const CONTENT_UPDATED_AT = '2026-08-10'
-const LEGAL_UPDATED_AT = '2026-05-07'
+/** 약관·개인정보 화면의 시행일보다 이르면 안 된다(sitemap.test.ts가 확인). */
+const LEGAL_UPDATED_AT = '2026-12-26'
 
 type StaticEntry = {
   path: string
