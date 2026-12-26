@@ -120,7 +120,7 @@ describe('sitemap 메타 라우트', () => {
     const terms = entries.find((entry) => entry.url === 'https://www.near-book.com/terms')
 
     expect(home?.lastModified).toBe('2026-11-02')
-    expect(terms?.lastModified).toBe('2026-12-26')
+    expect(terms?.lastModified).toBe('2026-12-27')
     expect(entries.find((entry) => entry.url === 'https://www.near-book.com/popular')?.lastModified).toBe('2026-08-10')
   })
 

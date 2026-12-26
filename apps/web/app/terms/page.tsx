@@ -4,7 +4,7 @@ import { buildPageMetadata } from '@/lib/seo/metadata'
 // 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'chonghg22@gmail.com'
 // 배포일로 맞출 것.
-const UPDATED_AT = '2026년 12월 26일'
+const UPDATED_AT = '2026년 12월 27일'
 
 export const metadata: Metadata = buildPageMetadata({
   path: '/terms',
