@@ -45,7 +45,7 @@ export function BookListSection({ title, items, viewAllHref }: Props) {
                   className="object-cover group-hover:scale-105 transition-transform duration-300" 
                 />
               ) : (
-                <div className="w-full h-full flex items-center justify-center text-gray-400 text-sm p-4 text-center">
+                <div className="w-full h-full flex items-center justify-center text-gray-600 text-sm p-4 text-center">
                   {book.title}
                 </div>
               )}

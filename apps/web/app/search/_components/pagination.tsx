@@ -16,7 +16,7 @@ export function Pagination({ currentPage, totalPages, onPageChange }: Props) {
       <button
         onClick={() => onPageChange(currentPage - 1)}
         disabled={currentPage <= 1}
-        className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed"
+        className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
         aria-label="이전 페이지"
       >
         <ChevronLeft className="w-5 h-5" />
@@ -24,7 +24,7 @@ export function Pagination({ currentPage, totalPages, onPageChange }: Props) {
 
       {pages.map((p, i) =>
         p === '...' ? (
-          <span key={`ellipsis-${i}`} className="px-2 text-gray-400 text-sm">
+          <span key={`ellipsis-${i}`} className="px-2 text-gray-500 text-sm">
             ...
           </span>
         ) : (
@@ -47,7 +47,7 @@ export function Pagination({ currentPage, totalPages, onPageChange }: Props) {
       <button
         onClick={() => onPageChange(currentPage + 1)}
         disabled={currentPage >= totalPages}
-        className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed"
+        className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
         aria-label="다음 페이지"
       >
         <ChevronRight className="w-5 h-5" />
