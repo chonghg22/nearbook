@@ -6,6 +6,7 @@ import { WishlistButton } from '@/components/book/wishlist-button'
 import { AffiliateOptions } from '@/components/book/affiliate-options'
 import { LibraryStatus } from './_components/library-status'
 import { BookViewTracker } from './_components/book-view-tracker'
+import { BookHoldingsProvider, MyHoldingsSummary } from './_components/my-holdings-summary'
 import { JsonLd } from '@/components/seo/json-ld'
 import { buildBookJsonLd } from '@/lib/seo/json-ld'
 import { buildDetailMetadata, buildPageMetadata } from '@/lib/seo/metadata'
@@ -63,7 +64,7 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
   const authorQuery = authorName.replace(/\s*\([^)]*\)\s*$/, '').trim()
 
   return (
-    <>
+    <BookHoldingsProvider>
       <BookViewTracker isbn={book.isbn} title={book.title} author={book.author} />
       <JsonLd
         data={buildBookJsonLd({
@@ -116,6 +117,8 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
                   {book.publisher} {book.publishedYear && `· ${book.publishedYear}`}
                 </p>
                 
+                <MyHoldingsSummary />
+
                 <div id="book-wishlist" tabIndex={-1} className="mt-6 flex flex-wrap justify-center sm:justify-start gap-3">
                   <WishlistButton isbn={book.isbn} />
                 </div>
@@ -205,7 +208,7 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
           </div>
         </div>
       </main>
-    </>
+    </BookHoldingsProvider>
   )
 }
 

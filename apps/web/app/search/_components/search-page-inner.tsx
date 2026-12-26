@@ -16,6 +16,7 @@ import { trackEvent } from '@/lib/analytics'
 import { resolveSearchInput } from '@nearbook/shared-types'
 import { markUsefulAction } from '@/lib/pwa-install-eligibility'
 import { requestFailure, searchSubmission } from '@/lib/analytics-events'
+import { SEARCH_LIBRARY_PARAM } from '@/lib/search-library'
 
 const PAGE_SIZE = 10
 
@@ -50,6 +51,8 @@ export function SearchPageInner() {
   const router = useRouter()
 
   const q = params.get('q') || ''
+  // 도서관 페이지에서 시작한 검색이면 이 화면 안에서 다시 검색·정렬해도 임시 기준을 이어 간다.
+  const base = params.get(SEARCH_LIBRARY_PARAM) || ''
   const sort = params.get('sort') || 'relevance'
   const requestedSearchType = params.get('searchType') || 'all'
   const input = resolveSearchInput(q, requestedSearchType)
@@ -125,12 +128,13 @@ export function SearchPageInner() {
     for (const [k, v] of Object.entries(overrides)) {
       next.set(k, v)
     }
+    if (base) next.set(SEARCH_LIBRARY_PARAM, base)
     // 필터 변경 시 페이지 1로 리셋
     if (!('page' in overrides)) {
       next.set('page', '1')
     }
     router.push(`/search?${next.toString()}`)
-  }, [q, sort, requestedSearchType, page, router])
+  }, [q, sort, requestedSearchType, page, base, router])
 
   const handleSearch = useCallback((query: string, typeOverride?: string, source = 'search_page') => {
     const nextQuery = query.trim()
@@ -141,9 +145,10 @@ export function SearchPageInner() {
 
     // Automatic ISBN detection is query-specific, not a sticky user-selected mode.
     const next = new URLSearchParams({ q: nextQuery,
-      ...(nextType !== 'all' && { searchType: nextType }) })
+      ...(nextType !== 'all' && { searchType: nextType }),
+      ...(base && { [SEARCH_LIBRARY_PARAM]: base }) })
     router.push(`/search?${next.toString()}`)
-  }, [router, requestedSearchType])
+  }, [router, requestedSearchType, base])
   const showNoExact = !resultError && !isLoading && !isValidating && !pending && !input.invalidIsbn &&
     page <= totalPages && showNoExactNotice({ total, exactMatchTotal, searchType })
 
@@ -193,6 +198,7 @@ export function SearchPageInner() {
             searchType={searchType}
             sort={sort}
             allSimilar={showNoExact}
+            base={base}
           />}
           {!input.invalidIsbn && <p className="mt-3 text-xs text-muted-foreground">큰글자·필사 표기는 책 제목을 기준으로 표시합니다. 표기가 없는 책의 판본을 확정하는 정보는 아니며, 상세 페이지에서 ISBN을 확인해 주세요.</p>}
           {!input.invalidIsbn && <p className="mt-2 text-xs text-muted-foreground">총건수는 현재 검색 가능한 도서 기준입니다. 추가 도서 정보는 다음 검색에 반영될 수 있습니다.</p>}
