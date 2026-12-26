@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { createClient } from '@/lib/auth/client'
 import { PUBLIC_API_BASE_URL } from '@/lib/constants'
 
 const API_URL = PUBLIC_API_BASE_URL
@@ -31,9 +32,14 @@ export default function FeedbackPage() {
 
     setSubmitting(true)
     try {
+      // Signed-in feedback belongs to the account, so deleting the account deletes it too.
+      const { data: { session } } = await createClient().auth.getSession()
       const res = await fetch(`${API_URL}/feedback`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session && { Authorization: `Bearer ${session.access_token}` }),
+        },
         body: JSON.stringify({
           category,
           title: title.trim(),

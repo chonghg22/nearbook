@@ -1,4 +1,5 @@
 // Local test double for both SSR and browser API/auth requests. No upstreams.
+import { createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
 export const isbn = '9791161571195'
 const book = { isbn, title: '회귀 검증을 위한 책', author: '검증 저자', publisher: '검증 출판사', coverUrl: null, publishedYear: 2026 }
@@ -11,6 +12,16 @@ const initialState = () => ({ added: {}, writes: 0, saveFailure: false, searchSt
 let state = initialState()
 function identity(req) {
   try { return JSON.parse(Buffer.from(req.headers.authorization.split('.')[1], 'base64url')).sub } catch { return 'anonymous' }
+}
+// Must match AUTH_JWT_SECRET in playwright.config.ts (isolated test value, not an account secret).
+function reviewSession() {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const exp = Math.floor(Date.now() / 1000) + 3600
+  const nickname = '심사용 계정 (Reviewer)'
+  const unsigned = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: 'reviewer', sid: 's', prv: 'review', nick: nickname, exp, iss: 'nearbook-api', aud: 'nearbook' })}`
+  const signature = createHmac('sha256', 'isolated-e2e-auth-secret-0123456789abcdef').update(unsigned).digest('base64url')
+  return { accessToken: `${unsigned}.${signature}`, accessTokenExpiresAt: exp, refreshToken: 'r'.repeat(43),
+    refreshTokenExpiresAt: exp, user: { id: 'reviewer', nickname, provider: 'review' } }
 }
 // Same contract as the API: a known libraryId comes first; an unknown one changes nothing.
 function holdings(libraryId) {
@@ -45,6 +56,14 @@ const server = createServer(async (req, res) => {
   if (path === '/analytics/event' && req.method === 'POST') { state.events.push(JSON.parse(body)); return send({ ok: true }, 202) }
   if (path === '/auth/refresh' && req.method === 'POST') return send({ error: 'session_expired' }, 401)
   if (path === '/auth/logout' && req.method === 'POST') { res.statusCode = 204; res.end(); return }
+  if (path.startsWith('/auth/review')) {
+    if (!state.reviewLogin) return send({ error: 'Not Found' }, 404)
+    if (req.method === 'GET') return send({ enabled: true })
+    const { username, password } = JSON.parse(body)
+    if (username !== 'e2e-reviewer' || password !== 'e2e-only-password') return send({ error: 'login_failed' }, 401)
+    state.added.reviewer = true
+    return send(reviewSession())
+  }
   if (path === '/search') return send({ data: { items: [book], total: 1, page: 1, pageSize: 10 } }, state.searchStatus)
   if (path === '/search/suggest') return send({ data: [book] })
   if (path === '/books/9788936434120/acquire' && req.method === 'POST') {

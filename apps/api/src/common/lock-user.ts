@@ -2,19 +2,8 @@ import { db, users, eq } from '@nearbook/db'
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
-/** Serialize personal mutations on the user row; no schema or account-policy change. */
-export async function lockUser(
-  tx: Transaction,
-  supabaseUserId: string,
-  create = false,
-  email?: string
-) {
-  if (create) {
-    await tx
-      .insert(users)
-      .values({ supabaseUserId, email: email?.trim() || null, nickname: null })
-      .onConflictDoNothing({ target: users.supabaseUserId })
-  }
+/** Serialize personal mutations on the user row. Never creates it: a missing row is a deleted account. */
+export async function lockUser(tx: Transaction, supabaseUserId: string) {
   const [user] = await tx
     .select()
     .from(users)

@@ -2,8 +2,9 @@ import Link from 'next/link'
 import { Mail } from 'lucide-react'
 import { BrandMark } from './brand-mark'
 
-const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? 'chonghg22@gmail.com'
-const OPERATOR_NAME = process.env.NEXT_PUBLIC_OPERATOR_NAME ?? '우리동네책 운영자'
+// 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
+const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'chonghg22@gmail.com'
+const OPERATOR_NAME = process.env.NEXT_PUBLIC_OPERATOR_NAME || 'Jack Laps'
 
 export function SiteFooter() {
   const year = new Date().getFullYear()
@@ -41,6 +42,7 @@ export function SiteFooter() {
             <ul className="mt-4 space-y-2 text-sm text-gray-600">
               <li><Link href="/terms" className="hover:text-primary">이용약관</Link></li>
               <li><Link href="/privacy" className="hover:text-primary">개인정보처리방침</Link></li>
+              <li><Link href="/account-deletion" className="hover:text-primary">계정 삭제 안내</Link></li>
               <li><Link href="/notices" className="hover:text-primary">공지사항</Link></li>
               <li><Link href="/qna" className="hover:text-primary">자주 묻는 질문</Link></li>
               <li><Link href="/feedback" className="hover:text-primary">오류신고&건의사항</Link></li>
@@ -69,7 +71,6 @@ export function SiteFooter() {
             우리동네책은 알라딘·예스24·교보문고·밀리의서재·리디·윌라 등 제휴 마케팅 프로그램에 참여하며,
             사용자가 외부 링크를 클릭해 결제·가입 시 일정 수수료를 받을 수 있습니다.
             <strong className="font-semibold text-gray-600"> 사용자 결제 가격에는 영향이 없습니다.</strong>
-            본 사이트는 Google AdSense 광고를 제공하며, 쿠키를 통해 광고가 개인 맞춤될 수 있습니다.
           </p>
           <p className="mt-4 text-xs text-gray-500">
             도서 정보 출처: 도서관 정보나루(국립중앙도서관) · 알라딘

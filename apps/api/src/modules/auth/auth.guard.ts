@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common'
 import { AuthService } from './auth.service'
+import type { AuthUser } from './jwt-payload.interface'
 
 /** 인증 필수 — 401 자동 */
 @Injectable()
@@ -19,20 +20,31 @@ export class AuthGuard implements CanActivate {
     const accessToken = header.slice('Bearer '.length)
     const user = await this.authService.verifyAccessToken(accessToken)
 
-    if (!user) {
+    // An access token outlives its deleted account by up to 15 minutes (a Supabase one for longer); it must not recreate the row.
+    if (!user || !(await this.hasLocalUser(user))) {
       if (required) throw new UnauthorizedException()
       request.user = null
       return true
     }
 
-    // Supabase owns identity; application rows live in our independent PostgreSQL database.
-    await this.authService.getOrCreateUser(user.supabaseUserId, user.email, user.nickname)
     request.user = user
     return true
   }
 
+  protected async hasLocalUser(user: AuthUser) {
+    return Boolean(await this.authService.findUser(user.supabaseUserId))
+  }
+
   canActivate(context: ExecutionContext) {
     return this.authenticate(context, true)
+  }
+}
+
+/** 유효한 토큰만 확인. 계정이 이미 없어도 통과하므로 멱등한 계정 삭제에만 쓴다. */
+@Injectable()
+export class VerifiedTokenGuard extends AuthGuard {
+  protected async hasLocalUser() {
+    return true
   }
 }
 

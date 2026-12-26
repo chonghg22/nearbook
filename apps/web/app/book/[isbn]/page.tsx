@@ -4,7 +4,6 @@ import type { Metadata } from 'next'
 import { BookCard } from '@/components/book/book-card'
 import { WishlistButton } from '@/components/book/wishlist-button'
 import { AffiliateOptions } from '@/components/book/affiliate-options'
-import { AdSenseSlot } from '@/components/ads/adsense-slot'
 import { LibraryStatus } from './_components/library-status'
 import { BookViewTracker } from './_components/book-view-tracker'
 import { BookHoldingsProvider, MyHoldingsSummary } from './_components/my-holdings-summary'
@@ -162,12 +161,6 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
             {(!analysis || analysis.availability === 'unavailable') && (
               <p className="text-sm text-muted-foreground">이용 분석 정보를 잠시 불러올 수 없습니다. 도서 정보는 계속 확인할 수 있습니다.</p>
             )}
-
-            <AdSenseSlot
-              slot={process.env.NEXT_PUBLIC_ADSENSE_SLOT_BOOK_INLINE}
-              label="도서 상세 중간 광고"
-              className="px-0"
-            />
 
             <section>
               <h2 className="text-lg font-bold text-foreground mb-4">🛒 구매·대여 옵션</h2>

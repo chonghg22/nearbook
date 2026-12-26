@@ -206,9 +206,8 @@ describe('book holding CTA wiring', () => {
       expect(state).not.toContain('https://lib.seoul.go.kr/')
     }
   })
-  it('keeps library action ahead of advertising and affiliate options on book detail', () => {
+  it('keeps library action ahead of affiliate options on book detail', () => {
     const page = readFileSync(new URL('../app/book/[isbn]/page.tsx', import.meta.url), 'utf8')
-    expect(page.indexOf('<LibraryStatus')).toBeLessThan(page.indexOf('<AdSenseSlot'))
     expect(page.indexOf('<LibraryStatus')).toBeLessThan(page.indexOf('<AffiliateOptions'))
   })
 })
