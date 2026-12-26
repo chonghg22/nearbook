@@ -20,6 +20,8 @@ async function freshMatch(request) {
   const cache = await caches.open(PUBLIC_CACHE)
   const response = await cache.match(request)
   if (!response) return null
+  // The static offline screen never expires: navigations need it at any time.
+  if (new URL(request.url).pathname === OFFLINE_URL) return response
   const storedAt = Number(response.headers.get(STORED_AT))
   if (!storedAt || storedAt > Date.now() || Date.now() - storedAt >= TTL_MS) {
     await cache.delete(request)
@@ -58,7 +60,8 @@ async function storePublic(request, response) {
     for (const key of await cache.keys()) await freshMatch(key)
     await cache.delete(request)
     const keys = await cache.keys()
-    while (keys.length >= MAX_ENTRIES) await cache.delete(keys.shift())
+    const evictable = keys.filter((key) => new URL(key.url).pathname !== OFFLINE_URL)
+    for (let size = keys.length; size >= MAX_ENTRIES && evictable.length; size--) await cache.delete(evictable.shift())
     await cache.put(request, cached)
   })
   await writes
@@ -70,7 +73,8 @@ function assetRequest(request) {
 
 function offlineResponse() {
   return new Response('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>오프라인 | 우리동네책</title><h1>인터넷 연결이 끊겼어요</h1><p>개인정보와 도서 보유·대출 상태는 오프라인에서 표시하지 않습니다. 연결 후 다시 확인해 주세요.</p><a href="/">연결 후 홈으로 돌아가기</a></html>', {
-    status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    // Must be 200: a Trusted Web Activity treats a non-200 offline navigation as an app crash.
+    status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
   })
 }
 
