@@ -97,58 +97,69 @@ export class WishlistDigestCron {
       const first = hits[0]
       if (!first) continue
 
-      const unsubscribeUrl = this.makeUnsubscribeUrl(first.unsubscribeToken)
-      const downgradeUrl = this.makeDowngradeUrl(first.unsubscribeToken)
-      const { subject, html, text } = renderWishlistDigestEmail({
-        nickname: first.nickname ?? '독자님',
-        hits,
-        unsubscribeUrl,
-        downgradeUrl,
-        tone: frequency,
-        periodDays: opts.lookbackDays,
-      })
+      try {
+        // Candidates were collected minutes ago; the account may be gone by now.
+        const [current] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId))
+        if (!current) continue
 
-      const result = await this.resend.send({
-        to: first.email,
-        subject,
-        html,
-        text,
-        tag: `wishlist_${frequency}`,
-        unsubscribeUrl,
-      })
+        const unsubscribeUrl = this.makeUnsubscribeUrl(first.unsubscribeToken)
+        const downgradeUrl = this.makeDowngradeUrl(first.unsubscribeToken)
+        const { subject, html, text } = renderWishlistDigestEmail({
+          nickname: first.nickname ?? '독자님',
+          hits,
+          unsubscribeUrl,
+          downgradeUrl,
+          tone: frequency,
+          periodDays: opts.lookbackDays,
+        })
 
-      await this.pushService.sendToUser(userId, {
-        title: hits.length > 1 ? `위시한 책 ${hits.length}권이 대출 가능해졌어요` : '위시한 책이 대출 가능해졌어요',
-        body: hits.length > 1
-          ? `${first.title} 외 ${hits.length - 1}권을 확인해 보세요.`
-          : `${first.title}을(를) 지금 확인해 보세요.`,
-        url: `${process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL ?? 'https://www.near-book.com'}/me/wishlist?source=push`,
-      })
+        const result = await this.resend.send({
+          to: first.email,
+          subject,
+          html,
+          text,
+          tag: `wishlist_${frequency}`,
+          unsubscribeUrl,
+        })
 
-      await db.insert(notificationLogs).values(
-        hits.map((hit) => ({
-          userId,
-          type: 'wishlist_available',
-          isbn: hit.isbn,
-          libraryId: hit.libraryId,
-          resendMessageId: result.messageId,
-          status: result.ok ? 'sent' : 'failed',
-          deliveryStatus: result.ok ? 'queued' : 'bounced',
-          deliveryUpdatedAt: new Date(),
-        })),
-      )
+        await this.pushService.sendToUser(userId, {
+          title: hits.length > 1 ? `위시한 책 ${hits.length}권이 대출 가능해졌어요` : '위시한 책이 대출 가능해졌어요',
+          body: hits.length > 1
+            ? `${first.title} 외 ${hits.length - 1}권을 확인해 보세요.`
+            : `${first.title}을(를) 지금 확인해 보세요.`,
+          url: `${process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL ?? 'https://www.near-book.com'}/me/wishlist?source=push`,
+        })
 
-      if (result.ok) {
-        sentUsers += 1
-        await db
-          .update(notificationPreferences)
-          .set({
-            lastDigestSentAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .where(eq(notificationPreferences.userId, userId))
-      } else {
+        await db.insert(notificationLogs).values(
+          hits.map((hit) => ({
+            userId,
+            type: 'wishlist_available',
+            isbn: hit.isbn,
+            libraryId: hit.libraryId,
+            resendMessageId: result.messageId,
+            status: result.ok ? 'sent' : 'failed',
+            deliveryStatus: result.ok ? 'queued' : 'bounced',
+            deliveryUpdatedAt: new Date(),
+          })),
+        )
+
+        if (result.ok) {
+          sentUsers += 1
+          await db
+            .update(notificationPreferences)
+            .set({
+              lastDigestSentAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(eq(notificationPreferences.userId, userId))
+        } else {
+          failedUsers += 1
+        }
+      } catch (error) {
+        // One reader (for example an account deleted mid-send) must not stop everyone after them.
         failedUsers += 1
+        const code = (error as { code?: unknown })?.code
+        this.logger.warn(`wishlist digest skipped one user: ${typeof code === 'string' ? code : 'error'}`)
       }
     }
 

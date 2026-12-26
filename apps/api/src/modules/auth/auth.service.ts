@@ -41,7 +41,6 @@ export class AuthService {
         supabaseUserId: parsed.sub,
         email: parsed.email ?? '',
         provider: parsed.app_metadata?.provider ?? 'unknown',
-        legacy: true,
       }
     } catch {
       return null
@@ -56,6 +55,7 @@ export class AuthService {
         email: '',
         provider: claims.prv,
         nickname: claims.nick,
+        sessionId: claims.sid,
       }
     }
     return this.verifyLegacySupabaseToken(accessToken)
@@ -97,11 +97,10 @@ export class AuthService {
       email: user.email ?? '',
       provider: user.app_metadata?.provider ?? 'unknown',
       nickname: typeof nickname === 'string' ? nickname.slice(0, 64) : undefined,
-      legacy: true,
     }
   }
 
-  /** Our own sessions always start with an existing row, so a missing one means a deleted account. */
+  /** Only SessionService.signIn creates users. A valid token without a row belongs to a deleted account. */
   findUser(supabaseUserId: string) {
     return db.query.users.findFirst({ where: eq(users.supabaseUserId, supabaseUserId) })
   }
@@ -110,26 +109,5 @@ export class AuthService {
     const user = await this.findUser(supabaseUserId)
     if (!user) throw new UnauthorizedException()
     return user
-  }
-
-  async getOrCreateUser(supabaseUserId: string, email?: string, nickname?: string) {
-    const existing = await db.query.users.findFirst({
-      where: eq(users.supabaseUserId, supabaseUserId),
-    })
-    if (existing) return existing
-
-    const [created] = await db.insert(users).values({
-      supabaseUserId,
-      email: email?.trim() || null,
-      nickname: nickname ?? null,
-    }).onConflictDoNothing({ target: users.supabaseUserId }).returning()
-
-    if (created) return created
-    // Two verified requests may initialize the same account concurrently.
-    const concurrent = await db.query.users.findFirst({
-      where: eq(users.supabaseUserId, supabaseUserId),
-    })
-    if (!concurrent) throw new Error('Unable to initialize local user')
-    return concurrent
   }
 }

@@ -16,6 +16,6 @@ export class AccountController {
   @ApiBearerAuth()
   @ApiOperation({ summary: '내 계정과 연결된 데이터를 모두 삭제 (되돌릴 수 없음)' })
   async deleteMe(@Req() req: { user: AuthUser }) {
-    await this.service.deleteAccount(req.user.supabaseUserId)
+    await this.service.deleteAccount(req.user.supabaseUserId, req.user.sessionId)
   }
 }

@@ -7,7 +7,10 @@ import { authFetch } from '@/lib/api-client'
 import { createClient } from '@/lib/auth/client'
 import { clearPwaCaches } from '@/lib/pwa-privacy.mjs'
 
-function failureMessage(status?: number) {
+function failureMessage(status: number | undefined, unconfirmed: boolean) {
+  // An earlier attempt may have succeeded with its answer lost; signing in again would open a new account.
+  if (status === 401 && unconfirmed)
+    return '이미 삭제됐을 수 있습니다. 다시 로그인하면 빈 새 계정이 만들어질 수 있으니 로그인하지 말고, 확인이 필요하면 계정 삭제 안내에 있는 메일로 문의해 주세요.'
   if (status === 401) return '로그인이 끝나 계정을 삭제하지 못했습니다. 다시 로그인한 뒤 시도해 주세요.'
   if (status === 409) return '다른 계정으로 로그인이 바뀌어 삭제하지 않았습니다. 새로고침해 계정을 확인해 주세요.'
   return '삭제가 끝났는지 확인하지 못했습니다. 잠시 후 다시 눌러 주세요. 여러 번 눌러도 괜찮습니다.'
@@ -18,6 +21,7 @@ export function DeleteAccountForm({ nickname }: { nickname: string | null }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
+  const unconfirmed = useRef(false)
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -30,7 +34,8 @@ export function DeleteAccountForm({ nickname }: { nickname: string | null }) {
       .then((response) => response.status)
       .catch(() => undefined)
     if (status !== 200) {
-      setError(failureMessage(status))
+      setError(failureMessage(status, unconfirmed.current))
+      if (status !== 401 && status !== 409) unconfirmed.current = true
       setPending(false)
       busy.current = false
       return

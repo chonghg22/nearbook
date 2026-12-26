@@ -3,6 +3,6 @@ export interface AuthUser {
   email: string
   provider: string
   nickname?: string
-  /** Verified by the previous Supabase login; only these may still create a local row. */
-  legacy?: true
+  /** auth_sessions.id. Absent for tokens of the previous Supabase login. */
+  sessionId?: string
 }

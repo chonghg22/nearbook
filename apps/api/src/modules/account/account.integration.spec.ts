@@ -19,6 +19,7 @@ import request from 'supertest'
 import { db, eq, users } from '@nearbook/db'
 import { AnalyticsModule } from '../analytics/analytics.module'
 import { AuthModule } from '../auth/auth.module'
+import { AuthService } from '../auth/auth.service'
 import { SessionService } from '../auth/session.service'
 import { FeedbackModule } from '../feedback/feedback.module'
 import { LibraryCardsModule } from '../library-cards/library-cards.module'
@@ -70,8 +71,10 @@ suite('account deletion on isolated PostgreSQL', () => {
       INSERT INTO nearbook.notification_logs (user_id, type, isbn, library_id, status) VALUES (${id}, 'wishlist_available', '9788936434120', 1, 'sent');
       INSERT INTO nearbook.push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (${id}, 'https://push.invalid/${kakaoId}', 'k', 'a');
       INSERT INTO nearbook.events (user_id, type, payload, session_id) VALUES (${id}, 'visit', '{"anonymousId":"anon_${kakaoId}"}', 's'), (${id}, 'search_submit', '{}', 's');
-      INSERT INTO nearbook.feedback (user_id, category, title, body, contact_email) VALUES (${id}, 'bug', 't', 'b', 'reader@example.invalid');
       INSERT INTO nearbook.search_logs (user_id, query, result_count) VALUES (${id}, 'q', 1);`)
+    // Same request the feedback page sends while signed in.
+    await http().post('/feedback').set('Authorization', `Bearer ${session.accessToken}`)
+      .send({ category: 'bug', title: '제목', body: '본문입니다', contactEmail: 'reader@example.com' }).expect(201)
     return { id, session, other }
   }
 
@@ -170,11 +173,38 @@ suite('account deletion on isolated PostgreSQL', () => {
     expect(await owned(mine)).toEqual(NONE)
   })
 
+  it('refuses the token of a logged-out device while another device can still delete', async () => {
+    const mine = await seed('1')
+    await http().post('/auth/logout').send({ refreshToken: mine.other.refreshToken }).expect(204)
+    await remove(mine.other.accessToken).expect(401)
+    expect(await owned(mine)).toEqual(FULL)
+    await remove(mine.session.accessToken).expect(204)
+    expect(await owned(mine)).toEqual(NONE)
+    await remove(mine.other.accessToken).expect(204)
+  })
+
+  it('never recreates a deleted user from a token of the previous Supabase login', async () => {
+    const mine = await seed('1')
+    const auth = app.get(AuthService)
+    jest.spyOn(auth, 'verifyAccessToken').mockResolvedValue({ supabaseUserId: mine.session.user.id, email: 'old@example.com', provider: 'kakao' })
+    try {
+      await remove('supabase-token').expect(401)
+      expect(await owned(mine)).toEqual(FULL)
+      await app.get(AccountService).deleteAccount(mine.session.user.id, (await sessions.verify(mine.session.accessToken))!.sid)
+      await http().get('/me/library-cards').set('Authorization', 'Bearer supabase-token').expect(401)
+      await http().post('/analytics/event').set('Authorization', 'Bearer supabase-token').send({ type: 'visit' }).expect(202)
+      expect(await total('users')).toBe(0)
+    } finally {
+      jest.restoreAllMocks()
+    }
+  })
+
   it('rolls everything back when a late step fails, then succeeds on retry', async () => {
     const mine = await seed('1')
     await rows(`CREATE FUNCTION nearbook.fail_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected'; END $$;
       CREATE TRIGGER fail_delete BEFORE DELETE ON nearbook.users FOR EACH ROW EXECUTE FUNCTION nearbook.fail_delete()`)
-    await expect(app.get(AccountService).deleteAccount(mine.session.user.id)).rejects.toThrow('injected')
+    const sid = (await sessions.verify(mine.session.accessToken))!.sid
+    await expect(app.get(AccountService).deleteAccount(mine.session.user.id, sid)).rejects.toThrow('injected')
     expect(await owned(mine)).toEqual(FULL)
     expect(await sessions.refresh(mine.session.refreshToken!)).not.toBeNull()
     await rows('DROP TRIGGER fail_delete ON nearbook.users')

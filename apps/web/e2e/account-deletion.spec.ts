@@ -77,3 +77,33 @@ test('the deletion guide is public and complete', async ({ page }, info) => {
   await main.getByRole('link', { name: '계정 삭제하러 가기' }).click()
   await expect(page).toHaveURL(/\/login\?next=/)
 })
+
+test('a lost answer followed by an ended session never suggests signing in again', async ({ page, context }) => {
+  await signIn(context)
+  await page.goto('/me/delete-account')
+  await page.getByRole('checkbox').check()
+  const submit = page.getByRole('button', { name: '계정 삭제', exact: true })
+  const alert = page.getByRole('main').getByRole('alert')
+  await page.route('**/auth-api/account', (route) => route.abort('connectionreset'), { times: 1 })
+  await submit.click()
+  await expect(alert).toContainText('확인하지 못했습니다')
+  await page.route('**/auth-api/account', (route) => route.fulfill({ status: 401, json: {} }), { times: 1 })
+  await submit.click()
+  await expect(alert).toContainText('이미 삭제됐을 수 있습니다')
+  await expect(alert).toContainText('로그인하지 말고')
+})
+
+for (const signedIn of [true, false]) {
+  test(`feedback sent ${signedIn ? 'while signed in carries the account token' : 'without login stays anonymous'}`, async ({ page, context }) => {
+    if (signedIn) await signIn(context)
+    await page.goto('/feedback')
+    await page.getByLabel(/^제목/).fill('검증 제목')
+    await page.getByLabel(/^내용/).fill('검증 본문입니다')
+    const sent = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/feedback')
+    await page.getByRole('button', { name: '의견 보내기' }).click()
+    const authorization = (await sent).headers().authorization
+    const token = (await context.cookies()).find((cookie) => cookie.name === 'nb_at')?.value
+    expect(authorization).toBe(signedIn ? `Bearer ${token}` : undefined)
+    await expect(page.getByRole('heading', { name: '소중한 의견 감사합니다!' })).toBeVisible()
+  })
+}

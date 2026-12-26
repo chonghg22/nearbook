@@ -20,7 +20,7 @@ export class AuthGuard implements CanActivate {
     const accessToken = header.slice('Bearer '.length)
     const user = await this.authService.verifyAccessToken(accessToken)
 
-    // An access token outlives its deleted account by up to 15 minutes; it must not recreate the row.
+    // An access token outlives its deleted account by up to 15 minutes (a Supabase one for longer); it must not recreate the row.
     if (!user || !(await this.hasLocalUser(user))) {
       if (required) throw new UnauthorizedException()
       request.user = null
@@ -32,10 +32,7 @@ export class AuthGuard implements CanActivate {
   }
 
   protected async hasLocalUser(user: AuthUser) {
-    // Supabase owned identity; application rows live in our independent PostgreSQL database.
-    if (user.legacy) await this.authService.getOrCreateUser(user.supabaseUserId, user.email, user.nickname)
-    else if (!(await this.authService.findUser(user.supabaseUserId))) return false
-    return true
+    return Boolean(await this.authService.findUser(user.supabaseUserId))
   }
 
   canActivate(context: ExecutionContext) {

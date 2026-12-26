@@ -1,11 +1,14 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common'
 import {
+  and,
   authIdentities,
   authSessions,
   db,
   eq,
   events,
   feedback,
+  gt,
+  isNull,
   libraryCards,
   notificationLogs,
   notificationPreferences,
@@ -41,7 +44,7 @@ export class AccountService {
   private readonly logger = new Logger(AccountService.name)
 
   /** All or nothing. An account that is already gone is a success, so retries are safe. */
-  async deleteAccount(supabaseUserId: string): Promise<void> {
+  async deleteAccount(supabaseUserId: string, sessionId: string | undefined): Promise<void> {
     const deleted = await db.transaction(async (tx) => {
       await tx.execute(
         sql`SELECT set_config('lock_timeout', '3000ms', true), set_config('statement_timeout', '5000ms', true)`
@@ -56,6 +59,22 @@ export class AccountService {
         .for('update')
       const user = await lockUser(tx, supabaseUserId)
       if (!user) return false
+      // Access tokens stay valid for minutes after logout; a logged-out session must not delete anything.
+      const [session] = sessionId
+        ? await tx
+            .select({ id: authSessions.id })
+            .from(authSessions)
+            .where(
+              and(
+                eq(authSessions.id, sessionId),
+                eq(authSessions.userId, user.id),
+                isNull(authSessions.revokedAt),
+                gt(authSessions.expiresAt, new Date())
+              )
+            )
+            .for('update')
+        : []
+      if (!session) throw new UnauthorizedException()
 
       for (const table of OWNED_TABLES) await tx.delete(table).where(eq(table.userId, user.id))
       await tx.delete(users).where(eq(users.id, user.id))
