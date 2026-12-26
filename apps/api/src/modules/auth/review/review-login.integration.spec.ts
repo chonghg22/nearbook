@@ -12,7 +12,6 @@ jest.mock('@nearbook/db', () => {
   process.env.DATABASE_URL = target.href
   return jest.requireActual('@nearbook/db')
 })
-import { spawnSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import { createRequire } from 'module'
 import { resolve } from 'path'
@@ -22,6 +21,7 @@ import { Test } from '@nestjs/testing'
 import request from 'supertest'
 import { db } from '@nearbook/db'
 import { rebuildSchema } from '../../../../test/rebuild-schema'
+import { makeReviewHash } from '../../../../test/review-login-hash'
 import { AccountModule } from '../../account/account.module'
 import { LibraryCardsModule } from '../../library-cards/library-cards.module'
 import { JeongbonaruService } from '../../jeongbonaru/jeongbonaru.service'
@@ -53,13 +53,10 @@ suite('review login on isolated PostgreSQL with the production role shape', () =
     const url = new URL(process.env.NEARBOOK_REVIEW_TEST_DATABASE_URL!)
     url.searchParams.set('client_min_messages', 'warning')
     owner = postgres(url.href, { max: 1 })
-    const made = spawnSync(process.execPath, [resolve(root, 'apps/api/scripts/review-login-hash.cjs')], { input: PASSWORD, encoding: 'utf8' })
-    // Without a hash the login is off and every test below would only see 404.
-    expect(made).toMatchObject({ status: 0, stdout: expect.stringMatching(/^REVIEW_LOGIN_PASSWORD_HASH=scrypt:/) })
     Object.assign(process.env, {
       AUTH_JWT_SECRET: 'isolated-test-secret-0123456789abcdef',
       REVIEW_LOGIN_ID: ID,
-      REVIEW_LOGIN_PASSWORD_HASH: made.stdout.trim().split('=')[1],
+      REVIEW_LOGIN_PASSWORD_HASH: makeReviewHash(PASSWORD),
     })
     const module = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), AuthModule, AccountModule, LibraryCardsModule],
