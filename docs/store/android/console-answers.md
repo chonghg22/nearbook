@@ -3,6 +3,17 @@
 법적 신고다. **[확인]** 은 코드·빌드·운영 주소·공식 문서로 확인한 답, **[오너]** 는 제출 전에 오너 확인이 필요한 답, **[해석]** 은 공식 문서에 그대로 적혀 있지 않아 판단한 것이다.
 근거: `releases/android/data-inventory.md`, 2026-12-26 운영 반영분(계정 삭제·처리방침), 작업 중인 Android release 병합 매니페스트, 2026-12-26에 연 공식 문서. 웹·앱이 바뀌면 다시 확인한다.
 
+## 2026-12-27에 Console에 저장한 것
+
+| 칸 | 저장한 값 |
+|---|---|
+| 로그인 세부정보 | 2-1의 영어 안내. 아이디와 비밀번호는 Console에만 있음 |
+| 대상 연령 | 16~17세, 18세 이상 |
+| 데이터 보안 | 저장함 (5장) |
+| 카테고리 | 도서/참고자료 |
+
+저장은 심사 전송이 아니다.
+
 ## 0. 제출 전에 풀어야 할 것
 
 | # | 내용 |
@@ -16,7 +27,7 @@
 | 칸 | 답 | 구분 |
 |---|---|---|
 | 앱/게임 | 앱 | [확인] |
-| 카테고리 | 도서/참고자료 (Books & Reference) | [오너] 권장 |
+| 카테고리 | 도서/참고자료 (Books & Reference) | [확인] 12/27 저장 |
 | 무료/유료 | 무료 (인앱 구매 없음) | [확인] |
 | 기본 언어 | 한국어(ko-KR) | [확인] |
 | 패키지 | `com.nearbook.app` | [확인] |
@@ -64,16 +75,14 @@
 
 B는 PR #53으로 만들어 2026-12-27 09:01에 운영에서 켰다.
 
-콘솔에 넣을 영어 안내(아이디·비밀번호는 콘솔에만 입력하고 저장소에 적지 않는다. 배포되고 서버에서 심사용 로그인을 켠 뒤 유효하다. 버튼 이름은 PR #53(3f2539f)의 코드와 대조했다):
+**2026-12-27에 Console에 저장한 영어 안내** (콘솔 제한 500자에 맞춰 줄인 글. 아이디와 비밀번호는 Console에만 있음):
 
 ```
-Search, barcode scan, book details, library map and browsing work without sign-in.
-Wishlist, My libraries, notification settings and account deletion require sign-in.
-1. Tap the button at the top right labeled "로그인" (Sign in).
-2. Tap "심사용 로그인 (Reviewer sign-in)" at the bottom of the sign-in page.
-3. Enter the username and password given above and tap "로그인 (Sign in)".
-No Kakao account, SMS code or 2-step verification is needed.
-Example wishlist and library data are added at sign-in. If you delete the account, sign in again to get a fresh one.
+Search, barcode scan, book details, maps and browsing work without sign-in. Wishlist, My libraries, notifications and account deletion need sign-in.
+1. Tap "로그인" (Sign in) at the top right.
+2. Tap "심사용 로그인 (Reviewer sign-in)" at the bottom of the page.
+3. Enter the username and password above, then tap "로그인 (Sign in)".
+No Kakao account, SMS code or 2-step verification is needed. Sample data is added at sign-in. If you delete the account, sign in again for a fresh one.
 ```
 
 ## 3. 콘텐츠 등급 설문 (IARC)
