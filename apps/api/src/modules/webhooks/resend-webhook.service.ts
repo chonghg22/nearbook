@@ -90,7 +90,8 @@ export class ResendWebhookService {
   }
 
   private async handleBounce(userId: number, email: string, event: ResendWebhookEvent) {
-    const reason = event.data.bounce?.message ?? 'bounce'
+    // last_bounce_reason is varchar(256); a longer message would fail the update and keep mailing a dead address.
+    const reason = (event.data.bounce?.message ?? 'bounce').slice(0, 256)
     const bounceType = (event.data.bounce?.type ?? '').toLowerCase()
     const isHard = bounceType.includes('hard') || bounceType.includes('permanent')
 

@@ -1,8 +1,21 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
-import { and, count, db, desc, eq, ilike, notices, sql } from '@nearbook/db'
+import { and, count, db, desc, eq, ilike, notices } from '@nearbook/db'
 import { AdminListNoticesDto } from './dto/admin-list-notices.dto'
 import { CreateAdminNoticeDto } from './dto/create-admin-notice.dto'
 import { UpdateAdminNoticeDto } from './dto/update-admin-notice.dto'
+
+type NoticeDates = Pick<typeof notices.$inferSelect, 'isPublished' | 'publishedAt' | 'createdAt'>
+
+/**
+ * 게시일은 처음 게시한 날이다. 게시 중에 고치거나 숨겼다가 다시 게시해도 바뀌지 않는다.
+ * 한 번도 게시하지 않은 초안은 publishedAt이 createdAt과 같다. 만들자마자 게시한 공지도 같으므로,
+ * 숨길 때 1ms를 더해 초안과 구분한다.
+ */
+function publishedAtAfter(notice: NoticeDates, isPublished: boolean, now: Date): Date {
+  const { publishedAt, createdAt } = notice
+  if (isPublished === notice.isPublished || publishedAt.getTime() !== createdAt.getTime()) return publishedAt
+  return isPublished ? now : new Date(publishedAt.getTime() + 1)
+}
 
 @Injectable()
 export class AdminNoticesService {
@@ -65,6 +78,8 @@ export class AdminNoticesService {
   }
 
   async update(id: number, dto: UpdateAdminNoticeDto) {
+    const now = new Date()
+    const { data: current } = await this.getById(id)
     const [row] = await db
       .update(notices)
       .set({
@@ -74,9 +89,9 @@ export class AdminNoticesService {
         ...(dto.isPinned !== undefined && { isPinned: dto.isPinned }),
         ...(dto.isPublished !== undefined && {
           isPublished: dto.isPublished,
-          publishedAt: dto.isPublished ? new Date() : sql`${notices.publishedAt}`,
+          publishedAt: publishedAtAfter(current, dto.isPublished, now),
         }),
-        updatedAt: new Date(),
+        updatedAt: now,
       })
       .where(eq(notices.id, id))
       .returning()
@@ -86,17 +101,6 @@ export class AdminNoticesService {
   }
 
   async setPublish(id: number, isPublished: boolean) {
-    const [row] = await db
-      .update(notices)
-      .set({
-        isPublished,
-        ...(isPublished ? { publishedAt: new Date() } : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(notices.id, id))
-      .returning()
-
-    if (!row) throw new NotFoundException('Notice not found')
-    return { data: row }
+    return this.update(id, { isPublished })
   }
 }

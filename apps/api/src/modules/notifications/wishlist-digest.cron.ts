@@ -4,6 +4,7 @@ import {
   and,
   db,
   eq,
+  inArray,
   notificationLogs,
   notificationPreferences,
   sql,
@@ -11,6 +12,8 @@ import {
   wishlists,
   bookCache,
 } from '@nearbook/db'
+import { holdingFailure } from '../libraries/holding-observation'
+import { QuotaAccountingUnavailableError } from '../quota/quota.errors'
 import { NotifyService } from '../notify/notify.service'
 import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
 import { NotificationsService } from './notifications.service'
@@ -27,10 +30,24 @@ interface Candidate extends WishlistDigestHit {
   digestFrequency: 'daily' | 'weekly'
 }
 
+/** One run (daily + weekly). Nothing here is stored, so an unconfirmed book is simply checked again next time. */
+interface RunState {
+  /** Answers of this run by `isbn:library`, so the same book is never asked twice, not even after a failure. */
+  answers: Map<string, 'available' | 'unavailable' | 'failed'>
+  failedBooks: number
+  uncheckedBooks: number
+  failedMails: number
+  failuresInARow: number
+  stopped: 'quota' | 'provider' | null
+}
+
 @Injectable()
 export class WishlistDigestCron {
   private readonly logger = new Logger(WishlistDigestCron.name)
   private readonly maxCandidates = 300
+  /** A provider outage must not spend the shared daily budget on every remaining book. */
+  private readonly maxFailuresInARow = 5
+  private running = false
 
   constructor(
     private readonly jeongbonaru: JeongbonaruService,
@@ -46,19 +63,34 @@ export class WishlistDigestCron {
   }
 
   async run(source: 'scheduled' | 'manual' = 'manual') {
-    const used = await this.getTodayCallCount()
-    if (used >= 400) {
-      this.logger.warn(`wishlist digest skipped: jeongbonaru quota ${used}/500`)
+    // Two overlapping runs would both miss each other's log and mail the same reader twice.
+    if (this.running) {
+      this.logger.warn('wishlist digest skipped: already running')
+      return { ok: true, skipped: true, reason: 'running' }
+    }
+    this.running = true
+    const state: RunState = {
+      answers: new Map(), failedBooks: 0, uncheckedBooks: 0, failedMails: 0, failuresInARow: 0, stopped: null,
+    }
+    try {
+      return await this.runAll(source, state)
+    } catch (error) {
+      // Code only: database errors can carry addresses.
+      this.logger.error(`wishlist digest aborted: code=${String((error as { code?: unknown })?.code ?? 'unknown')}`)
       await this.notify.sendDiscord({
         level: 'warn',
-        title: '위시 알림 cron 중단',
-        description: `정보나루 호출량이 ${used}/500 에 도달해 일괄 발송을 건너뜁니다.`,
-        cooldownKey: 'wishlist-digest-quota-skip',
+        title: '찜 알림 중단',
+        description: '저장소 오류로 찜 알림을 끝까지 보내지 못했습니다. 남은 책은 다음 실행에서 다시 확인합니다.',
+        cooldownKey: 'wishlist-digest-aborted',
         cooldownMs: 60 * 60 * 1000,
       })
-      return { ok: true, skipped: true, reason: 'quota', used }
+      throw error
+    } finally {
+      this.running = false
     }
+  }
 
+  private async runAll(source: 'scheduled' | 'manual', state: RunState) {
     const now = new Date()
     const kstDayOfWeek = Number(
       new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', weekday: 'short' })
@@ -72,8 +104,9 @@ export class WishlistDigestCron {
         .replace('Sat', '6'),
     )
 
-    const daily = await this.runForFrequency('daily', { lookbackDays: 1 })
-    const weekly = await this.runForFrequency('weekly', { lookbackDays: 7, onlyDow: kstDayOfWeek })
+    const daily = await this.runForFrequency('daily', { lookbackDays: 1 }, state)
+    const weekly = await this.runForFrequency('weekly', { lookbackDays: 7, onlyDow: kstDayOfWeek }, state)
+    await this.warnIfIncomplete(state)
 
     return {
       ok: true,
@@ -81,14 +114,34 @@ export class WishlistDigestCron {
       daily,
       weekly,
       source,
+      failedBooks: state.failedBooks,
+      uncheckedBooks: state.uncheckedBooks,
+      stopped: state.stopped,
     }
+  }
+
+  private async warnIfIncomplete(state: RunState) {
+    const { failedBooks, uncheckedBooks, failedMails, stopped } = state
+    if (!failedBooks && !uncheckedBooks && !failedMails) return
+
+    this.logger.warn(`wishlist digest incomplete: failedBooks=${failedBooks}, uncheckedBooks=${uncheckedBooks}, failedMails=${failedMails}, stopped=${stopped ?? 'no'}`)
+    const reason = stopped === 'quota' ? ' 오늘 쓸 수 있는 정보나루 호출이 없어 조회를 멈췄습니다.'
+      : stopped === 'provider' ? ' 정보나루 조회가 계속 실패해 조회를 멈췄습니다.' : ''
+    await this.notify.sendDiscord({
+      level: 'warn',
+      title: '찜 알림 일부 누락',
+      description: `조회 실패 ${failedBooks}권, 확인하지 못한 책 ${uncheckedBooks}권, 메일 실패 ${failedMails}명.${reason} 다음 실행에서 다시 확인합니다.`,
+      cooldownKey: 'wishlist-digest-incomplete',
+      cooldownMs: 60 * 60 * 1000,
+    })
   }
 
   private async runForFrequency(
     frequency: 'daily' | 'weekly',
     opts: { lookbackDays: number; onlyDow?: number },
+    state: RunState,
   ) {
-    const candidates = await this.collectCandidates(frequency, opts)
+    const candidates = await this.collectCandidates(frequency, opts, state)
     const grouped = this.groupByUser(candidates)
     let sentUsers = 0
     let failedUsers = 0
@@ -98,8 +151,17 @@ export class WishlistDigestCron {
       if (!first) continue
 
       try {
-        // Candidates were collected minutes ago; the account may be gone by now.
-        const [current] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId))
+        // Candidates were collected minutes ago; the account may be gone or mail turned off by now.
+        const [current] = await db
+          .select({ id: users.id })
+          .from(users)
+          .innerJoin(notificationPreferences, eq(notificationPreferences.userId, users.id))
+          .where(and(
+            eq(users.id, userId),
+            eq(notificationPreferences.emailOnAvailable, true),
+            eq(notificationPreferences.emailStatus, 'active'),
+            eq(notificationPreferences.digestFrequency, frequency),
+          ))
         if (!current) continue
 
         const unsubscribeUrl = this.makeUnsubscribeUrl(first.unsubscribeToken)
@@ -113,6 +175,19 @@ export class WishlistDigestCron {
           periodDays: opts.lookbackDays,
         })
 
+        // Saved before sending: if anything fails later, the next run must not mail the same books again.
+        const logs = await db.insert(notificationLogs).values(
+          hits.map((hit) => ({
+            userId,
+            type: 'wishlist_available',
+            isbn: hit.isbn,
+            libraryId: hit.libraryId,
+            status: 'sent',
+            deliveryStatus: 'queued',
+            deliveryUpdatedAt: new Date(),
+          })),
+        ).returning({ id: notificationLogs.id })
+
         const result = await this.resend.send({
           to: first.email,
           subject,
@@ -122,26 +197,24 @@ export class WishlistDigestCron {
           unsubscribeUrl,
         })
 
-        await this.pushService.sendToUser(userId, {
-          title: hits.length > 1 ? `위시한 책 ${hits.length}권이 대출 가능해졌어요` : '위시한 책이 대출 가능해졌어요',
-          body: hits.length > 1
-            ? `${first.title} 외 ${hits.length - 1}권을 확인해 보세요.`
-            : `${first.title}을(를) 지금 확인해 보세요.`,
-          url: `${process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL ?? 'https://www.near-book.com'}/me/wishlist?source=push`,
-        })
+        await db
+          .update(notificationLogs)
+          .set(result.ok
+            ? { resendMessageId: result.messageId }
+            : { status: 'failed', deliveryStatus: 'bounced', deliveryUpdatedAt: new Date() })
+          .where(inArray(notificationLogs.id, logs.map((log) => log.id)))
 
-        await db.insert(notificationLogs).values(
-          hits.map((hit) => ({
-            userId,
-            type: 'wishlist_available',
-            isbn: hit.isbn,
-            libraryId: hit.libraryId,
-            resendMessageId: result.messageId,
-            status: result.ok ? 'sent' : 'failed',
-            deliveryStatus: result.ok ? 'queued' : 'bounced',
-            deliveryUpdatedAt: new Date(),
-          })),
-        )
+        try {
+          await this.pushService.sendToUser(userId, {
+            title: hits.length > 1 ? `위시한 책 ${hits.length}권이 대출 가능해졌어요` : '위시한 책이 대출 가능해졌어요',
+            body: hits.length > 1
+              ? `${first.title} 외 ${hits.length - 1}권을 확인해 보세요.`
+              : `${first.title}을(를) 지금 확인해 보세요.`,
+            url: `${process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL ?? 'https://www.near-book.com'}/me/wishlist?source=push`,
+          })
+        } catch {
+          this.logger.warn('wishlist digest push failed for one user')
+        }
 
         if (result.ok) {
           sentUsers += 1
@@ -154,13 +227,14 @@ export class WishlistDigestCron {
             .where(eq(notificationPreferences.userId, userId))
         } else {
           failedUsers += 1
+          state.failedMails += 1
         }
       } catch (error) {
-        // Only an account deleted mid-send (foreign key violation) is skipped. Any other failure to save the
-        // log must stop the batch, or everyone would get the same mail again on the next run.
+        // Only an account deleted since the check above (foreign key violation, nothing sent yet) is skipped.
+        // Any other failure to save the log stops the batch: without a log, mails would repeat on the next run.
         if ((error as { code?: unknown })?.code !== '23503') throw error
         failedUsers += 1
-        this.logger.warn('wishlist digest skipped one user: account deleted mid-send')
+        this.logger.warn('wishlist digest skipped one user: account deleted during the run')
       }
     }
 
@@ -172,6 +246,7 @@ export class WishlistDigestCron {
   private async collectCandidates(
     frequency: 'daily' | 'weekly',
     opts: { lookbackDays: number; onlyDow?: number },
+    state: RunState,
   ) {
     if (frequency === 'weekly' && opts.onlyDow !== 1) {
       return []
@@ -202,7 +277,6 @@ export class WishlistDigestCron {
     const reNotifyWindowDays = frequency === 'weekly' ? 14 : 7
 
     for (const user of eligibleUsers) {
-      if (hits.length >= this.maxCandidates) break
       if (!user.email) continue
 
       const library = await this.notificationsService.getDefaultLibraryForUser(user.userId, user.region)
@@ -220,8 +294,6 @@ export class WishlistDigestCron {
         .where(eq(wishlists.userId, user.userId))
 
       for (const item of wishlistItems) {
-        if (hits.length >= this.maxCandidates) break
-
         const [recentLog] = await db
           .select({ id: notificationLogs.id })
           .from(notificationLogs)
@@ -236,9 +308,11 @@ export class WishlistDigestCron {
 
         if (recentLog) continue
 
-        const available = await this.jeongbonaru.getBookOwnership(item.isbn, library.libraryId)
-        const result = (available as any)?.response?.result ?? {}
-        if (result.loanAvailable !== 'Y') continue
+        if (hits.length >= this.maxCandidates) {
+          state.uncheckedBooks += 1
+          continue
+        }
+        if (!(await this.isAvailable(item.isbn, library.libraryId, state))) continue
 
         hits.push({
           userId: user.userId,
@@ -259,16 +333,46 @@ export class WishlistDigestCron {
     return hits
   }
 
-  private async getTodayCallCount() {
-    const result = await db.execute(sql`
-      SELECT count(*)::int AS count
-      FROM nearbook.api_usage
-      WHERE provider = 'jeongbonaru'
-        AND status_code = 200
-        AND created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'
-    `)
+  /**
+   * Only a confirmed answer counts; a failure is recorded in the run state, never as "not available".
+   * The quota ledger (LOW priority, regular refresh share) decides whether a call may go out.
+   */
+  private async isAvailable(isbn: string, libraryId: number, state: RunState) {
+    const key = `${isbn}:${libraryId}`
+    const known = state.answers.get(key)
+    if (known === 'failed') state.failedBooks += 1
+    if (known) return known === 'available'
+    if (state.stopped) {
+      state.uncheckedBooks += 1
+      return false
+    }
 
-    return Number((result as any)[0]?.count ?? 0)
+    let reason: string | undefined
+    try {
+      const status = (await this.jeongbonaru.getBookOwnershipAsCron(isbn, libraryId))?.availability?.status
+      if (status && status !== 'unknown') {
+        state.failuresInARow = 0
+        state.answers.set(key, status === 'available' ? 'available' : 'unavailable')
+        return status === 'available'
+      }
+      reason = 'invalid-response'
+    } catch (error) {
+      reason = error instanceof QuotaAccountingUnavailableError ? 'quota' : holdingFailure(error).reason
+    }
+
+    if (reason === 'quota') {
+      state.stopped = 'quota'
+      state.uncheckedBooks += 1
+      return false
+    }
+    state.answers.set(key, 'failed')
+    state.failedBooks += 1
+    // An unusable answer is about this book; timeouts and errors are about the provider.
+    state.failuresInARow = reason === 'invalid-response' ? 0 : state.failuresInARow + 1
+    if (state.failuresInARow >= this.maxFailuresInARow) state.stopped = 'provider'
+    // Reason only: provider errors can carry the request URL and key.
+    this.logger.warn(`wishlist lookup failed: isbn=${isbn} library=${libraryId} reason=${reason}`)
+    return false
   }
 
   private groupByUser(candidates: Candidate[]) {

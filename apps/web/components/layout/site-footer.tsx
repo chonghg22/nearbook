@@ -65,12 +65,10 @@ export function SiteFooter() {
           </div>
         </div>
 
-        {/* Disclosure (한국 표시광고법 의무) */}
+        {/* 서점 링크에는 제휴 코드가 없다. 제휴 링크를 넣으면 표시광고법에 따라 여기에 밝힌다. */}
         <div className="mt-10 border-t border-gray-200 pt-6">
           <p className="text-xs leading-relaxed text-gray-500">
-            우리동네책은 알라딘·예스24·교보문고·밀리의서재·리디·윌라 등 제휴 마케팅 프로그램에 참여하며,
-            사용자가 외부 링크를 클릭해 결제·가입 시 일정 수수료를 받을 수 있습니다.
-            <strong className="font-semibold text-gray-600"> 사용자 결제 가격에는 영향이 없습니다.</strong>
+            책 화면의 서점 링크를 누르면 외부 서점으로 이동합니다. 우리동네책은 이 링크로 수수료를 받지 않습니다.
           </p>
           <p className="mt-4 text-xs text-gray-500">
             도서 정보 출처: 도서관 정보나루(국립중앙도서관) · 알라딘

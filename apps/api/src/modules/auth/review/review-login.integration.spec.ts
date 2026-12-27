@@ -44,7 +44,7 @@ suite('review login on isolated PostgreSQL with the production role shape', () =
   const http = () => request(app.getHttpServer())
   const signIn = () => http().post('/auth/review/session').send({ username: ID, password: PASSWORD })
   const as = (session: { accessToken: string }) => ['Authorization', `Bearer ${session.accessToken}`] as const
-  const outside = { getBookOwnership: jest.fn() }
+  const outside = { getBookOwnership: jest.fn(), getBookOwnershipAsCron: jest.fn() }
   const mail = { send: jest.fn() }
   const push = { sendToUser: jest.fn() }
 
@@ -184,10 +184,10 @@ suite('review login on isolated PostgreSQL with the production role shape', () =
     const session = (await signIn().expect(200)).body
     const notifications = new NotificationsService({ requireUser: async () => (await db.query.users.findFirst())! } as never, { get: () => undefined } as never)
     await notifications.reactivate(session.user.id)
-    outside.getBookOwnership.mockResolvedValue({ response: { result: { loanAvailable: 'Y' } } })
+    outside.getBookOwnershipAsCron.mockResolvedValue({ availability: { status: 'available' } })
     const cron = new WishlistDigestCron(outside as unknown as JeongbonaruService, notifications, mail as never, { sendDiscord: jest.fn() } as never, push as never)
     await expect(cron.run()).resolves.toMatchObject({ ok: true, skipped: false, daily: { users: 0, hits: 0 } })
-    expect(outside.getBookOwnership).not.toHaveBeenCalled()
+    expect(outside.getBookOwnershipAsCron).not.toHaveBeenCalled()
     expect(mail.send).not.toHaveBeenCalled()
     expect(push.sendToUser).not.toHaveBeenCalled()
     // Control: the same run does reach an account that has an address, so the empty result above means something.
