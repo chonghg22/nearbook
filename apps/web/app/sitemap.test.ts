@@ -25,6 +25,7 @@ vi.mock('@/lib/seo/sitemap-source', async () => {
 vi.mock('@/lib/seo/region-directory-server', () => ({ getRegionDirectory: mocks.getRegionDirectory }))
 
 import sitemap from './sitemap'
+import { buildRegionDirectory } from '@/lib/seo/region-directory'
 
 function urlsOf(entries: Awaited<ReturnType<typeof sitemap>>) {
   return entries.map((entry) => entry.url)
@@ -178,5 +179,17 @@ describe('regional sitemap eligibility', () => {
     expect(entries.find((x) => x.url.endsWith('/region/seoul'))).not.toHaveProperty('lastModified')
     mocks.getRegionDirectory.mockResolvedValue([])
     expect(urlsOf(await sitemap()).some((url) => url.includes('/region'))).toBe(false)
+  })
+  it('keeps the Gwangju and Jeonnam landings under the merged province name', async () => {
+    vi.stubEnv('APP_ENV', 'production')
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://www.near-book.com')
+    const rows = ['북구', '서구', '남구', '목포시', '여수시', '담양군'].map((district, i) => ({
+      id: i + 1, name: `도서관 ${i}`, address: '', region: `전남광주통합특별시 ${district}`,
+    }))
+    mocks.getRegionDirectory.mockResolvedValue(buildRegionDirectory(rows))
+    expect(urlsOf(await sitemap()).filter((url) => url.includes('/region/'))).toEqual([
+      'https://www.near-book.com/region/gwangju',
+      'https://www.near-book.com/region/jeonnam',
+    ])
   })
 })
