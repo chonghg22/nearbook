@@ -35,5 +35,6 @@ export function parseHomeLibraries(value: unknown): HomeLibrary[] {
   })
 }
 export function formatReferenceDistance(distance: number | null): string | null {
-  return distance === null ? null : `기준점에서 ${distance.toFixed(1)}km`
+  if (distance === null) return null
+  return `기준점에서 ${distance < 1 ? `${Math.round(distance * 1000)}m` : `${distance.toFixed(1)}km`}`
 }

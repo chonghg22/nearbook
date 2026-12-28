@@ -5,7 +5,7 @@ import { buildPageMetadata } from '@/lib/seo/metadata'
 // 값이 없는 빌드 인자는 빈 문자열로 들어오므로 ??를 쓰지 않는다.
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'chonghg22@gmail.com'
 // 배포일로 맞출 것.
-const UPDATED_AT = '2026년 12월 26일'
+const UPDATED_AT = '2026년 12월 28일'
 
 export const metadata: Metadata = buildPageMetadata({
   path: '/privacy',
@@ -79,6 +79,8 @@ export default function PrivacyPage() {
           </p>
           <p className="mt-2">
             계정을 삭제하면 회원 정보와 로그인 연결 정보, 위시리스트, 내 도서관, 알림 설정과 발송 기록, 푸시 알림 구독, 계정과 연결된 이용 기록과 오류신고&amp;건의사항이 삭제됩니다.
+            삭제할 때 쓴 기기의 브라우저 저장소에 있는 내 도서관·내 동네와 통계용 익명 식별자도 지웁니다.
+            그 밖의 기기 설정과 다른 기기에 저장된 내 도서관·내 동네는 남으며, 브라우저에서 사이트 데이터를 지우면 사라집니다.
           </p>
           <p className="mt-2">
             계정과 연결되지 않은 이용 기록과 오류신고&amp;건의사항(로그인하지 않고 보냈거나, 의견을 계정과 연결하기 전에 보낸 것), 검색어 통계는 남습니다.

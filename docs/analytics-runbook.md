@@ -16,8 +16,9 @@
 | search_result_view | 성공한 최종 결과 화면 노출. zeroResult는 이 이벤트에서만 결과 없음으로 사용. 같은 조건·총건수의 재렌더 중복 제외 |
 | search_filter_change / search_page_change | 검색 유형·정렬/페이지 이동. 새 search_submit으로 세지 않음 |
 | book_detail_view | 정상 책 상세의 클라이언트 마운트. StrictMode 중복 제외, 다른 ISBN이면 새 노출 |
-| holdings_request_completed | 유효한 보유 응답 수신. complete/partial/unknown/no_candidates, 후보·조회·확인·소장·대출 가능·미소장·확인 불가·미조회 수 각각 제공 |
+| holdings_request_completed | 유효한 보유 응답 수신. complete/partial/unknown/no_candidates, 후보·조회·확인·소장·대출 가능·미소장·확인 불가·미조회 수 각각 제공. `referenceKind`는 저장된 설정의 none/region/library 구분이며, 도서관 페이지 검색으로 생긴 임시 기준은 설정으로 세지 않는다 |
 | holdings_request_failed | HTTP429/5xx·timeout·네트워크·잘못된 응답 등. 정상 0건으로 합치지 않음. 취소/화면 이탈 후 응답은 완료/실패로 기록하지 않음 |
+| reference_set / reference_clear | 내 동네·내 도서관을 설정하거나 해제한 순간. `referenceKind`는 region/library뿐이며 GPS로 고른 곳은 region으로 센다. 바꾸기도 reference_set이다. 지역 이름·도서관 이름·좌표는 보내지 않는다. 공통 pathname으로 설정한 화면을 구분한다 |
 | library_status_view | 해당 보유 응답의 상태 화면 노출. requestId로 조회 완료와 연결하되 완료 수에 더하지 않음 |
 | library_click | 실제 공식 사이트/길찾기 클릭. action=library_site/directions, source=book_holdings/library_detail. 내부 상세 이동을 공식 사이트 클릭으로 세지 않음 |
 | wishlist_add / affiliate_click | 기존 성공한 찜 추가/제휴 링크 클릭. 실제 대출·예약·구매 완료가 아님 |

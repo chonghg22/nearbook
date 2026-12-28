@@ -1,4 +1,4 @@
-import { test, expect, type BrowserContext } from '@playwright/test'
+import { test, expect, type BrowserContext, type Page } from '@playwright/test'
 import { createHmac } from 'node:crypto'
 
 const base = 'http://127.0.0.1:3100'
@@ -60,6 +60,67 @@ test('account menu → confirm → deleted and signed out', async ({ page, conte
 
   await page.goto('/me/delete-account')
   await expect(page).toHaveURL(/\/login\?next=/)
+})
+
+const reference = (page: Page) => page.evaluate(() => ({
+  mine: localStorage.getItem('nearbook_location_ctx')?.includes('111314') ?? false,
+  search: localStorage.getItem('nearbook_search_library') !== null,
+}))
+async function chooseLibraryBeforeSignIn(page: Page) {
+  await page.goto('/library/111314')
+  await page.getByRole('button', { name: '내 도서관으로 설정' }).click()
+  await expect(page.getByText('내 도서관으로 설정했습니다')).toBeVisible()
+  await page.goto('/library/111315')
+  const search = page.getByRole('searchbox', { name: '이 도서관에서 책 찾기' })
+  await search.fill('회귀')
+  await search.press('Enter')
+  await expect(page).toHaveURL(/\/search\?/)
+  await page.evaluate(() => localStorage.setItem('preferredMap', 'naver'))
+  expect(await reference(page)).toEqual({ mine: true, search: true })
+}
+
+test('my library on this device survives a failed deletion and goes with the account', async ({ page, context }) => {
+  await chooseLibraryBeforeSignIn(page)
+  await signIn(context)
+  const otherTab = await context.newPage()
+  await otherTab.goto('/book/9791161571195')
+  await expect(otherTab.getByRole('article', { name: '내 도서관 검증 도서관', exact: true })).toBeVisible()
+
+  await page.goto('/me/delete-account')
+  await expect(page.getByRole('main')).toContainText('기기에 저장된 내 도서관')
+  await page.getByRole('checkbox').check()
+  const submit = page.getByRole('button', { name: '계정 삭제', exact: true })
+  await page.route('**/auth-api/account', (route) => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  await submit.click()
+  await expect(page.getByRole('main').getByRole('alert')).toBeVisible()
+  expect(await reference(page)).toEqual({ mine: true, search: true })
+
+  await submit.click()
+  await expect(page).toHaveURL(/\/account-deletion\/complete$/)
+  expect(await reference(page)).toEqual({ mine: false, search: false })
+  expect(await page.evaluate(() => localStorage.getItem('preferredMap'))).toBe('naver') // the guide says this stays
+  await expect(otherTab).toHaveURL(`${base}/`) // an open tab does not keep showing it either
+  for (const tab of [otherTab, page]) {
+    await tab.goto('/')
+    await expect(tab.getByText('내 동네를 아직 고르지 않았어요')).toBeVisible()
+  }
+  await page.goto('/book/9791161571195')
+  await expect(page.getByRole('link', { name: '검증 도서관', exact: true })).toBeVisible()
+  await expect(page.getByRole('article', { name: /^내 도서관/ })).toHaveCount(0)
+  await page.goto('/library/111314')
+  await expect(page.getByRole('button', { name: '내 도서관으로 설정' })).toBeVisible()
+})
+
+test('logging out keeps my library on this device', async ({ page, context }) => {
+  await chooseLibraryBeforeSignIn(page)
+  await signIn(context)
+  await page.goto('/me')
+  await page.getByRole('banner').locator('button[aria-haspopup="menu"]', { hasText: '검증 독자' }).click()
+  await page.getByRole('menuitem', { name: '로그아웃' }).click()
+  await expect(page.getByRole('banner').getByRole('link', { name: '로그인' })).toBeVisible()
+  expect(await reference(page)).toEqual({ mine: true, search: true })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '내 도서관 주변 도서관' })).toBeVisible()
 })
 
 test('the deletion guide is public and complete', async ({ page }, info) => {

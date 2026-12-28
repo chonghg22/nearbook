@@ -43,10 +43,11 @@ test('library detail never shows a national ranking as its own and offers a libr
   await expect(page.getByRole('link', { name: '전국 인기도서', exact: true })).toHaveAttribute('href', '/popular')
   await page.getByLabel('이 도서관에서 책 찾기').fill('회귀 검증을 위한 책')
   await page.getByLabel('이 도서관에서 책 찾기').press('Enter')
-  await expect(page).toHaveURL(/\/search\?q=/)
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('nearbook_location_ctx') ?? '{}'))).toMatchObject({
-    mode: 'library', libraryId: 111314,
-  })
+  await expect(page).toHaveURL(/\/search\?q=.*&base=\w+/)
+  // The search is scoped to this library only for its own results; no saved choice is made for the visitor.
+  expect(await page.evaluate(() => localStorage.getItem('nearbook_location_ctx'))).toBeNull()
+  await page.getByRole('link', { name: /회귀 검증을 위한 책/ }).first().click()
+  await expect(page.getByRole('article', { name: '이번 검색 도서관 검증 도서관' })).toBeVisible()
 })
 
 test('library detail shows a verified ranking of its own and jumps to it', async ({ page }) => {

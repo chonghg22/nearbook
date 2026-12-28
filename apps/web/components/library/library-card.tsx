@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { MapPin, Navigation } from 'lucide-react'
 import { StatusBadge, type Status } from '@/components/ui/status-badge'
 import { safeLibraryHomepage } from '@/lib/library-links.mjs'
+import { cn } from '@/lib/utils'
 
 interface LibraryCardProps {
   libraryId: string
@@ -16,6 +17,8 @@ interface LibraryCardProps {
   homepageUrl?: string | null | undefined
   directionsUrl?: string | null | undefined
   onClick?: ((action: 'library_site' | 'directions') => void) | undefined
+  /** 맨 앞에 고정한 내 도서관 카드. 확인하지 못했을 때 이유와 다시 확인 버튼을 함께 보여준다. */
+  pinned?: { label: string; onRetry: () => void } | undefined
 }
 
 export function LibraryCard({
@@ -31,21 +34,30 @@ export function LibraryCard({
   homepageUrl,
   directionsUrl,
   onClick,
+  pinned,
 }: LibraryCardProps) {
   const homepage = safeLibraryHomepage(homepageUrl)
   const directions = safeLibraryHomepage(directionsUrl)
   return (
-    <article className="card-base p-4 flex flex-col gap-3">
+    <article
+      className={cn('card-base p-4 flex flex-col gap-3', pinned && '!border-primary-300')}
+      {...(pinned && { 'aria-label': `${pinned.label} ${libraryName}` })}
+    >
       {/* 헤더 행 */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
+          {pinned && (
+            <p className="mb-1 inline-flex rounded-full bg-primary-50 px-2 py-0.5 text-2xs font-medium text-primary-700">
+              {pinned.label}
+            </p>
+          )}
           <h3 className="text-sm font-semibold text-foreground truncate">
             {/* 도서관 상세로 가는 내부 링크. 책 상세 → 도서관 상세 크롤 경로를 만든다. */}
             <Link href={`/library/${libraryId}`} className="hover:text-primary hover:underline">
               {libraryName}
             </Link>
           </h3>
-          {distanceKm !== undefined && (
+          {distanceKm !== undefined && !(pinned && distanceKm === 0) && (
             <p className="flex items-center gap-1 mt-0.5 text-xs text-muted-foreground">
               <MapPin className="w-3 h-3 shrink-0" />
               기준점에서{' '}
@@ -64,6 +76,19 @@ export function LibraryCard({
           {hasBook === true ? '소장 확인' : hasBook === false ? '미소장' : '확인하지 못함'}
         </span>
       </div>
+      {pinned && status === 'unknown' && (
+        <p className="text-sm leading-6 text-foreground">
+          {hasBook === true ? (
+            '소장은 확인했지만 지금 대출할 수 있는지는 확인하지 못했습니다.'
+          ) : (
+            <>
+              지금은 이 도서관의 소장 여부를 확인하지 못했습니다.{' '}
+              <strong className="font-semibold">책이 없다는 뜻은 아닙니다.</strong>
+            </>
+          )}
+          {homepage && ' 공식 사이트에서 바로 확인할 수 있습니다.'}
+        </p>
+      )}
       <p className="text-xs text-muted-foreground">
         정보나루 ·{' '}
         {checkedAt
@@ -93,7 +118,17 @@ export function LibraryCard({
         ) : (
           <p className="flex-1 self-center text-xs text-muted-foreground">공식 사이트 정보 없음</p>
         )}
-        {directions && (
+        {pinned && status === 'unknown' ? (
+          <button
+            type="button"
+            onClick={pinned.onRetry}
+            className="flex items-center justify-center min-h-11 px-3 rounded-md text-sm font-medium
+                       bg-white border border-border text-muted-foreground
+                       hover:border-primary/40 hover:text-primary transition-colors"
+          >
+            다시 확인
+          </button>
+        ) : directions && (
           <a
             href={directions}
             target="_blank"

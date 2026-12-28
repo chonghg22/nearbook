@@ -7,7 +7,7 @@ import useSWR from 'swr'
 import { cn } from '@/lib/utils'
 import { NaverInteractiveMap } from '@/components/maps/naver-interactive-map'
 import { useLocationContext } from '@/lib/use-location-context'
-import { LocationBar } from '@/components/location-bar'
+import { districtOf } from '@/lib/location-state'
 import { publicApiJson } from '@/lib/public-api-client'
 import {
   nearbyLibrariesPath,
@@ -19,7 +19,7 @@ const fetcher = (path: string) => publicApiJson(path, parseHomeLibraries)
 const ignoreBoundsChange = () => {} // Home lists follow the chosen reference, not a viewport pan.
 
 export function LibrariesNearMe() {
-  const { location, isLoaded } = useLocationContext()
+  const { location, isSet, isLoaded } = useLocationContext()
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const path = nearbyLibrariesPath(location)
   const { data, error, isLoading, isValidating, mutate } = useSWR(isLoaded ? path : null, fetcher, {
@@ -36,11 +36,17 @@ export function LibrariesNearMe() {
     [location.lat, location.lng]
   )
 
+  const heading = !isSet || location.mode === 'gps'
+    ? '기준 위치 주변 도서관'
+    : location.mode === 'library' ? '내 도서관 주변 도서관' : '내 동네 주변 도서관'
+  const reference =
+    location.mode === 'region' && !districtOf(location) ? `${location.label} 중심 좌표` : location.label
+
   return (
     <section className="mx-auto max-w-7xl px-4 py-12">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-xl font-bold text-gray-900">
-          <MapPin className="h-5 w-5 text-primary" aria-hidden="true" /> 기준 위치 주변 도서관
+          <MapPin className="h-5 w-5 text-primary" aria-hidden="true" /> {heading}
         </h2>
         <Link
           href="/libraries"
@@ -49,10 +55,10 @@ export function LibrariesNearMe() {
           전체 도서관 <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       </div>
-      <LocationBar showDescription />
-      <p className="mb-5 mt-3 text-xs leading-5 text-gray-500">
-        기준 좌표 반경 5km 안의 가까운 도서관을 최대 12곳 표시합니다. 지도를 움직여도 기준 위치는
-        바뀌지 않습니다.
+      <p className="mb-5 text-xs leading-5 text-gray-500">
+        {isLoaded
+          ? `${reference} 반경 5km 안의 가까운 도서관을 최대 12곳 표시합니다.`
+          : '저장된 기준 위치를 확인하고 있습니다.'}
       </p>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_400px]">
         <div className="relative h-[360px] overflow-hidden rounded-2xl border border-gray-100 bg-gray-50 shadow-sm md:h-[480px]">
@@ -89,7 +95,7 @@ export function LibrariesNearMe() {
           ) : libraries.length === 0 ? (
             <div className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-500">
               <p>기준 좌표 반경 5km 안에 등록된 도서관이 없습니다.</p>
-              <p className="mt-2">지역·도서관 변경으로 다른 기준을 선택해 보세요.</p>
+              <p className="mt-2">위에서 다른 지역이나 도서관을 골라 보세요.</p>
             </div>
           ) : (
             <div className="space-y-3">
