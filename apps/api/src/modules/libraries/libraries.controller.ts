@@ -1,12 +1,16 @@
-import { Controller, Get, Param, Query, ParseIntPipe, DefaultValuePipe } from '@nestjs/common'
+import { Controller, Get, Header, Param, Query, ParseIntPipe, DefaultValuePipe } from '@nestjs/common'
 import { ApiTags, ApiOperation } from '@nestjs/swagger'
 import { LibrariesService } from './libraries.service'
+import { LibraryPopularService } from './library-popular.service'
 import { ListQueryDto } from './dto/list-query.dto'
 
 @ApiTags('libraries')
 @Controller('libraries')
 export class LibrariesController {
-  constructor(private readonly service: LibrariesService) {}
+  constructor(
+    private readonly service: LibrariesService,
+    private readonly popular: LibraryPopularService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: '도서관 목록 (페이지네이션 + 지역 필터 + 이름 검색)' })
@@ -76,11 +80,36 @@ export class LibrariesController {
     return this.service.getFeaturedNewArrivalLibraries(limit)
   }
 
+  @Get('popular-status')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: '도서관별 인기 순위 점검 (집계만)' })
+  async popularStatus() {
+    return { data: await this.popular.getStatus() }
+  }
+
   @Get(':id')
   @ApiOperation({ summary: '도서관 상세' })
   async getById(@Param('id', ParseIntPipe) id: number) {
     const data = await this.service.getById(id)
     return { data }
+  }
+
+  @Get(':id/popular')
+  @ApiOperation({ summary: '이 도서관의 인기 대출 순위. 확인되지 않은 순위는 빈 목록으로 답한다' })
+  async getLibraryPopular(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+  ) {
+    return { data: await this.popular.getPopular(id, limit) }
+  }
+
+  @Get(':id/regional-popular')
+  @ApiOperation({ summary: '같은 시군구 도서관들의 인기 순위 합계 (저장 자료만, 정보나루 호출 없음)' })
+  async getLibraryRegionalPopular(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+  ) {
+    return { data: await this.popular.getRegional(id, limit) }
   }
 
   @Get(':id/new-arrivals')

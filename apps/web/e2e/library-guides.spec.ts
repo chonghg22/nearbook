@@ -49,3 +49,12 @@ test('library detail never shows a national ranking as its own and offers a libr
   await page.getByRole('link', { name: /회귀 검증을 위한 책/ }).first().click()
   await expect(page.getByRole('article', { name: '이번 검색 도서관 검증 도서관' })).toBeVisible()
 })
+
+test('library detail shows a verified ranking of its own and jumps to it', async ({ page }) => {
+  await page.goto('/library/222001')
+  await expect(page).toHaveTitle(/소규모 지역 도서관 운영시간·휴관일·인기도서/)
+  await page.getByRole('link', { name: '인기도서 보기' }).click()
+  await expect(page.getByRole('heading', { name: /인기도서 TOP 1/ })).toBeInViewport()
+  await expect(page.locator('#library-popular a[href="/book/9791161571195"]')).toContainText('회귀 검증을 위한 책')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

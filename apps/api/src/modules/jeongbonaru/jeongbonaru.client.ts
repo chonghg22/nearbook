@@ -2,14 +2,23 @@ import { Injectable, Logger, OnModuleInit, ServiceUnavailableException } from '@
 import { ConfigService } from '@nestjs/config'
 import axios, { AxiosInstance, isAxiosError } from 'axios'
 import { AcquisitionScope, QuotaService } from '../quota/quota.service'
-import { ProviderCacheService, type CachedResponse, type ProviderCacheLease } from './provider-cache.service'
+import { PROVIDER_APP_ERROR, ProviderCacheService, type CachedResponse, type ProviderCacheLease } from './provider-cache.service'
 import { Priority, positiveInteger } from '../quota/quota-policy'
 
 type RequestOptions = { timeoutMs?: number; priority?: Priority; scope?: AcquisitionScope }
 export const bookMetadataParams = (isbn: string) => ({ isbn13: isbn, pageNo: 1, pageSize: 1 })
 const SHARED_TTL: Record<string, number> = {
   '/srchBooks': 900, '/usageAnalysisList': 86400, '/usageTrend': 21600, '/loanItemSrch': 21600,
+  '/loanItemSrchByLib': 21600,
 }
+/**
+ * Neither the 30-day loan pattern nor the all-time ranking moves much in a day. Keeping them longer leaves the
+ * daily detail budget for libraries not read yet. Pages show the date the data was really fetched.
+ */
+const LIBRARY_DETAIL_KST_DAYS = { '/usageTrend': 7, '/loanItemSrchByLib': 30 } as const
+/** Libraries the provider holds no data for answer with an error every day; ask them once a week. */
+const NO_DATA_RETRY_KST_DAYS = 7
+export type LibraryDetailEndpoint = keyof typeof LIBRARY_DETAIL_KST_DAYS
 
 @Injectable()
 export class JeongbonaruClient implements OnModuleInit {
@@ -37,8 +46,8 @@ export class JeongbonaruClient implements OnModuleInit {
    * `/loanItemSrch` is not accepted here: the provider documents it as the nationwide ranking,
    * without a `libCode` parameter, so its rows must never be presented as one library's ranking.
    */
-  getLibraryDetail<T>(endpoint: '/usageTrend', params: Record<string, unknown>) {
-    return this.request<CachedResponse<T>>(endpoint, params, { priority: 'LOW' }, true)
+  getLibraryDetail<T>(endpoint: LibraryDetailEndpoint, params: Record<string, unknown>) {
+    return this.request<CachedResponse<T>>(endpoint, params, { priority: 'LOW' }, LIBRARY_DETAIL_KST_DAYS[endpoint])
   }
 
   get<T>(
@@ -46,14 +55,15 @@ export class JeongbonaruClient implements OnModuleInit {
     params: Record<string, unknown> = {},
     options: RequestOptions = {}
   ): Promise<T> {
-    return this.request<T>(endpoint, params, options, false)
+    return this.request<T>(endpoint, params, options, 0)
   }
 
   private request<T>(
     endpoint: string,
     params: Record<string, unknown>,
     options: RequestOptions,
-    libraryDetail: boolean
+    /** KST days a library-detail response stays fresh; 0 for every other caller. */
+    detailDays: number
   ): Promise<T> {
     if (!/^\/[a-zA-Z][a-zA-Z0-9]*$/.test(endpoint))
       return Promise.reject(new Error('INVALID_PROVIDER_ENDPOINT'))
@@ -71,7 +81,7 @@ export class JeongbonaruClient implements OnModuleInit {
       endpoint,
       priority,
       timeoutMs, options.scope ?? 'refresh',
-      libraryDetail,
+      detailDays,
       Object.keys(safeParams)
         .sort()
         .map((name) => [name, safeParams[name]]),
@@ -80,9 +90,9 @@ export class JeongbonaruClient implements OnModuleInit {
     if (existing) return existing as Promise<T>
     const dispatch = (lease?: ProviderCacheLease) => this.dispatch<T>(endpoint, safeParams, priority,
       timeoutMs, options.scope ?? 'refresh', lease)
-    const lifetime = libraryDetail ? 'kst-day' : SHARED_TTL[endpoint]
+    const lifetime = detailDays ? { kstDays: detailDays, noDataRetryDays: NO_DATA_RETRY_KST_DAYS } : SHARED_TTL[endpoint]
     const request = lifetime
-      ? this.shared.get<T>(endpoint, safeParams, libraryDetail ? dispatch : () => dispatch(), lifetime)
+      ? this.shared.get<T>(endpoint, safeParams, detailDays ? dispatch : () => dispatch(), lifetime)
       : dispatch()
     // Bounded single-flight only, no new long-lived content/PII cache.
     if (this.inflight.size < 500) {
@@ -119,7 +129,7 @@ export class JeongbonaruClient implements OnModuleInit {
       if (appError) {
         statusCode = 422
         // Safe error only. Provider text may contain the URL/key and is never logged/returned.
-        throw new Error('JEONGBONARU_APP_ERROR')
+        throw new Error(PROVIDER_APP_ERROR)
       }
       if (SHARED_TTL[endpoint]) this.validateCacheable(endpoint, data, params)
       statusCode = 200
@@ -159,9 +169,19 @@ export class JeongbonaruClient implements OnModuleInit {
   private validateCacheable(endpoint: string, data: unknown, params: Record<string, unknown>) {
     const response = (data as { response?: Record<string, unknown> } | null)?.response
     if (!response || typeof response !== 'object') throw new Error('INVALID_PROVIDER_RESPONSE')
-    if (['/srchBooks', '/loanItemSrch'].includes(endpoint) && !Array.isArray(response.docs))
+    if (['/srchBooks', '/loanItemSrch', '/loanItemSrchByLib'].includes(endpoint) && !Array.isArray(response.docs))
       throw new Error('INVALID_PROVIDER_RESPONSE')
-    if (Array.isArray(response.docs) && response.docs.some((entry: { doc?: { bookname?: unknown; isbn13?: unknown } }) =>
+    // The provider names the library only when it really ranked by library.
+    if (endpoint === '/loanItemSrchByLib' && params.libCode != null &&
+      (typeof response.libNm !== 'string' || !response.libNm.trim()))
+      throw new Error('INVALID_PROVIDER_RESPONSE')
+    // One odd row must not hide a whole ranking: rows are checked again, one by one, when it is read.
+    const titled = (entry: { doc?: { bookname?: unknown } | null } | null) =>
+      ['string', 'number'].includes(typeof entry?.doc?.bookname) && !!String(entry!.doc!.bookname).trim()
+    if (endpoint === '/loanItemSrchByLib') {
+      const docs = response.docs as Array<{ doc?: { bookname?: unknown } | null } | null>
+      if (docs.length && !docs.some(titled)) throw new Error('INVALID_PROVIDER_RESPONSE')
+    } else if (Array.isArray(response.docs) && response.docs.some((entry: { doc?: { bookname?: unknown; isbn13?: unknown } }) =>
       typeof entry?.doc?.bookname !== 'string' || !entry.doc.bookname.trim() ||
       (endpoint === '/srchBooks' && params.isbn13 && entry.doc.isbn13 !== params.isbn13)))
       throw new Error('INVALID_PROVIDER_RESPONSE')

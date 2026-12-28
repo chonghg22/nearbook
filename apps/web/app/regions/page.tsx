@@ -11,7 +11,7 @@ export async function generateMetadata() {
     path: '/regions',
     title: '지역별 공공도서관',
     description:
-      '시도별 공공도서관 목록에서 주소와 이용 정보, 도서관별 신착 도서를 찾아보세요.',
+      '시도별 공공도서관 목록에서 도서관별 주소와 이용 정보를 찾아보세요.',
     index: !!directory?.length,
   })
 }
@@ -28,7 +28,7 @@ export default async function RegionsPage() {
       </nav>
       <h1 className="text-3xl font-bold">지역별 공공도서관</h1>
       <p className="mt-3 text-muted-foreground">
-        지역을 선택해 도서관 주소와 이용 정보, 신착 도서를 확인하세요. 우리동네책에 등록된
+        지역을 선택해 도서관 주소와 이용 정보를 확인하세요. 우리동네책에 등록된
         도서관을 기준으로 안내합니다.
       </p>
       <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

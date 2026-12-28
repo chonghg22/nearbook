@@ -8,22 +8,11 @@ describe('library detail API contract', () => {
   const getLibraryDetail = jest.fn()
   const client = { getLibraryDetail } as never
   const naru = new JeongbonaruService(client, {} as never)
-  const controller = new LibrariesController(new LibrariesService(naru, client, {} as never, {} as never))
+  const controller = new LibrariesController(
+    new LibrariesService(naru, {} as never), {} as never)
   const cacheInfo = { fetchedAt: '2026-12-01T02:00:00.000Z', stale: true }
 
   beforeEach(() => { getLibraryDetail.mockReset() })
-
-  it('has no per-library popularity route and never reads the national ranking for a library', async () => {
-    const proto = LibrariesController.prototype as unknown as Record<string, object>
-    const routes = Object.getOwnPropertyNames(proto).map((name) => Reflect.getMetadata('path', proto[name]))
-    expect(routes).toEqual(expect.arrayContaining([':id', ':id/new-arrivals', ':id/trends']))
-    // /loanItemSrch is nationwide, so every library would show the same list under its own name.
-    for (const path of [':id/popular', ':id/regional-popular', ':id/recent']) expect(routes).not.toContain(path)
-
-    getLibraryDetail.mockResolvedValue({ cacheInfo, response: { results: [] } })
-    for (const id of [141029, 124003]) await controller.getLibraryTrends(id)
-    expect(getLibraryDetail.mock.calls.map(([endpoint]) => endpoint)).toEqual(Array(4).fill('/usageTrend'))
-  })
 
   it('keeps the two trend series and cache metadata in the existing envelope', async () => {
     const hourlyCache = { ...cacheInfo, stale: false }
