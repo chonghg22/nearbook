@@ -5,11 +5,14 @@ export function PersonalLoadState({
   error,
   retry,
   next,
+  message,
 }: {
   loading: boolean
   error: unknown
   retry: () => void
   next: string
+  /** Replaces the general explanation when the caller knows more. */
+  message?: string | undefined
 }) {
   if (loading)
     return (
@@ -19,7 +22,9 @@ export function PersonalLoadState({
     )
   return (
     <div role="alert" className="rounded-xl border p-4">
-      <p className="text-sm">{personalErrorMessage(error)} 목록이 비었다는 뜻은 아닙니다.</p>
+      <p className="text-sm">
+        {message ?? `${personalErrorMessage(error)} 목록이 비었다는 뜻은 아닙니다.`}
+      </p>
       <div className="mt-3 flex flex-wrap gap-3">
         <button type="button" onClick={retry} className="rounded-full border px-4 py-2">
           다시 불러오기

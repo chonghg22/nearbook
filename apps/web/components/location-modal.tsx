@@ -67,6 +67,8 @@ export function LocationModal({
     data: libraryResults,
     error: libError,
     isLoading: libLoading,
+    isValidating: libValidating,
+    mutate: retryLibrarySearch,
   } = useSWR<{ data: LibrarySearchResult[] }>(
     isOpen && activeTab === 'library' && libraryQuery.trim().length >= 2
       ? `/libraries?q=${encodeURIComponent(libraryQuery.trim())}&limit=10`
@@ -288,9 +290,19 @@ export function LocationModal({
             {activeTab === 'library' && (
               <div className="flex flex-col gap-3">
                 {libError && (
-                  <p role="alert" className="text-sm text-red-600">
-                    도서관 검색을 불러오지 못했습니다. 검색 결과가 없다는 뜻은 아닙니다.
-                  </p>
+                  <div className="text-sm text-red-600">
+                    <p role="alert">
+                      도서관 검색을 불러오지 못했습니다. 검색 결과가 없다는 뜻은 아닙니다.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={libValidating}
+                      onClick={() => void retryLibrarySearch()}
+                      className="mt-2 min-h-11 rounded-lg border border-gray-200 px-4 font-medium text-gray-900 disabled:opacity-60"
+                    >
+                      {libValidating ? '다시 시도 중...' : '다시 시도'}
+                    </button>
+                  </div>
                 )}
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />

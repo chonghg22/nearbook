@@ -17,6 +17,7 @@ const config: Config = {
           subtle: '#F4F2EE',    // 카드 내부 구분 영역
           muted: '#EDEBE6',     // 비활성 영역
         },
+        background: '#FAF9F6',  // ui/ 구성 요소의 bg-background. canvas와 같은 색
 
         // 브랜드 — 앱 아이콘의 딥그린/민트 톤
         primary: {
@@ -62,7 +63,7 @@ const config: Config = {
       },
 
       fontFamily: {
-        sans: ['Pretendard', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+        sans: ['Pretendard Variable', 'Pretendard', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
         mono: ['JetBrains Mono', 'monospace'],
       },
 

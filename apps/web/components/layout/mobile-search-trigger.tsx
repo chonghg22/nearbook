@@ -28,11 +28,11 @@ export function MobileSearchTrigger() {
       </DialogTrigger>
       <DialogContent
         onEscapeKeyDown={(event) => {
-          // Radix observes Escape in capture phase, before the combobox closes its popup.
+          // Radix observes Escape in capture phase, before SearchBar closes suggestions or errors.
           if (
             event.isComposing ||
             (event.target instanceof HTMLInputElement &&
-              event.target.getAttribute('aria-expanded') === 'true')
+              event.target.getAttribute('data-search-consumes-escape') === 'true')
           )
             event.preventDefault()
         }}
