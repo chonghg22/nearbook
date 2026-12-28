@@ -58,12 +58,34 @@ function parseCenter(value) {
   return { lat, lng, zoom }
 }
 
+/**
+ * 동네 기준점: 다른 도서관들과의 거리 합이 가장 작은 실제 도서관의 좌표. 지도 중심과 내 동네 고르기가 함께 쓴다.
+ * 좌표 평균을 쓰면 넓은 시·군에서는 5km 안에 도서관이 하나도 없는 빈 곳이 기준이 될 수 있고,
+ * 좌표가 틀린 도서관 한 곳에 기준점이 끌려간다.
+ * @param {ReadonlyArray<{ lat: number, lng: number }>} rows @returns {{ lat: number, lng: number } | null}
+ */
+export function districtCenter(rows) {
+  /** @type {{ lat: number, lng: number } | null} */
+  let best = null
+  let bestTotal = Infinity
+  for (const row of rows) {
+    const scale = Math.cos((row.lat * Math.PI) / 180)
+    const total = rows.reduce(
+      (sum, other) => sum + Math.hypot(other.lat - row.lat, (other.lng - row.lng) * scale),
+      0
+    )
+    if (total < bestTotal) {
+      best = { lat: row.lat, lng: row.lng }
+      bestTotal = total
+    }
+  }
+  return best
+}
+
 /** @param {MapLibrary[]} libraries @param {string} [sigungu] @returns {MapCenter | null} */
 export function computeRegionCenter(libraries, sigungu) {
-  if (libraries.length === 0) return null
-  const lat = libraries.reduce((sum, library) => sum + library.lat, 0) / libraries.length
-  const lng = libraries.reduce((sum, library) => sum + library.lng, 0) / libraries.length
-  return { lat, lng, zoom: sigungu ? 13 : 11 }
+  const point = districtCenter(libraries)
+  return point && { ...point, zoom: sigungu ? 13 : 11 }
 }
 
 /**
