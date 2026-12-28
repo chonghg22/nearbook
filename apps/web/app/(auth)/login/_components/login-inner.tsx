@@ -39,7 +39,7 @@ export function LoginInner({ reviewLogin }: { reviewLogin: boolean }) {
           {errorMessage}
         </p>
       )}
-      <p className="text-xs text-gray-400 mt-6">검색·도서관 보기는 로그인 없이 사용 가능합니다</p>
+      <p className="text-xs text-gray-500 mt-6">검색·도서관 보기는 로그인 없이 사용 가능합니다</p>
       {reviewLogin && (
         <Link
           href={`/login/review?next=${encodeURIComponent(next)}`}

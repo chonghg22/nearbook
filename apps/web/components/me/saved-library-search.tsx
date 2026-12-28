@@ -62,7 +62,7 @@ export function SavedLibrarySearch({
           }}
           aria-label="등록할 도서관 이름"
           placeholder="도서관 이름 두 글자 이상"
-          className="min-w-0 flex-1 rounded-lg border px-3 py-2 text-base"
+          className="min-w-0 flex-1 rounded-lg border border-control px-3 py-2 text-base"
         />
         <button
           type="submit"

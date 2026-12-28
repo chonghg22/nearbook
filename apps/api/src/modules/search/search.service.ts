@@ -2,7 +2,6 @@ import { BadRequestException, Injectable, Logger, ServiceUnavailableException } 
 import { db, searchLogs, sql } from '@nearbook/db'
 import { LRUCache } from 'lru-cache'
 import { OramaIndexService } from './orama-index.service'
-import { AladdinFallbackService } from './aladdin-fallback.service'
 import { SearchQueryDto } from './dto/search-query.dto'
 import { SearchResultDto } from './dto/search-result.dto'
 import { isProfane } from '../../common/profanity/ko-profanity'
@@ -24,7 +23,6 @@ export class SearchService {
 
   constructor(
     private readonly orama: OramaIndexService,
-    private readonly aladdin: AladdinFallbackService,
     private readonly jeongbonaru: JeongbonaruService,
   ) {}
 
@@ -147,29 +145,19 @@ export class SearchService {
 
   private enrich(key: string, query: SearchQueryDto): void {
     if (this.enrichmentInFlight.has(key) || this.enrichmentState.has(key) || this.enrichmentInFlight.size >= 16) return
-    // Reserve the slot before invoking providers so simultaneous requests coalesce.
+    // Reserve the slot before invoking the provider so simultaneous requests coalesce.
     const task = Promise.resolve().then(async () => {
       let failed = false
-      const naru = async () => {
-        try {
-          if (query.searchType === 'isbn') {
-            const book = await this.jeongbonaru.getBookByIsbn(query.q)
-            if (book && book.isbn !== query.q) throw new Error('Invalid ISBN metadata')
-            if (book?.isbn === query.q) await this.orama.upsertMany([book])
-          } else {
-            const result = await this.jeongbonaru.searchAndCacheBooks(query.q, 1, 60, query.searchType)
-            if (result.items.length) await this.orama.upsertMany(result.items)
-          }
-        } catch { failed = true }
-      }
-      const aladdin = async () => {
-        if (query.searchType === 'isbn') return
-        try {
-          const books = await this.aladdin.searchAndCache(query.q, query.searchType)
-          if (books.length) await this.orama.upsertMany(books)
-        } catch { /* Secondary enrichment failure must not discard local results. */ }
-      }
-      await Promise.all([naru(), aladdin()])
+      try {
+        if (query.searchType === 'isbn') {
+          const book = await this.jeongbonaru.getBookByIsbn(query.q)
+          if (book && book.isbn !== query.q) throw new Error('Invalid ISBN metadata')
+          if (book?.isbn === query.q) await this.orama.upsertMany([book])
+        } else {
+          const result = await this.jeongbonaru.searchAndCacheBooks(query.q, 1, 60, query.searchType)
+          if (result.items.length) await this.orama.upsertMany(result.items)
+        }
+      } catch { failed = true }
       this.enrichmentState.set(key, { failed }, { ttl: failed ? 30_000 : 3600_000 })
     }).catch(() => {
       this.enrichmentState.set(key, { failed: true }, { ttl: 30_000 })

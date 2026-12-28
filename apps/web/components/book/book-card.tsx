@@ -40,7 +40,7 @@ export function BookCard({
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
-              <BookOpen className="w-5 h-5 text-muted-foreground/40" />
+              <BookOpen className="w-5 h-5 text-muted-foreground" />
             </div>
           )}
         </div>

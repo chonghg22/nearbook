@@ -33,7 +33,11 @@ export class JeongbonaruClient implements OnModuleInit {
     })
   }
 
-  getLibraryDetail<T>(endpoint: '/loanItemSrch' | '/usageTrend', params: Record<string, unknown>) {
+  /**
+   * `/loanItemSrch` is not accepted here: the provider documents it as the nationwide ranking,
+   * without a `libCode` parameter, so its rows must never be presented as one library's ranking.
+   */
+  getLibraryDetail<T>(endpoint: '/usageTrend', params: Record<string, unknown>) {
     return this.request<CachedResponse<T>>(endpoint, params, { priority: 'LOW' }, true)
   }
 

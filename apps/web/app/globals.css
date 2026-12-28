@@ -21,7 +21,7 @@
     --secondary-foreground: 20 9% 25%;
 
     --muted:         34 12% 90%;
-    --muted-foreground: 25 6% 47%;
+    --muted-foreground: 22 5% 41%;
 
     --accent:        34 15% 92%;
     --accent-foreground: 20 9% 11%;
@@ -64,6 +64,11 @@
   :where(a, button, select):focus-visible {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-gray-500;
   }
 
   /* 텍스트 선택 색 */

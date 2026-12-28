@@ -66,7 +66,7 @@ export default async function NoticesPage() {
                 href={`/notices/${n.id}`}
                 className="flex items-start gap-3 px-4 py-4 hover:bg-gray-50"
               >
-                {n.isPinned && <span className="mt-1 text-amber-500">📌</span>}
+                {n.isPinned && <span className="mt-1 text-amber-700">📌</span>}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     <span className={`px-2 py-0.5 rounded text-xs font-medium ${CATEGORY_COLOR[n.category]}`}>
@@ -76,7 +76,7 @@ export default async function NoticesPage() {
                   </div>
                   <p className="text-base font-medium text-gray-900 truncate">{n.title}</p>
                 </div>
-                <span className="text-gray-400">›</span>
+                <span className="text-gray-500">›</span>
               </Link>
             </li>
           ))}

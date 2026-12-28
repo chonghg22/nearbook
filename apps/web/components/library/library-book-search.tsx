@@ -63,7 +63,7 @@ export function LibraryBookSearch({ library }: Props) {
           onChange={(event) => setValue(event.target.value)}
           placeholder="책 제목이나 저자"
           enterKeyHint="search"
-          className="h-12 min-w-0 flex-1 rounded-xl border border-gray-300 px-4 text-base focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500"
+          className="h-12 min-w-0 flex-1 rounded-xl border border-control px-4 text-base focus:border-primary-550 focus:outline-none focus:ring-2 focus:ring-primary-550"
           onCompositionStart={() => { composing.current = true }}
           onCompositionEnd={() => { composing.current = false }}
         />
