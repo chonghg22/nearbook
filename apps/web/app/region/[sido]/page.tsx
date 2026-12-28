@@ -73,7 +73,7 @@ export default async function RegionPage({ params }: Props) {
               <p className="mt-2 text-sm text-muted-foreground">
                 {library.address || library.region}
               </p>
-              <p className="mt-3 text-sm text-primary-700">이용 정보·인기·신착 도서 보기 →</p>
+              <p className="mt-3 text-sm text-primary-700">이용 정보·신착 도서 보기 →</p>
             </Link>
           </li>
         ))}

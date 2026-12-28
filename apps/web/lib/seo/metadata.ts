@@ -4,7 +4,7 @@ import { toAbsoluteSiteUrl } from './site-url'
 
 export const SITE_NAME = '우리동네책'
 export const SITE_DESCRIPTION =
-  '전국 공공도서관에 있는 책을 검색하고, 우리 동네 도서관의 소장 여부와 인기·신착 도서를 확인하세요.'
+  '전국 공공도서관에 있는 책을 검색하고, 우리 동네 도서관의 소장 여부와 신착 도서, 전국 인기도서를 확인하세요.'
 
 /**
  * 루트 layout의 title template이 이미 "| 우리동네책"을 붙인다.

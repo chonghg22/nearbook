@@ -7,7 +7,6 @@ import { LocationMap } from '@/components/library/location-map'
 import { LibraryFavoriteButton } from '@/components/library/library-favorite-button'
 import { LibraryHours } from '@/components/library/library-hours'
 import { LibrarySiteLink } from '@/components/library/library-site-link'
-import { BookCard } from '@/components/book/book-card'
 import { serverApiJson } from '@/lib/server-api'
 import { parseLibraryList } from '@/lib/map-libraries.mjs'
 import { JsonLd } from '@/components/seo/json-ld'
@@ -17,12 +16,6 @@ import { splitRegion } from '@/lib/seo/region'
 import { fetchLibraryDetail, fetchOptionalDetail } from '@/lib/detail-data'
 import { CacheNote } from '@/components/cache-note'
 import { LibraryBookSearch } from '@/components/library/library-book-search'
-import {
-  RegionalPopularBooks,
-  parseRegionalPopular,
-  regionalHeading,
-} from '@/components/library/regional-popular-books'
-import { describeVolumes, groupBookVolumes } from '@/lib/book-series'
 import { buildLibraryMeta } from '@/lib/seo/library-metadata'
 
 export const revalidate = 0 // Keep detail errors out of the persistent page cache.
@@ -49,20 +42,12 @@ async function fetchNearbyLibraries(
 }
 
 /**
- * 인기·신착 목록. 메타데이터와 본문이 같은 렌더에서 한 번만 요청하도록 React cache로 묶는다.
- * null은 불러오지 못함, []는 자료 없음.
+ * 신착 목록. 메타데이터와 본문이 같은 렌더에서 한 번만 요청하도록 React cache로 묶는다.
+ * 도서관별 인기 순위는 아직 없다. 전국 순위를 이 도서관의 순위처럼 보여 주지 않는다.
  */
-const fetchLibraryLists = cache(async (id: string) => {
-  const [popularData, newArrivalData] = await Promise.all([
-    fetchOptionalDetail<any[]>(`/libraries/${id}/popular?limit=20`),
-    fetchOptionalDetail<any[]>(`/libraries/${id}/new-arrivals?limit=20`),
-  ])
-  return {
-    popularData,
-    newArrivalData,
-    popular: Array.isArray(popularData) ? popularData : [],
-    newArrivals: Array.isArray(newArrivalData) ? newArrivalData : [],
-  }
+const fetchNewArrivals = cache(async (id: string) => {
+  const data = await fetchOptionalDetail<any[]>(`/libraries/${id}/new-arrivals?limit=20`)
+  return Array.isArray(data) ? data : []
 })
 
 export async function generateMetadata({
@@ -71,14 +56,13 @@ export async function generateMetadata({
   params: Promise<{ id: string }>
 }): Promise<Metadata> {
   const { id } = await params
-  const lists = await fetchLibraryLists(id)
+  const newArrivals = await fetchNewArrivals(id)
   return buildDetailMetadata(() => fetchLibraryDetail(id), (lib) => {
     const meta = buildLibraryMeta({
       name: lib.name,
       address: lib.address,
       operatingHours: lib.operatingHours,
-      hasPopular: lists.popular.length > 0,
-      hasNewArrivals: lists.newArrivals.length > 0,
+      hasNewArrivals: newArrivals.length > 0,
     })
     return buildPageMetadata({ path: `/library/${id}`, ...meta })
   })
@@ -93,27 +77,12 @@ export default async function LibraryPage({
 
   const library = await fetchLibraryDetail(id)
   if (!library) notFound()
-  const [{ popularData, popular: rawPopular, newArrivals }, trendData] = await Promise.all([
-    fetchLibraryLists(id),
-    fetchOptionalDetail<any>(`/libraries/${id}/trends`),
-  ])
-  // 같은 책의 권차(예: 엉덩이 탐정 1~4권)는 가장 순위가 높은 권 하나로 묶는다.
-  const popular = groupBookVolumes(rawPopular)
-  const trends = trendData
   const region = splitRegion(library.region)
-  // 목록이 비었을 때만 같은 지역 인기도서를 가져온다. API는 저장된 캐시만 읽는다(정보나루 호출 없음).
-  const [nearbyLibraries, regional] = await Promise.all([
+  const [newArrivals, trends, nearbyLibraries] = await Promise.all([
+    fetchNewArrivals(id),
+    fetchOptionalDetail<any>(`/libraries/${id}/trends`),
     fetchNearbyLibraries(region, Number(library.id)),
-    popular.length === 0
-      ? fetchOptionalDetail<unknown>(`/libraries/${id}/regional-popular?limit=30`).then(parseRegionalPopular)
-      : Promise.resolve(null),
   ])
-  const showRegional = Boolean(regional && regional.books.length > 0)
-  const nextAction = popular.length > 0
-    ? { href: '#library-popular', label: '인기도서 보기' }
-    : showRegional && regional
-      ? { href: '#regional-popular', label: regional.scope === 'national' ? '전국 인기도서 보기' : '지역 인기도서 보기' }
-      : null
 
   return (
     <main className="min-h-screen bg-canvas">
@@ -168,26 +137,14 @@ export default async function LibraryPage({
               <LibraryBookSearch
                 library={{ id: Number(library.id), name: library.name, lat: library.lat ?? null, lng: library.lng ?? null }}
               />
-              {(library.homepage || nextAction) && (
-                <div className="grid grid-cols-2 gap-2">
-                  {nextAction && (
-                    <a
-                      href={nextAction.href}
-                      className="flex h-11 items-center justify-center whitespace-nowrap rounded-full border border-primary-200 bg-primary-50 px-3 text-[13px] font-semibold text-primary-800 transition-colors hover:bg-primary-100"
-                    >
-                      {nextAction.label}
-                    </a>
-                  )}
-                  {library.homepage && (
-                    <LibrarySiteLink
-                      href={library.homepage}
-                      libraryId={String(library.id)}
-                      className={`flex h-11 items-center justify-center whitespace-nowrap rounded-full border border-border bg-white px-3 text-[13px] font-semibold text-foreground transition-colors hover:border-primary-300 hover:text-primary-700 ${nextAction ? '' : 'col-span-2'}`}
-                    >
-                      도서관 홈페이지 ↗
-                    </LibrarySiteLink>
-                  )}
-                </div>
+              {library.homepage && (
+                <LibrarySiteLink
+                  href={library.homepage}
+                  libraryId={String(library.id)}
+                  className="flex h-11 items-center justify-center whitespace-nowrap rounded-full border border-border bg-white px-3 text-[13px] font-semibold text-foreground transition-colors hover:border-primary-300 hover:text-primary-700"
+                >
+                  도서관 홈페이지 ↗
+                </LibrarySiteLink>
               )}
             </div>
           </div>
@@ -200,66 +157,27 @@ export default async function LibraryPage({
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="space-y-12">
-            {/* 인기 대출 도서 */}
-            {popular.length > 0 ? (
-              <section id="library-popular" className="scroll-mt-20 rounded-[1.5rem] border border-border bg-white p-5 shadow-card md:p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-                    <span className="text-primary text-xl">🏆</span> 인기도서 TOP {Math.min(popular.length, 20)}
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 gap-3">
-                  {popular.map((book: any, i: number) => (
-                    <div key={book.isbn ?? i} className="relative">
-                      <div className="absolute -left-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-canvas-muted border border-border flex items-center justify-center text-[10px] font-bold text-muted-foreground z-10 shadow-sm">
-                        {i + 1}
-                      </div>
-                      <BookCard
-                        isbn={book.isbn}
-                        title={book.title}
-                        author={book.author}
-                        coverUrl={book.coverUrl}
-                        note={describeVolumes(book)}
-                      />
-                    </div>
-                  ))}
-                </div>
-                <CacheNote info={popular[0]?.cacheInfo} />
-              </section>
-            ) : (
-              <section aria-labelledby="library-empty-heading" className="rounded-[1.5rem] border border-border bg-white p-5 shadow-card md:p-6">
-                <h2 id="library-empty-heading" className="text-lg font-bold text-foreground">
-                  {library.name}에서 읽을 책 찾기
-                </h2>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                  {Array.isArray(popularData)
-                    ? '이 도서관의 인기 대출 순위 자료가 아직 없습니다.'
-                    : '이 도서관의 인기 대출 순위는 지금 준비 중입니다.'}{' '}
-                  위 검색창에서 읽고 싶은 책을 찾으면 이 도서관 기준으로 소장 여부를 확인할 수 있습니다.
-                </p>
-                <ul className="mt-4 flex flex-wrap gap-2 text-sm">
-                  {showRegional && regional && (
-                    <li>
-                      <a href="#regional-popular" className="inline-flex rounded-full border border-border bg-canvas-subtle px-4 py-2 font-medium text-foreground transition hover:border-primary-300 hover:text-primary-700">
-                        {regionalHeading(regional)} 보기
-                      </a>
-                    </li>
-                  )}
-                  <li>
-                    <Link href="/popular" className="inline-flex rounded-full border border-border bg-canvas-subtle px-4 py-2 font-medium text-foreground transition hover:border-primary-300 hover:text-primary-700">
-                      전체 인기도서
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/new-books" className="inline-flex rounded-full border border-border bg-canvas-subtle px-4 py-2 font-medium text-foreground transition hover:border-primary-300 hover:text-primary-700">
-                      새로 나온 책
-                    </Link>
-                  </li>
-                </ul>
-              </section>
-            )}
-
-            {showRegional && regional && <RegionalPopularBooks data={regional} libraryName={library.name} />}
+            {/* 이 도서관만의 인기 순위는 없으므로 전국 순위는 링크로만 안내한다. */}
+            <section aria-labelledby="library-find-heading" className="rounded-[1.5rem] border border-border bg-white p-5 shadow-card md:p-6">
+              <h2 id="library-find-heading" className="text-lg font-bold text-foreground">
+                {library.name}에서 읽을 책 찾기
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                위 검색창에서 읽고 싶은 책을 찾으면 이 도서관 기준으로 소장 여부를 확인할 수 있습니다.
+              </p>
+              <ul className="mt-4 flex flex-wrap gap-2 text-sm">
+                <li>
+                  <Link href="/popular" className="inline-flex rounded-full border border-border bg-canvas-subtle px-4 py-2 font-medium text-foreground transition hover:border-primary-300 hover:text-primary-700">
+                    전국 인기도서
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/new-books" className="inline-flex rounded-full border border-border bg-canvas-subtle px-4 py-2 font-medium text-foreground transition hover:border-primary-300 hover:text-primary-700">
+                    새로 나온 책
+                  </Link>
+                </li>
+              </ul>
+            </section>
 
             {/* 신착도서: 자료가 있을 때만 보여준다(대부분 도서관은 아직 신착 자료가 없다). */}
             {newArrivals.length > 0 && (
