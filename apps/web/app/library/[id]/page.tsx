@@ -189,7 +189,7 @@ export default async function LibraryPage({
                   <span className="text-primary text-xl">🏆</span> 인기도서 TOP {popular.length}
                 </h2>
                 <p className="mb-4 mt-1 text-sm leading-6 text-muted-foreground">
-                  정보나루에 모인 {library.name}의 전체 기간 대출 순위입니다.
+                  정보나루에 모인 {library.name}의 2014년 이후 대출 순위입니다.
                 </p>
                 <ol className="grid grid-cols-1 gap-3">
                   {popular.map((book, i) => (

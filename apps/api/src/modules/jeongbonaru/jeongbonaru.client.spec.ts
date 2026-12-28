@@ -109,7 +109,8 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     const second = client.getLibraryDetail('/usageTrend', { type: 'D', libCode: 123 })
     expect(second).toBe(first)
     await Promise.all([first, second])
-    expect(shared.get).toHaveBeenCalledWith('/usageTrend', params, expect.any(Function), { kstDays: 7 })
+    expect(shared.get).toHaveBeenCalledWith('/usageTrend', params, expect.any(Function),
+      { kstDays: 7, noDataRetryDays: 7 })
     expect(quota.acquire).toHaveBeenCalledTimes(1)
     expect(quota.acquire).toHaveBeenCalledWith('jeongbonaru', 'LOW', '/usageTrend', 'refresh', lease)
     expect(get).toHaveBeenCalledTimes(1)
@@ -165,7 +166,8 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     const docs = [{ doc: { bookname: 'fixture', isbn13: '9788936434120' } }]
     get.mockResolvedValue({ data: { response: { libNm: '이천시립도서관', docs } } })
     await expect(client.getLibraryDetail('/loanItemSrchByLib', params)).resolves.toMatchObject({ response: { docs } })
-    expect(shared.get).toHaveBeenCalledWith('/loanItemSrchByLib', params, expect.any(Function), { kstDays: 30 })
+    expect(shared.get).toHaveBeenCalledWith('/loanItemSrchByLib', params, expect.any(Function),
+      { kstDays: 30, noDataRetryDays: 7 })
     expect(get).toHaveBeenCalledWith('/loanItemSrchByLib', expect.objectContaining({
       params: { ...params, authKey: 'test-key-never-log', format: 'json' },
     }))
@@ -223,6 +225,15 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     await expect(missing.get('/usageTrend')).resolves.toEqual(payload)
     expect(quota.acquire).not.toHaveBeenCalled()
     expect(get).not.toHaveBeenCalled()
+  })
+  it('keeps a library ranking with odd rows but rejects one without a single title', async () => {
+    const answer = (docs: unknown[]) => {
+      get.mockResolvedValue({ data: { response: { libNm: '이천시립도서관', docs } } })
+      return client.get('/loanItemSrchByLib', { libCode: 141029 })
+    }
+    await expect(answer([{ doc: { bookname: 1984, isbn13: 9788936434120 } }, { doc: null }, null, {}])).resolves.toBeDefined()
+    await expect(answer([])).resolves.toBeDefined()
+    await expect(answer([{ doc: { bookname: ' ' } }, null, {}])).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
   })
   it('caps shared-cache transport below its cross-process lease even with a longer configured timeout', async () => {
     const longer = new JeongbonaruClient(new ConfigService({

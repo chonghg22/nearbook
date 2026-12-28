@@ -8,12 +8,14 @@ import type { JeongbonaruDocsResponse } from '../jeongbonaru/jeongbonaru.types'
 import { ProviderCacheService, type CacheInfo } from '../jeongbonaru/provider-cache.service'
 import { NotifyService } from '../notify/notify.service'
 import {
-  COMPARED_BOOKS, comparedIsbns, isSameList, judgeList, libraryPopularBooks, mergeRankings, MIN_BOOKS,
+  COMPARED_BOOKS, comparedIsbns, isSameLibraryName, isSameList, judgeList, libraryPopularBooks, mergeRankings, MIN_BOOKS,
   type LibraryPopularBook, type ListVerdict,
 } from './library-popular'
 
 const ENDPOINT = '/loanItemSrchByLib'
 const PAGE_SIZE = 50
+/** The earliest loans the provider covers. Sent explicitly because the page says "2014년 이후". */
+const START_DATE = '2014-01-01'
 /** Stored lists older than this neither vouch for other libraries nor feed a regional ranking. */
 const MAX_AGE_DAYS = 45
 const SNAPSHOT_TTL_MS = 10 * 60 * 1000
@@ -24,7 +26,7 @@ const REGIONAL_MIN_SHARE = 0.5
 const REGIONAL_MAX_LIBRARIES = 120
 const ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000
 
-const providerParams = (libCode: number) => ({ libCode, pageNo: 1, pageSize: PAGE_SIZE })
+const providerParams = (libCode: number) => ({ libCode, startDt: START_DATE, pageNo: 1, pageSize: PAGE_SIZE })
 
 /** `basis` lets the web tell this apart from older API versions that answered with the national list. */
 export type LibraryPopularResult = { basis: 'library'; books: LibraryPopularBook[]; cacheInfo?: CacheInfo }
@@ -36,7 +38,14 @@ export type RegionalPopularResult = {
   fetchedAt: string | null
   books: LibraryPopularBook[]
 }
-type Snapshot = { regions: Map<number, string>; lists: Map<number, ReadonlySet<string>>; national: ReadonlySet<string> }
+/** misnamed: the provider labelled the list with another library's name. */
+type Verdict = ListVerdict | 'misnamed'
+type Snapshot = {
+  libraries: Map<number, { name: string; region: string }>
+  lists: Map<number, ReadonlySet<string>>
+  misnamed: Set<number>
+  national: ReadonlySet<string>
+}
 
 /** One library's own loan ranking, shown only when it is demonstrably not a list every library gets. */
 @Injectable()
@@ -65,7 +74,7 @@ export class LibraryPopularService {
     try {
       snapshot = await this.getSnapshot()
       // Made-up ids must not spend the provider budget.
-      if (!snapshot.regions.has(libraryId)) return { basis: 'library', books: [] }
+      if (!snapshot.libraries.has(libraryId)) return { basis: 'library', books: [] }
       payload = await this.client.getLibraryDetail<JeongbonaruDocsResponse>(ENDPOINT, providerParams(libraryId))
     } catch (error) {
       if (error instanceof Error && error.message === 'INVALID_PROVIDER_RESPONSE') this.alert('format', libraryId)
@@ -74,8 +83,11 @@ export class LibraryPopularService {
     const books = libraryPopularBooks(payload)
     // Later libraries compare with this one right away instead of waiting for the next snapshot.
     snapshot.lists.set(libraryId, comparedIsbns(books.map((book) => book.isbn)))
+    if (isSameLibraryName(payload.response?.libNm, snapshot.libraries.get(libraryId)!.name)) snapshot.misnamed.delete(libraryId)
+    else snapshot.misnamed.add(libraryId)
     const verdict = this.judge(libraryId, snapshot)
-    if (verdict === 'national' || verdict === 'duplicate') this.alert(verdict, libraryId)
+    if (verdict === 'national' || verdict === 'duplicate' || verdict === 'misnamed') this.alert(verdict, libraryId)
+    else if (!books.length && payload.response?.docs?.length) this.alert('format', libraryId)
     return verdict === 'ok'
       ? { basis: 'library', books: books.slice(0, limit), cacheInfo: payload.cacheInfo }
       : { basis: 'library', books: [] }
@@ -106,20 +118,20 @@ export class LibraryPopularService {
     const memo = this.cache.get<Record<string, unknown>>(memoKey)
     if (memo) return memo
     const snapshot = await this.getSnapshot()
-    const counts: Record<ListVerdict, number> = { ok: 0, short: 0, unverified: 0, national: 0, duplicate: 0 }
+    const counts: Record<Verdict, number> = { ok: 0, short: 0, unverified: 0, national: 0, duplicate: 0, misnamed: 0 }
     for (const id of snapshot.lists.keys()) counts[this.judge(id, snapshot)]++
     const status = { enabled: true as const, checkedAt: new Date().toISOString(),
-      libraries: snapshot.regions.size, stored: snapshot.lists.size, ...counts }
+      libraries: snapshot.libraries.size, stored: snapshot.lists.size, ...counts }
     this.cache.set(memoKey, status, STATUS_TTL_MS)
     return status
   }
 
   private async buildRegional(libraryId: number): Promise<RegionalPopularResult | null> {
     const snapshot = await this.getSnapshot()
-    const region = snapshot.regions.get(libraryId)
+    const region = snapshot.libraries.get(libraryId)?.region
     // "경기도 이천시": a 시도-only or malformed region is too broad to call the neighbourhood.
     if (!region || region.split(/\s+/).length < 2) return null
-    const others = [...snapshot.regions].filter(([id, name]) => id !== libraryId && name === region).map(([id]) => id)
+    const others = [...snapshot.libraries].filter(([id, other]) => id !== libraryId && other.region === region).map(([id]) => id)
     const verified = others.filter((id) => this.judge(id, snapshot) === 'ok')
     if (verified.length < REGIONAL_MIN_LIBRARIES || verified.length < others.length * REGIONAL_MIN_SHARE) return null
     const stored = await this.shared.peekMany<JeongbonaruDocsResponse>(
@@ -134,9 +146,11 @@ export class LibraryPopularService {
     }
   }
 
-  private judge(libraryId: number, { lists, national }: Snapshot): ListVerdict {
-    const own = lists.get(libraryId) ?? new Set<string>()
-    return judgeList(own, national, [...lists.values()].filter((list) => list !== own))
+  private judge(libraryId: number, { lists, misnamed, national }: Snapshot): Verdict {
+    if (misnamed.has(libraryId)) return 'misnamed'
+    // Another library's list under this id says nothing about the libraries it is compared with.
+    const peers = [...lists].filter(([id]) => id !== libraryId && !misnamed.has(id)).map(([, list]) => list)
+    return judgeList(lists.get(libraryId) ?? new Set(), national, peers)
   }
 
   private getSnapshot(): Promise<Snapshot> {
@@ -149,30 +163,34 @@ export class LibraryPopularService {
   }
 
   private async loadSnapshot(): Promise<Snapshot> {
-    const rows = await db.select({ id: libraries.id, region: libraries.region }).from(libraries)
+    const rows = await db.select({ id: libraries.id, name: libraries.name, region: libraries.region }).from(libraries)
     const [stored, national] = await Promise.all([
       this.shared.peekTopIsbns(ENDPOINT, rows.map((row) => providerParams(row.id)), MAX_AGE_DAYS, COMPARED_BOOKS),
       this.curations.getLoanItemBooks(COMPARED_BOOKS),
     ])
     return {
-      regions: new Map(rows.map((row) => [row.id, String(row.region ?? '').trim()])),
+      libraries: new Map(rows.map((row) => [row.id, { name: row.name, region: String(row.region ?? '').trim() }])),
       lists: new Map(stored.map(({ index, isbns }) => [rows[index]!.id, comparedIsbns(isbns)])),
+      misnamed: new Set(stored.filter(({ index, libNm }) => !isSameLibraryName(libNm, rows[index]!.name))
+        .map(({ index }) => rows[index]!.id)),
       national: comparedIsbns(national.map((book) => book.isbn)),
     }
   }
 
-  private alert(reason: 'format' | 'national' | 'duplicate', libraryId: number) {
-    const seenKey = `library:popular-alert:${reason}:${libraryId}`
+  /** Once a day per reason, naming the first library it happened to; popular-status has the totals. */
+  private alert(reason: 'format' | 'national' | 'duplicate' | 'misnamed', libraryId: number) {
+    const seenKey = `library:popular-alert:${reason}`
     if (this.cache.get(seenKey)) return
     this.cache.set(seenKey, true, ALERT_COOLDOWN_MS)
     const description = {
       format: '정보나루 도서관별 인기대출 응답에 도서관 이름이나 목록이 없습니다.',
       national: '정보나루가 도서관별 순위 대신 전국 순위와 같은 목록을 보냈습니다.',
       duplicate: '서로 다른 도서관의 인기도서 목록이 같습니다.',
+      misnamed: '정보나루가 요청과 다른 도서관 이름으로 순위를 보냈습니다.',
     }[reason]
     this.logger.warn(`library popular hidden: reason=${reason} library=${libraryId}`)
     void this.notify.sendDiscord({
-      level: 'warn', title: '도서관 인기도서를 숨겼습니다', description: `${description} (도서관 ${libraryId})`,
+      level: 'warn', title: '도서관 인기도서를 숨겼습니다', description: `${description} (도서관 ${libraryId}부터, 전체 수는 /libraries/popular-status)`,
       cooldownKey: `library-popular:${reason}`, cooldownMs: ALERT_COOLDOWN_MS,
     }).catch(() => {})
   }

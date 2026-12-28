@@ -1,21 +1,22 @@
-const mockRows: Array<{ id: number; region: string }> = []
+const mockRows: Array<{ id: number; name: string; region: string }> = []
 jest.mock('@nearbook/db', () => ({
   db: { select: () => ({ from: async () => mockRows }) },
-  libraries: { id: 'id', region: 'region' },
+  libraries: { id: 'id', name: 'name', region: 'region' },
 }))
 
 import { Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { CacheService } from '../../common/cache.service'
 import { LibrariesController } from './libraries.controller'
-import { comparedIsbns, isSameList, judgeList, libraryPopularBooks, mergeRankings } from './library-popular'
+import { comparedIsbns, isSameLibraryName, isSameList, judgeList, libraryPopularBooks, mergeRankings } from './library-popular'
 import { LibraryPopularService } from './library-popular.service'
 
 const isbn = (n: number) => `979${String(n).padStart(10, '0')}`
 /** `count` books numbered from `start`: lists with far-apart starts share nothing. */
 const range = (start: number, count = 30) => Array.from({ length: count }, (_, i) => isbn(start + i))
-const payload = (isbns: string[]) => ({
-  response: { libNm: 'fixture', docs: isbns.map((isbn13) => ({ doc: { isbn13, bookname: `book ${isbn13}`, authors: 'A' } })) },
+const nameOf = (id: number) => `이천시립가나${id}도서관`
+const payload = (isbns: string[], libNm = 'fixture') => ({
+  response: { libNm, docs: isbns.map((isbn13) => ({ doc: { isbn13, bookname: `book ${isbn13}`, authors: 'A' } })) },
   cacheInfo: { fetchedAt: '2026-12-28T01:00:00.000Z', stale: false },
 })
 const national = range(1)
@@ -53,6 +54,37 @@ describe('library ranking checks', () => {
     ])
   })
 
+  it('reads numbers as text and never throws on other types', () => {
+    const doc = (value: unknown) => ({ doc: value })
+    const docs = [null, doc(null), doc('text'), doc({ isbn13: '', bookname: 'x' }), doc({ isbn13: null, bookname: 'x' }),
+      doc({ isbn13: {}, bookname: 'x' }), doc({ isbn13: isbn(3), bookname: ['x'] }), doc({ isbn13: isbn(4), bookname: true }),
+      doc({ isbn13: Number(isbn(1)), bookname: 1984, authors: 7, publisher: {}, bookImageURL: 5 }),
+      doc({ isbn13: ` ${isbn(2)} `, bookname: 'Two', authors: ['A'], publisher: ' P ', bookImageURL: 'https://example.test/2.jpg' })]
+    expect(libraryPopularBooks({ response: { docs } } as never)).toEqual([
+      { isbn: isbn(1), title: '1984', author: '7', publisher: null, coverUrl: null },
+      { isbn: isbn(2), title: 'Two', author: null, publisher: 'P', coverUrl: 'https://example.test/2.jpg' },
+    ])
+    for (const response of [undefined, null, {}, { docs: null }, { docs: {} }, { docs: 'x' }])
+      expect(libraryPopularBooks({ response } as never)).toEqual([])
+    expect([...comparedIsbns(['', '1', ` ${isbn(1)}`, isbn(1), isbn(2)])]).toEqual([isbn(1), isbn(2)])
+  })
+
+  it.each([
+    ['이천 시립 도서관', '이천시립도서관'], ['광주광역시 무등도서관', '광주광역시립무등도서관'],
+    ['논현문화마루도서관', '논현문화마루도서관(분관)'], ['정독도서관', '서울특별시교육청정독도서관'],
+    ['ＬＨ 작은도서관', 'LH작은도서관'], ['꿈도서관', '꿈 도서관'], [365, '365'],
+  ])('accepts %p as the name of %p', (answered, expected) => {
+    expect(isSameLibraryName(answered, expected)).toBe(true)
+  })
+
+  it.each([
+    ['광주광역시립무등도서관', '이천시립도서관'], ['광주광역시립사직도서관', '광주광역시립무등도서관'],
+    ['이천시립청미도서관', '이천시립효양도서관'], ['도서관', '이천시립도서관'], ['시립도서관', '이천시립도서관'],
+    ['', '이천시립도서관'], [' ', ''], [null, '이천시립도서관'], [{}, '이천시립도서관'],
+  ])('refuses %p as the name of %p', (answered, expected) => {
+    expect(isSameLibraryName(answered, expected)).toBe(false)
+  })
+
   it('merges by number of libraries, then by average place', () => {
     const books = (...ns: number[]) => libraryPopularBooks(payload(ns.map(isbn)) as never)
     // 2 and 3 are on two lists (tie on average place, first seen first); 4 and 9 lead their only list.
@@ -65,6 +97,8 @@ describe('LibraryPopularService', () => {
   /** What the provider answers per library, and which of those are already stored. */
   let provider: Map<number, string[]>
   let stored: Set<number>
+  /** Libraries the provider labels with another name than ours. */
+  let labels: Map<number, string>
   const getLibraryDetail = jest.fn()
   const peekTopIsbns = jest.fn()
   const peekMany = jest.fn()
@@ -79,14 +113,16 @@ describe('LibraryPopularService', () => {
   beforeEach(() => {
     jest.resetAllMocks()
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
-    mockRows.splice(0, Infinity, ...[1, 2, 3, 4, 5].map((id) => ({ id, region: '경기도 이천시' })), { id: 9, region: '부산광역시' })
+    mockRows.splice(0, Infinity, ...[1, 2, 3, 4, 5].map((id) => ({ id, name: nameOf(id), region: '경기도 이천시' })), { id: 9, name: nameOf(9), region: '부산광역시' })
     provider = new Map([1, 2, 3, 4, 5].map((id) => [id, range(id * 100)]))
     stored = new Set()
-    getLibraryDetail.mockImplementation(async (_endpoint, { libCode }) => { stored.add(libCode); return payload(provider.get(libCode) ?? []) })
+    labels = new Map()
+    const answer = (id: number) => payload(provider.get(id) ?? [], labels.get(id) ?? nameOf(id))
+    getLibraryDetail.mockImplementation(async (_endpoint, { libCode }) => { stored.add(libCode); return answer(libCode) })
     peekTopIsbns.mockImplementation(async (_endpoint, params: Array<{ libCode: number }>, _age, top: number) =>
-      params.flatMap(({ libCode }, index) => stored.has(libCode) ? [{ index, isbns: provider.get(libCode)!.slice(0, top) }] : []))
+      params.flatMap(({ libCode }, index) => stored.has(libCode) ? [{ index, libNm: labels.get(libCode) ?? nameOf(libCode), isbns: provider.get(libCode)!.slice(0, top) }] : []))
     peekMany.mockImplementation(async (_endpoint, params: Array<{ libCode: number }>) =>
-      params.flatMap(({ libCode }, index) => stored.has(libCode) ? [{ index, value: payload(provider.get(libCode)!) }] : []))
+      params.flatMap(({ libCode }, index) => stored.has(libCode) ? [{ index, value: answer(libCode) }] : []))
     getLoanItemBooks.mockResolvedValue(national.slice(0, 20).map((value) => ({ isbn: value, title: value })))
     sendDiscord.mockResolvedValue({ sent: false })
   })
@@ -111,7 +147,7 @@ describe('LibraryPopularService', () => {
       books: range(300, 20).map((value) => ({ isbn: value, title: `book ${value}`, author: 'A', publisher: null, coverUrl: null })),
     })
     expect(await shown(service, 1)).toEqual(range(100, 20))
-    expect(getLibraryDetail.mock.calls[0]).toEqual(['/loanItemSrchByLib', { libCode: 1, pageNo: 1, pageSize: 50 }])
+    expect(getLibraryDetail.mock.calls[0]).toEqual(['/loanItemSrchByLib', { libCode: 1, startDt: '2014-01-01', pageNo: 1, pageSize: 50 }])
     expect(sendDiscord).not.toHaveBeenCalled()
   })
 
@@ -122,7 +158,7 @@ describe('LibraryPopularService', () => {
     expect(await shown(service, 1)).toEqual([])
     expect(await shown(service, 2)).toEqual([])
     await shown(service, 1)
-    expect(sendDiscord.mock.calls.map(([alert]) => alert.cooldownKey)).toEqual(['library-popular:national', 'library-popular:national'])
+    expect(sendDiscord.mock.calls.map(([alert]) => alert.cooldownKey)).toEqual(['library-popular:national'])
     expect(await shown(service, 3)).toEqual(range(300, 20))
   })
 
@@ -135,6 +171,34 @@ describe('LibraryPopularService', () => {
     expect(await shown(service, 1)).toEqual([])
     expect(sendDiscord).toHaveBeenCalledWith(expect.objectContaining({ level: 'warn', cooldownKey: 'library-popular:duplicate' }))
     expect(await service.getStatus()).toMatchObject({ enabled: true, libraries: 6, stored: 4, ok: 2, duplicate: 2, national: 0 })
+  })
+
+  it('hides and reports a list labelled with another library, without letting it count against others', async () => {
+    stored = new Set([1, 3, 4])
+    provider.set(2, provider.get(1)!); labels.set(2, nameOf(1).replace('1', '일'))
+    const service = make()
+    expect(await shown(service, 2)).toEqual([])
+    expect(sendDiscord.mock.calls.map(([alert]) => alert.cooldownKey)).toEqual(['library-popular:misnamed'])
+    expect(await shown(service, 1)).toEqual(range(100, 20)) // its own list is not a "duplicate" of the mislabelled copy
+    expect(await service.getStatus()).toMatchObject({ stored: 4, ok: 3, misnamed: 1, duplicate: 0 })
+    expect(await make().getStatus()).toMatchObject({ stored: 4, ok: 3, misnamed: 1 }) // also when read back from storage
+  })
+
+  it('warns once a day per reason however many libraries are affected', async () => {
+    stored = new Set([1, 2, 3, 4, 5])
+    for (const id of [1, 2, 3]) provider.set(id, national)
+    provider.set(5, provider.get(4)!)
+    const warn = jest.spyOn(Logger.prototype, 'warn')
+    const service = make()
+    for (const id of [1, 2, 3, 4, 5, 1]) expect(await shown(service, id)).toEqual([])
+    expect(sendDiscord.mock.calls.map(([alert]) => alert.cooldownKey)).toEqual(['library-popular:national', 'library-popular:duplicate'])
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+
+  it('answers with an empty list and a warning, not an error, when no row can be read', async () => {
+    getLibraryDetail.mockResolvedValue({ response: { libNm: nameOf(1), docs: [{ doc: { isbn13: {}, bookname: 'x' } }, null] } })
+    await expect(make().getPopular(1)).resolves.toEqual({ basis: 'library', books: [] })
+    expect(sendDiscord).toHaveBeenCalledWith(expect.objectContaining({ cooldownKey: 'library-popular:format' }))
   })
 
   it('answers 503 on outages, reports an unexpected format, and spends nothing on unknown ids', async () => {
@@ -174,7 +238,7 @@ describe('LibraryPopularService', () => {
     expect(peekMany).not.toHaveBeenCalled()
 
     for (const id of [2, 3, 4]) provider.set(id, range(id * 100))
-    mockRows.push(...[11, 12, 13, 14].map((id) => ({ id, region: '경기도 이천시' }))) // 3 of 8 neighbours
+    mockRows.push(...[11, 12, 13, 14].map((id) => ({ id, name: nameOf(id), region: '경기도 이천시' }))) // 3 of 8 neighbours
     stored = new Set([2, 3, 4])
     expect(await make().getRegional(1)).toMatchObject({ scope: 'none' })
     expect(await make().getRegional(9)).toMatchObject({ scope: 'none' })

@@ -167,34 +167,77 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     }
   })
 
-  it('leaves the second half of the dedicated detail budget to libraries with nothing stored', async () => {
-    const reserved = new QuotaService(librarySettings(4)) // two calls may refresh stored data
+  it('refreshes stored patterns up to the whole dedicated detail budget', async () => {
+    const reserved = new QuotaService(librarySettings(3))
     const fetch = jest.fn().mockResolvedValue({ response: { results: ['fixture'] } })
-    const spent = (count: number) => db.execute(sql`INSERT INTO nearbook.api_usage
-      (provider, endpoint, status_code, acquisition_scope, created_at)
-      SELECT 'jeongbonaru', '/usageTrend', 200, 'library_detail', ${midnight} AT TIME ZONE 'UTC'
-      FROM generate_series(1, ${count}::int)`)
-    const expire = () => db.execute(sql`UPDATE nearbook.provider_response_cache
-      SET fetched_at = ${midnight} - interval '1 second'`)
-    await detail(1, fetch, reserved)
+    for (const libCode of [1, 2, 3]) await detail(libCode, fetch, reserved)
     await db.execute(sql`TRUNCATE nearbook.api_usage`)
-    await spent(1)
-    await expire()
-    await expect(detail(1, fetch, reserved)).resolves.toMatchObject({ cacheInfo: { stale: false } })
-    expect(fetch).toHaveBeenCalledTimes(2)
+    await db.execute(sql`UPDATE nearbook.provider_response_cache SET fetched_at = ${midnight} - interval '1 second'`)
+    for (const libCode of [1, 2, 3])
+      await expect(detail(libCode, fetch, reserved)).resolves.toMatchObject({ cacheInfo: { stale: false } })
+    expect(fetch).toHaveBeenCalledTimes(6)
+  })
 
-    await expire() // two are spent now, so the stored library waits and the empty one is fetched
-    await expect(detail(1, fetch, reserved)).resolves.toMatchObject({
-      response: { results: ['fixture'] }, cacheInfo: { stale: true },
-    })
-    expect(fetch).toHaveBeenCalledTimes(2)
-    await expect(detail(2, fetch, reserved)).resolves.toMatchObject({ cacheInfo: { stale: false } })
-    expect(fetch).toHaveBeenCalledTimes(3)
-    // The refused refresh reserved nothing and may try again after the usual 30 seconds.
-    expect((await reserved.getStatus()).budgets.libraryDetail).toMatchObject({ called: 3, limit: 4 })
-    expect(await db.execute(sql`SELECT retry_after <= statement_timestamp() + interval '30 seconds' AS soon
-      FROM nearbook.provider_response_cache WHERE cache_key = ${cache().key('/usageTrend', { libCode: 1, type: 'D' })}`))
-      .toEqual([{ soon: true }])
+  it('asks a library without data again after seven KST days, but only while others are answered', async () => {
+    const config = librarySettings(20)
+    const reserved = new QuotaService(config)
+    const get = jest.fn()
+    const create = jest.spyOn(axios, 'create').mockReturnValue({ get } as never)
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
+    const noData = { data: { response: { error: 'fixture: no data' } } }
+    const answered = (minutesAgo: number, status = 200) => db.execute(sql`INSERT INTO nearbook.api_usage
+      (provider, endpoint, status_code, acquisition_scope, created_at) VALUES ('jeongbonaru', '/usageTrend', ${status},
+        'library_detail', statement_timestamp() AT TIME ZONE 'UTC' - ${minutesAgo} * interval '1 minute')`)
+    try {
+      const client = new JeongbonaruClient(config, reserved, cache())
+      client.onModuleInit()
+      const trend = (libCode: number) => client.getLibraryDetail('/usageTrend', { libCode, type: 'D' })
+      /** Days until the key may be asked again, counted from today's KST midnight. */
+      const wait = async (libCode: number) => (await db.execute(sql`SELECT
+        round(extract(epoch FROM retry_after - ${midnight}) / 86400)::int AS days FROM nearbook.provider_response_cache
+        WHERE cache_key = ${cache().key('/usageTrend', { libCode, type: 'D' })}`))[0]!.days
+      const fresh = () => db.execute(sql`TRUNCATE nearbook.api_usage`)
+
+      // An error for everyone (bad key, provider limit) looks the same, so without a recent answer: tomorrow.
+      await answered(11); await answered(1, 422)
+      get.mockResolvedValueOnce(noData)
+      await expect(trend(1)).rejects.toThrow('JEONGBONARU_APP_ERROR')
+      expect(await wait(1)).toBe(1)
+
+      await fresh(); await answered(2)
+      get.mockResolvedValueOnce(noData)
+      await expect(trend(2)).rejects.toThrow('JEONGBONARU_APP_ERROR')
+      expect(await wait(2)).toBe(7)
+      await expect(trend(2)).rejects.toMatchObject({ status: 503 })
+      expect(get).toHaveBeenCalledTimes(2)
+
+      // Timeouts and 5xx keep the next-day retry.
+      get.mockRejectedValueOnce(new AxiosError('fixture timeout', 'ECONNABORTED'))
+      await expect(trend(3)).rejects.toThrow('fixture timeout')
+      expect(await wait(3)).toBe(1)
+      await fresh(); await answered(2)
+      get.mockRejectedValueOnce(Object.assign(new AxiosError('fixture 500'), { response: { status: 500 } }))
+      await expect(trend(4)).rejects.toThrow('fixture 500')
+      expect(await wait(4)).toBe(1)
+
+      // A library that had data keeps showing it and is asked again tomorrow.
+      get.mockResolvedValueOnce({ data: { response: { results: [] } } })
+      await trend(5)
+      await db.execute(sql`UPDATE nearbook.provider_response_cache SET fetched_at = ${midnight} - interval '8 days'
+        WHERE payload IS NOT NULL`)
+      await fresh(); await answered(2)
+      get.mockResolvedValueOnce(noData)
+      await expect(trend(5)).resolves.toMatchObject({ cacheInfo: { stale: true } })
+      expect(await wait(5)).toBe(1)
+
+      // Once the week is over the key is asked again and can fill.
+      await db.execute(sql`UPDATE nearbook.provider_response_cache SET retry_after = ${midnight}`)
+      get.mockResolvedValueOnce({ data: { response: { results: [] } } })
+      await expect(trend(2)).resolves.toMatchObject({ cacheInfo: { stale: false } })
+    } finally {
+      create.mockRestore()
+      warned.mockRestore()
+    }
   })
 
   it.each([0, 4])('counts library rankings as detail for the daily and per-minute limits (configured %i)', async (configured) => {
@@ -230,19 +273,19 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     const doc = (isbn13: string) => ({ doc: { isbn13, bookname: isbn13 } })
     const store = (endpoint: string, libCode: number, payload: object) => cache().get(endpoint, { libCode }, async () => payload, 60)
     await store('/loanItemSrch', 1, { response: { docs: [doc('national')] } })
-    await store('/loanItemSrchByLib', 2, { response: { docs: ['a', 'b', 'c'].map(doc) } })
-    await store('/loanItemSrchByLib', 3, { response: { docs: [] } })
+    await store('/loanItemSrchByLib', 2, { response: { libNm: 'two', docs: ['a', 'b', 'c'].map(doc) } })
+    await store('/loanItemSrchByLib', 3, { response: { docs: [{ doc: { isbn13: 1 } }, { doc: { isbn13: '' } }] } })
     await store('/loanItemSrchByLib', 4, { response: {} })
     await store('/loanItemSrchByLib', 5, { response: { docs: [doc('old')] } })
     await db.execute(sql`UPDATE nearbook.provider_response_cache SET fetched_at = now() - interval '46 days'
       WHERE cache_key = ${cache().key('/loanItemSrchByLib', { libCode: 5 })}`)
     const params = [1, 2, 3, 4, 5, 6].map((libCode) => ({ libCode }))
     expect(await cache().peekTopIsbns('/loanItemSrchByLib', params, 45, 2)).toEqual([
-      { index: 1, isbns: ['a', 'b'] }, { index: 2, isbns: [] }, { index: 3, isbns: [] },
+      { index: 1, libNm: 'two', isbns: ['a', 'b'] }, { index: 2, libNm: null, isbns: ['1'] }, { index: 3, libNm: null, isbns: [] },
     ])
     const full = await cache().peekMany<{ response: { docs: unknown[] } }>('/loanItemSrchByLib', params, 45)
     expect(full.map(({ index, value }) => [index, value.response.docs?.length, value.cacheInfo?.stale]))
-      .toEqual([[1, 3, false], [2, 0, false], [3, undefined, false]])
+      .toEqual([[1, 3, false], [2, 2, false], [3, undefined, false]])
     expect(await db.execute(sql`SELECT count(*)::int AS rows, count(lease_token)::int AS leases
       FROM nearbook.provider_response_cache`)).toEqual([{ rows: 5, leases: 0 }])
     await expect(cache().peekTopIsbns('/loanItemSrchByLib', [], 45, 2)).resolves.toEqual([])

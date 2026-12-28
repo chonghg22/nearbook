@@ -109,7 +109,7 @@ describe('library page with verified rankings', () => {
     const icheon = await open('141029')
     expect(icheon.metadata.title).toBe('이천시립도서관 운영시간·휴관일·인기도서')
     expect(icheon.html.replace(/<!-- -->/g, '')).toContain('인기도서 TOP 2')
-    expect(icheon.html).toContain('전체 기간 대출 순위')
+    expect(icheon.html).toContain('2014년 이후 대출 순위입니다.')
     expect(icheon.html).toContain('2·4권 함께 인기')
     expect(icheon.html).toContain('href="#library-popular"')
     expect(icheon.html).not.toContain('무등에서 많이 읽은 책')

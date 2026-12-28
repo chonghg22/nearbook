@@ -1,11 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { db, apiUsage, eq, sql } from '@nearbook/db'
-import { admitLibraryDetail, libraryDetailStored, type ProviderCacheLease } from '../jeongbonaru/provider-cache.service'
+import { admitLibraryDetail, type ProviderCacheLease } from '../jeongbonaru/provider-cache.service'
 import { QuotaAccountingUnavailableError, QuotaBlockedError } from './quota.errors'
 import {
-  acquisitionBudgets, AcquisitionScope, holdingsReleasedBy, legacyLibraryDetailDailyLimit, libraryDetailRefreshLimit, Priority,
-  quotaMode, quotaPolicy, REFRESH_FAMILY, scopeLimit,
+  acquisitionBudgets, AcquisitionScope, holdingsReleasedBy, legacyLibraryDetailDailyLimit, Priority, quotaMode, quotaPolicy,
+  REFRESH_FAMILY, scopeLimit,
 } from './quota-policy'
 export type { AcquisitionScope, Priority, QuotaMode } from './quota-policy'
 
@@ -58,8 +58,6 @@ export class QuotaService {
         AND endpoint IN ('/loanItemSrch', '/loanItemSrchByLib', '/usageTrend')
         AND created_at >= LEAST(${dayStart}, ${lastMinute}) AND created_at <= ${nowUtc}
     )` : sql`false`
-    const refreshesStored = libraryDetailLease && dedicatedDetail ? libraryDetailStored(libraryDetailLease) : sql`false`
-    const storedLimit = libraryDetailRefreshLimit(scopes.library_detail)
     try {
       return await db.transaction(
         async (tx) => {
@@ -74,8 +72,7 @@ export class QuotaService {
             SELECT count(*)::int AS called,
               count(*) FILTER (WHERE acquisition_scope = ${reservationScope ?? null})::int AS scoped_called,
               count(*) FILTER (WHERE acquisition_scope IN ('refresh', 'backfill', 'curation_new'))::int AS refresh_called,
-              ${libraryDetailBlocked} AS library_detail_blocked,
-              ${refreshesStored} AS refreshes_stored
+              ${libraryDetailBlocked} AS library_detail_blocked
             FROM nearbook.api_usage
             WHERE provider = ${provider} AND cached_hit = false
               AND created_at >= ${dayStart} AND created_at < ${dayStart} + interval '1 day'
@@ -83,7 +80,6 @@ export class QuotaService {
             SELECT 1 FROM usage WHERE called < ${budget} AND scoped_called < ${scopedBudget}
               AND (NOT ${refreshScope} OR refresh_called < ${scopes.refresh})
               AND NOT library_detail_blocked
-              AND NOT (refreshes_stored AND scoped_called >= ${storedLimit})
           ), ${libraryDetailLease ? sql`admitted AS (${admitLibraryDetail(libraryDetailLease)}),` : sql``}
           reservation AS (
             INSERT INTO nearbook.api_usage (provider, endpoint, status_code, cached_hit, created_at, acquisition_scope)
@@ -99,8 +95,7 @@ export class QuotaService {
             throw new QuotaAccountingUnavailableError()
           if (row.id === null || row.id === undefined) {
             const scopeExhausted = Number(row.scoped_called) >= scopedBudget ||
-              (refreshScope && Number(row.refresh_called) >= scopes.refresh) || row.library_detail_blocked === true ||
-              (row.refreshes_stored === true && Number(row.scoped_called) >= storedLimit)
+              (refreshScope && Number(row.refresh_called) >= scopes.refresh) || row.library_detail_blocked === true
             if (libraryDetailLease && !scopeExhausted && called < budget)
               throw new QuotaAccountingUnavailableError()
             throw new QuotaBlockedError(

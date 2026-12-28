@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleInit, ServiceUnavailableException } from '@
 import { ConfigService } from '@nestjs/config'
 import axios, { AxiosInstance, isAxiosError } from 'axios'
 import { AcquisitionScope, QuotaService } from '../quota/quota.service'
-import { ProviderCacheService, type CachedResponse, type ProviderCacheLease } from './provider-cache.service'
+import { PROVIDER_APP_ERROR, ProviderCacheService, type CachedResponse, type ProviderCacheLease } from './provider-cache.service'
 import { Priority, positiveInteger } from '../quota/quota-policy'
 
 type RequestOptions = { timeoutMs?: number; priority?: Priority; scope?: AcquisitionScope }
@@ -16,6 +16,8 @@ const SHARED_TTL: Record<string, number> = {
  * daily detail budget for libraries not read yet. Pages show the date the data was really fetched.
  */
 const LIBRARY_DETAIL_KST_DAYS = { '/usageTrend': 7, '/loanItemSrchByLib': 30 } as const
+/** Libraries the provider holds no data for answer with an error every day; ask them once a week. */
+const NO_DATA_RETRY_KST_DAYS = 7
 export type LibraryDetailEndpoint = keyof typeof LIBRARY_DETAIL_KST_DAYS
 
 @Injectable()
@@ -88,7 +90,7 @@ export class JeongbonaruClient implements OnModuleInit {
     if (existing) return existing as Promise<T>
     const dispatch = (lease?: ProviderCacheLease) => this.dispatch<T>(endpoint, safeParams, priority,
       timeoutMs, options.scope ?? 'refresh', lease)
-    const lifetime = detailDays ? { kstDays: detailDays } : SHARED_TTL[endpoint]
+    const lifetime = detailDays ? { kstDays: detailDays, noDataRetryDays: NO_DATA_RETRY_KST_DAYS } : SHARED_TTL[endpoint]
     const request = lifetime
       ? this.shared.get<T>(endpoint, safeParams, detailDays ? dispatch : () => dispatch(), lifetime)
       : dispatch()
@@ -127,7 +129,7 @@ export class JeongbonaruClient implements OnModuleInit {
       if (appError) {
         statusCode = 422
         // Safe error only. Provider text may contain the URL/key and is never logged/returned.
-        throw new Error('JEONGBONARU_APP_ERROR')
+        throw new Error(PROVIDER_APP_ERROR)
       }
       if (SHARED_TTL[endpoint]) this.validateCacheable(endpoint, data, params)
       statusCode = 200
@@ -173,7 +175,13 @@ export class JeongbonaruClient implements OnModuleInit {
     if (endpoint === '/loanItemSrchByLib' && params.libCode != null &&
       (typeof response.libNm !== 'string' || !response.libNm.trim()))
       throw new Error('INVALID_PROVIDER_RESPONSE')
-    if (Array.isArray(response.docs) && response.docs.some((entry: { doc?: { bookname?: unknown; isbn13?: unknown } }) =>
+    // One odd row must not hide a whole ranking: rows are checked again, one by one, when it is read.
+    const titled = (entry: { doc?: { bookname?: unknown } | null } | null) =>
+      ['string', 'number'].includes(typeof entry?.doc?.bookname) && !!String(entry!.doc!.bookname).trim()
+    if (endpoint === '/loanItemSrchByLib') {
+      const docs = response.docs as Array<{ doc?: { bookname?: unknown } | null } | null>
+      if (docs.length && !docs.some(titled)) throw new Error('INVALID_PROVIDER_RESPONSE')
+    } else if (Array.isArray(response.docs) && response.docs.some((entry: { doc?: { bookname?: unknown; isbn13?: unknown } }) =>
       typeof entry?.doc?.bookname !== 'string' || !entry.doc.bookname.trim() ||
       (endpoint === '/srchBooks' && params.isbn13 && entry.doc.isbn13 !== params.isbn13)))
       throw new Error('INVALID_PROVIDER_RESPONSE')

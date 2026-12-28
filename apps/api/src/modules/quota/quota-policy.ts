@@ -79,14 +79,6 @@ export function legacyLibraryDetailDailyLimit(b: Pick<AcquisitionBudgets, 'regul
 }
 
 /**
- * Part of the dedicated detail budget that may refresh data already stored. Once the day's detail calls
- * reach it, only libraries with nothing stored are fetched; the others keep showing their stored data.
- */
-export function libraryDetailRefreshLimit(limit: number) {
-  return Math.ceil(limit / 2)
-}
-
-/**
  * Holdings are released linearly through the KST day: by the end of hour h, at most
  * ceil(limit * (h + 1) / 24) may have been spent. Unused releases carry forward, so a quiet
  * night leaves more for the day, while a night-time burst (bots, one heavy user) can never
