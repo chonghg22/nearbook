@@ -10,12 +10,14 @@ import {
   and,
   db,
   eq,
+  inArray,
   libraries,
   libraryCards,
   notificationPreferences,
   pushSubscriptions,
   sql,
 } from '@nearbook/db'
+import { regionSpellings } from '@nearbook/shared-types'
 import { AuthService } from '../auth/auth.service'
 import { UpdatePrefDto } from './dto/update-pref.dto'
 
@@ -306,7 +308,7 @@ export class NotificationsService {
         libraryName: libraries.name,
       })
       .from(libraries)
-      .where(eq(libraries.region, region))
+      .where(inArray(libraries.region, regionSpellings(region)))
       .limit(1)
 
     return regionalLibrary ?? null

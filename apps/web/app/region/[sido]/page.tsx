@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { buildPageMetadata } from '@/lib/seo/metadata'
-import { REGION_DEFINITIONS, regionDescription } from '@/lib/seo/region-directory'
+import { REGIONS } from '@nearbook/shared-types'
+import { regionDescription } from '@/lib/seo/region-directory'
 import { getRegionDirectory } from '@/lib/seo/region-directory-server'
 import { buildLibraryListJsonLd } from '@/lib/seo/json-ld'
 import { JsonLd } from '@/components/seo/json-ld'
@@ -12,7 +13,7 @@ type Props = { params: Promise<{ sido: string }> }
 
 export async function generateMetadata({ params }: Props) {
   const { sido } = await params
-  const known = REGION_DEFINITIONS.some((region) => region.slug === sido)
+  const known = REGIONS.some((region) => region.slug === sido)
   const region = known
     ? (await getRegionDirectory())?.find((entry) => entry.slug === sido)
     : undefined
@@ -26,7 +27,7 @@ export async function generateMetadata({ params }: Props) {
 
 export default async function RegionPage({ params }: Props) {
   const { sido } = await params
-  if (!REGION_DEFINITIONS.some((region) => region.slug === sido)) notFound()
+  if (!REGIONS.some((region) => region.slug === sido)) notFound()
   const directory = await getRegionDirectory()
   if (directory === null) return <RegionUnavailable />
   const region = directory.find((entry) => entry.slug === sido)
@@ -56,7 +57,7 @@ export default async function RegionPage({ params }: Props) {
         <span className="mx-2">›</span>
         {region.name}
       </nav>
-      <h1 className="text-3xl font-bold">{region.name} 공공도서관</h1>
+      <h1 className="text-3xl font-bold [overflow-wrap:anywhere]">{region.name} 공공도서관</h1>
       <p className="mt-3 text-muted-foreground">{description}</p>
       <p className="mt-2 text-sm text-muted-foreground">
         우리동네책 등록 목록 기준이며 지역 내 모든 도서관을 뜻하지 않습니다. 방문 전 각 도서관의

@@ -1,3 +1,4 @@
+import { regionDisplay } from '@nearbook/shared-types'
 import { BookCard } from '@/components/book/book-card'
 import { CacheNote } from '@/components/cache-note'
 import { describeVolumes, groupBookVolumes } from '@/lib/book-series'
@@ -7,6 +8,7 @@ const SHOWN = 10
 
 export function RegionalPopularBooks({ data, libraryName }: { data: RegionalPopular; libraryName: string }) {
   const books = groupBookVolumes(data.books).slice(0, SHOWN)
+  const place = regionDisplay(data.regionLabel)
   return (
     <section
       id="regional-popular"
@@ -14,10 +16,10 @@ export function RegionalPopularBooks({ data, libraryName }: { data: RegionalPopu
       className="scroll-mt-20 rounded-[1.5rem] border border-border bg-white p-5 shadow-card md:p-6"
     >
       <h2 id="regional-popular-heading" className="flex items-center gap-2 text-lg font-bold text-foreground">
-        <span className="text-xl text-primary">📚</span> {data.regionLabel} 도서관 인기도서
+        <span className="text-xl text-primary">📚</span> {place} 도서관 인기도서
       </h2>
       <p className="mb-4 mt-1 text-sm leading-6 text-muted-foreground">
-        {data.regionLabel}의 다른 도서관 {data.libraryCount}곳에서 많이 빌려 간 책입니다. {libraryName} 소장 여부는 책을 눌러 확인하세요.
+        {place}의 다른 도서관 {data.libraryCount}곳에서 많이 빌려 간 책입니다. {libraryName} 소장 여부는 책을 눌러 확인하세요.
       </p>
       <ol className="grid grid-cols-1 gap-3">
         {books.map((book, index) => (

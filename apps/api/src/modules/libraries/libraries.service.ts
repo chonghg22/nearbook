@@ -1,8 +1,10 @@
 import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
-import { db, libraries, sql, eq, and, gte, lte, ilike, asc } from '@nearbook/db'
+import { db, libraries, sql, eq, and, or, gte, lte, ilike, asc } from '@nearbook/db'
+import { changedRegionScope, regionOfRow } from '@nearbook/shared-types'
 import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
 import { HomeCurationsService } from '../home-curations/home-curations.service'
 import { featuredNewArrivalsQuery } from './featured-new-arrivals.query'
+import { regionNameQuery } from './region-name-query'
 import { holdingFailure, holdingSummary, unknownHolding } from './holding-observation'
 import type { HoldingObservation, HoldingsResult, NearbyHolding } from '@nearbook/shared-types'
 
@@ -14,6 +16,9 @@ export type HoldingLookupOptions = { cacheOnly?: boolean; preferredLibraryId?: n
 /** Nearby candidates per lookup; the web contract rejects more. */
 const MAX_HOLDING_CANDIDATES = 30
 const MAX_OWNERSHIP_CHECKS = 10
+
+/** 이름이 바뀐 지역은 넉넉히 읽은 뒤 changedRegionScope의 규칙으로 고른다. */
+const inRegions = (prefixes: string[]) => or(...prefixes.map((prefix) => ilike(libraries.region, `${prefix}%`)))
 
 @Injectable()
 export class LibrariesService {
@@ -83,7 +88,7 @@ export class LibrariesService {
     // The monthly holding index only prioritizes candidates; absence is not proof of nonownership.
     let prioritized = nearLibs
     const nearest = nearby[0] ?? preferred
-    const regionCode = this.getRegionCode(String(nearest?.region ?? nearest?.address ?? ''))
+    const regionCode = regionOfRow(nearest ?? {})?.code
     if (regionCode) {
       try {
         const indexed = await this.jeongbonaru.getLibrariesByBook(isbn, regionCode, 200, options)
@@ -152,6 +157,12 @@ export class LibrariesService {
   }
 
   async search(q: string, limit = 10) {
+    const regional = regionNameQuery(q)
+    if (regional) {
+      const rows = await this.rowsWhere(or(ilike(libraries.name, `%${q.trim()}%`),
+        and(inRegions(regional.prefixes), ilike(libraries.name, `%${regional.rest}%`))))
+      return { data: rows.filter((row) => regional.matches(row)).slice(0, limit) }
+    }
     const data = await db
       .select({
         id: libraries.id,
@@ -203,6 +214,8 @@ export class LibrariesService {
   }
 
   async findByRegion(region: string, limit = 50): Promise<{ data: any[] }> {
+    const changed = changedRegionScope(region)
+    if (changed) return { data: (await this.rowsWhere(inRegions(changed.prefixes))).filter(changed.includes).slice(0, limit) }
     const data = await db
       .select({
         id: libraries.id,
@@ -233,6 +246,8 @@ export class LibrariesService {
   }
 
   async findByRegionWithSigungu(sido: string, sigungu?: string): Promise<{ data: any[] }> {
+    const changed = changedRegionScope(sido, sigungu)
+    if (changed) return { data: (await this.rowsWhere(inRegions(changed.prefixes))).filter(changed.includes).slice(0, 200) }
     if (sigungu) {
       const data = await db
         .select({
@@ -276,24 +291,18 @@ export class LibrariesService {
     return { data }
   }
 
-  private getRegionCode(region: string) {
-    if (region.includes('서울')) return '11'
-    if (region.includes('부산')) return '21'
-    if (region.includes('대구')) return '22'
-    if (region.includes('인천')) return '23'
-    if (region.includes('광주')) return '24'
-    if (region.includes('대전')) return '25'
-    if (region.includes('울산')) return '26'
-    if (region.includes('세종')) return '29'
-    if (region.includes('경기')) return '31'
-    if (region.includes('강원')) return '32'
-    if (region.includes('충청북') || region.includes('충북')) return '33'
-    if (region.includes('충청남') || region.includes('충남')) return '34'
-    if (region.includes('전북')) return '35'
-    if (region.includes('전라남') || region.includes('전남')) return '36'
-    if (region.includes('경상북') || region.includes('경북')) return '37'
-    if (region.includes('경상남') || region.includes('경남')) return '38'
-    if (region.includes('제주')) return '39'
-    return null
+  private rowsWhere(where: ReturnType<typeof or>) {
+    return db
+      .select({
+        id: libraries.id,
+        name: libraries.name,
+        address: libraries.address,
+        region: libraries.region,
+        lat: libraries.lat,
+        lng: libraries.lng,
+      })
+      .from(libraries)
+      .where(where)
+      .orderBy(asc(libraries.name))
   }
 }

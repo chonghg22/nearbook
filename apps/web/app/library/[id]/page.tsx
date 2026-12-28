@@ -86,7 +86,7 @@ export default async function LibraryPage({
 
   const library = await fetchLibraryDetail(id)
   if (!library) notFound()
-  const region = splitRegion(library.region)
+  const region = splitRegion(library.region, library)
   const [ownPopular, newArrivals, trends, nearbyLibraries] = await Promise.all([
     fetchPopular(id),
     fetchNewArrivals(id),
@@ -133,7 +133,7 @@ export default async function LibraryPage({
                   <>
                     <span className="text-subtle-foreground">›</span>
                     <span className="text-muted-foreground">
-                      {[region.sido, region.sigungu].filter(Boolean).join(' ')}
+                      {[region.label, region.sigungu].filter(Boolean).join(' ')}
                     </span>
                   </>
                 )}
@@ -290,7 +290,7 @@ export default async function LibraryPage({
             {nearbyLibraries.length > 0 && region?.sigungu && (
               <section className="rounded-[1.5rem] border border-border bg-white p-5 shadow-card md:p-6">
                 <h2 className="mb-2 text-lg font-bold text-foreground flex items-center gap-2">
-                  <span className="text-primary text-xl">📍</span> {region.sido} {region.sigungu}의 다른 도서관
+                  <span className="text-primary text-xl">📍</span> {region.label} {region.sigungu}의 다른 도서관
                 </h2>
                 <p className="mb-4 text-sm text-muted-foreground">
                   {library.name}에 원하는 책이 없다면 같은 지역의 다른 도서관도 확인해 보세요.

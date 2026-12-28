@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo } from 'react'
 import Link from 'next/link'
+import { regionDisplay } from '@nearbook/shared-types'
 import { useMapLibraries } from '@/hooks/use-map-libraries'
 import { NaverInteractiveMap } from '@/components/maps/naver-interactive-map'
 import type { NaverBounds } from '@/hooks/use-naver-map'
@@ -68,7 +69,7 @@ export function LibrariesMapView() {
     [sido, sigungu, center],
   )
 
-  const regionLabel = sigungu ? `${sido} ${sigungu}` : sido
+  const regionLabel = regionDisplay(sigungu ? `${sido} ${sigungu}` : sido)
   const loadingMessage = regionLabel ? `${regionLabel} 도서관을 불러오는 중...` : '불러오는 중...'
   const emptyMessage = sido
     ? '선택한 지역에 등록된 도서관이 없습니다'
@@ -100,7 +101,7 @@ export function LibrariesMapView() {
           >
             <option value="">전체 시도</option>
             {SIDO_LIST.map((s) => (
-              <option key={s} value={s}>{s}</option>
+              <option key={s} value={s}>{regionDisplay(s)}</option>
             ))}
           </select>
 

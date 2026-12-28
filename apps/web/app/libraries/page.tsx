@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { LibrariesMapView } from './_components/libraries-map-view'
 import { SERVER_API_BASE_URL } from '@/lib/server-api'
 import { buildPageMetadata } from '@/lib/seo/metadata'
+import { currentDistricts, regionOf } from '@nearbook/shared-types'
 import { splitRegion } from '@/lib/seo/region'
 
 export const revalidate = 86400
@@ -64,20 +65,23 @@ async function fetchRegions(): Promise<string[]> {
 
 /** 시도별 시군구 목록으로 묶는다. 오염된 region 값은 splitRegion이 걸러낸다. */
 function groupRegions(regions: string[]) {
-  const grouped = new Map<string, Set<string>>()
+  const grouped = new Map<string, { label: string; districts: Set<string> }>()
 
   for (const region of regions) {
     const parsed = splitRegion(region)
     if (!parsed) continue
-    const sigunguSet = grouped.get(parsed.sido) ?? new Set<string>()
-    if (parsed.sigungu) sigunguSet.add(parsed.sigungu)
-    grouped.set(parsed.sido, sigunguSet)
+    const group = grouped.get(parsed.sido) ?? { label: parsed.label, districts: new Set<string>() }
+    const known = regionOf(region)
+    if (parsed.sigungu)
+      for (const name of known ? currentDistricts(known, parsed.sigungu) : [parsed.sigungu]) group.districts.add(name)
+    grouped.set(parsed.sido, group)
   }
 
   return Array.from(grouped.entries())
-    .map(([sido, sigunguSet]) => ({
+    .map(([sido, { label, districts }]) => ({
       sido,
-      sigungu: Array.from(sigunguSet).sort((a, b) => a.localeCompare(b, 'ko')),
+      label,
+      sigungu: Array.from(districts).sort((a, b) => a.localeCompare(b, 'ko')),
     }))
     .sort((a, b) => a.sido.localeCompare(b.sido, 'ko'))
 }
@@ -141,7 +145,7 @@ export default async function LibrariesPage() {
             {groupedRegions.map((group) => (
               <div key={group.sido} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
                 <dt className="font-semibold text-gray-900">
-                  {group.sido}
+                  {group.label}
                   {group.sigungu.length > 0 && (
                     <span className="ml-2 text-xs font-normal text-gray-500">
                       {group.sigungu.length}개 시군구

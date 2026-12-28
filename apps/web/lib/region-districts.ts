@@ -1,9 +1,12 @@
+import { changedRegionScope } from '@nearbook/shared-types'
+
 // 시도 → 시군구 매핑. /libraries 지도와 내 동네 고르기 창이 함께 쓴다.
+// 시도 이름은 저장된 동네와 API 요청에 쓰는 고정 값이므로 바꾸지 않는다. 화면에는 regionDisplay로 보여준다.
 export const REGION_MAP: Record<string, string[]> = {
   '서울특별시': ['강남구','강동구','강북구','강서구','관악구','광진구','구로구','금천구','노원구','도봉구','동대문구','동작구','마포구','서대문구','서초구','성동구','성북구','송파구','양천구','영등포구','용산구','은평구','종로구','중구','중랑구'],
   '부산광역시': ['강서구','금정구','기장군','남구','동구','동래구','부산진구','북구','사상구','사하구','서구','수영구','연제구','영도구','중구','해운대구'],
   '대구광역시': ['군위군','남구','달서구','달성군','동구','북구','서구','수성구','중구'],
-  '인천광역시': ['강화군','계양구','미추홀구','남동구','동구','부평구','서구','연수구','옹진군','중구'],
+  '인천광역시': ['강화군','검단구','계양구','남동구','미추홀구','부평구','서해구','연수구','영종구','옹진군','제물포구'],
   '광주광역시': ['광산구','남구','동구','북구','서구'],
   '대전광역시': ['대덕구','동구','서구','유성구','중구'],
   '울산광역시': ['남구','동구','북구','울주군','중구'],
@@ -23,10 +26,18 @@ type Point = { lat: number; lng: number }
 
 /**
  * by-region은 주소에 글자가 들어 있으면 모두 돌려준다("서구" → 달서구·강서구, "양주시" → 남양주시).
- * 주소의 낱말이 정확히 같은 도서관만 남긴다.
+ * 주소의 낱말이 정확히 같은 도서관만 남긴다. 이름이 바뀐 지역은 옛 주소도 함께 남긴다.
  */
-export function librariesInDistrict<T extends { address: string }>(rows: T[], sigungu: string): T[] {
-  return sigungu ? rows.filter((row) => row.address.split(/\s+/).includes(sigungu)) : rows
+export function librariesInDistrict<T extends { address: string; lat?: number; lng?: number }>(
+  rows: T[],
+  sigungu: string,
+  sido = ''
+): T[] {
+  if (!sigungu) return rows
+  const changed = changedRegionScope(sido, sigungu)
+  return rows.filter((row) =>
+    changed ? changed.includes(row) : row.address.split(/\s+/).includes(sigungu)
+  )
 }
 
 /**

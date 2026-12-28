@@ -38,7 +38,7 @@ export default async function RegionsPage() {
               href={`/region/${region.slug}`}
               className="block rounded-xl border border-border p-5 hover:border-primary-300"
             >
-              <h2 className="font-bold">{region.name}</h2>
+              <h2 className="font-bold [overflow-wrap:anywhere]">{region.name}</h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 공공도서관 {region.libraries.length}곳
               </p>
