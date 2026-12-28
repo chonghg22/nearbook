@@ -109,7 +109,7 @@ describe('library page with verified rankings', () => {
     const icheon = await open('141029')
     expect(icheon.metadata.title).toBe('이천시립도서관 운영시간·휴관일·인기도서')
     expect(icheon.html.replace(/<!-- -->/g, '')).toContain('인기도서 TOP 2')
-    expect(icheon.html).toContain('2014년 이후 대출 순위입니다.')
+    expect(icheon.html).not.toMatch(/빌려 간 책을 셌습니다|같은 번호로/)
     expect(icheon.html).toContain('2·4권 함께 인기')
     expect(icheon.html).toContain('href="#library-popular"')
     expect(icheon.html).not.toContain('무등에서 많이 읽은 책')
@@ -118,6 +118,33 @@ describe('library page with verified rankings', () => {
     expect(mudeung.metadata.title).toBe('광주광역시립무등도서관 운영시간·휴관일·인기도서·신착도서')
     expect(mudeung.html).toContain('무등에서 많이 읽은 책')
     expect(mudeung.html).not.toContain('이천에서 많이 읽은 책')
+  })
+
+  it('writes the period and tied places the provider reported, and never a wait notice for a list being renewed', async () => {
+    const ranked = (period: unknown, ranks: number[]) => {
+      const answer = own(...ranks.map((_, i) => `책 ${'가나다라마바'[i]}`))
+      return { ...answer, period, cacheInfo: { ...answer.cacheInfo, stale: true }, books: answer.books.map((book, i) => ({ ...book, rank: ranks[i] })) }
+    }
+    const section = async (popular: unknown) => {
+      serve({ popular })
+      const html = (await open('141029')).html.replace(/<!-- -->/g, '')
+      return html.slice(html.indexOf('id="library-popular"'), html.indexOf('</section>', html.indexOf('id="library-popular"')))
+    }
+    const numbers = (html: string) => [...html.matchAll(/shadow-sm">(\d+)<\/span>/g)].map((match) => Number(match[1]))
+
+    const tied = await section(ranked({ from: '2026-09-28', to: '2026-12-27' }, [1, 2, 2, 7, 7, 7]))
+    expect(tied).toContain('이천시립도서관의 대출 순위입니다. 2026년 9월 28일부터 12월 27일까지 빌려 간 책을 셌습니다. 순위가 같은 책은 같은 번호로 적었습니다.')
+    expect(numbers(tied)).toEqual([1, 2, 2, 4, 4, 4])
+    expect(tied).not.toContain('확인하기 어려워')
+    expect(tied).toContain('정보 확인: 2026. 12. 28.')
+
+    const unknown = await section(ranked(null, [1, 2, 3]))
+    expect(unknown).not.toMatch(/\d{4}년|셌습니다|같은 번호/)
+    expect(numbers(unknown)).toEqual([1, 2, 3])
+    const allTied = await section(ranked({ from: '2025-12-01', to: '2026-02-28' }, [1, 1, 1]))
+    expect(allTied).toContain('2025년 12월 1일부터 2026년 2월 28일까지')
+    expect(allTied).toContain('모두 같은 순위라 번호는 적지 않았습니다.')
+    expect(numbers(allTied)).toEqual([])
   })
 
   it('shows a regional ranking only when the library has none, without promising it in the title', async () => {

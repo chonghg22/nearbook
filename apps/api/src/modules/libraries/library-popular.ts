@@ -18,6 +18,8 @@ export type LibraryPopularBook = {
   author: string | null
   publisher: string | null
   coverUrl: string | null
+  /** The provider's place, shared by books borrowed equally often. Null in merged lists. */
+  rank: number | null
 }
 export type ListVerdict = 'ok' | 'short' | 'unverified' | 'national' | 'duplicate'
 
@@ -39,26 +41,37 @@ export function libraryPopularBooks(payload: JeongbonaruDocsResponse): LibraryPo
     if (!isIsbn(isbn) || !title || seen.has(isbn)) return []
     seen.add(isbn)
     const cover = text(doc?.bookImageURL)
+    const rank = Number(text(doc?.ranking))
     return [{
       isbn, title, author: text(doc?.authors) || null, publisher: text(doc?.publisher) || null,
       coverUrl: /^https?:\/\//i.test(cover) ? cover : null,
+      rank: Number.isInteger(rank) && rank > 0 ? rank : null,
     }]
   })
 }
 
-/** Lower-cased letters and digits only, without the words that say who runs the library. */
-const coreName = (name: string) => name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
-  .replace(/(특별자치|특별|광역)?[시도]립|[구군]립|공립|특별자치[시도]|(특별|광역)시|교육(지원)?청/g, '')
+export type RankingPeriod = { from: string; to: string | null }
 
-/**
- * Whether the provider's library name means the library that was asked for. Our names come from the same
- * provider, so they normally match exactly. Spacing, brackets, "시립" and a longer or shorter form are allowed.
- */
-export function isSameLibraryName(answered: unknown, expected: string): boolean {
-  const forms = (name: string) => [coreName(name), coreName(name.replace(/[([（［].*?[)\]）］]/g, ''))].filter(Boolean)
-  // "도서관" alone, or one letter more, is part of too many names to count as a shorter form.
-  const within = (part: string, whole: string) => part.replace('도서관', '').length > 1 && whole.includes(part)
-  return forms(text(answered)).some((a) => forms(expected).some((b) => a === b || within(a, b) || within(b, a)))
+function date(value: unknown): string | null {
+  const day = text(value)
+  // Date.parse accepts 02-30 in some engines, so compare what comes back.
+  const time = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T00:00:00Z`) : NaN
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day ? day : null
+}
+
+/** The loan period the provider says it used, which is not always the one it was asked for. */
+export function rankingPeriod(payload: JeongbonaruDocsResponse): RankingPeriod | null {
+  const from = date(payload.response?.request?.startDt)
+  const to = date(payload.response?.request?.endDt)
+  return from && !(to && to < from) ? { from, to } : null
+}
+
+/** The same day `months` months before `now` in Korea, or the last day of a shorter month. */
+export function kstMonthsAgo(months: number, now: Date): string {
+  const today = new Date(now.getTime() + 9 * 60 * 60 * 1000)
+  const [year, month] = [today.getUTCFullYear(), today.getUTCMonth() - months]
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(year, month, Math.min(today.getUTCDate(), lastDay))).toISOString().slice(0, 10)
 }
 
 /** The leading ISBNs of a list, in the form every comparison uses. */
@@ -98,7 +111,7 @@ export function mergeRankings(lists: LibraryPopularBook[][], limit: number): Lib
   for (const list of lists) {
     list.forEach((book, place) => {
       const entry = merged.get(book.isbn)
-      if (!entry) merged.set(book.isbn, { book, lists: 1, places: place })
+      if (!entry) merged.set(book.isbn, { book: { ...book, rank: null }, lists: 1, places: place })
       else {
         entry.lists++
         entry.places += place

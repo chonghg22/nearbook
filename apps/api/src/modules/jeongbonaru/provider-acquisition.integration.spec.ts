@@ -127,6 +127,63 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     expect((await reserved.getStatus()).budgets.libraryDetail).toMatchObject({ called: 3 })
   })
 
+  it('waits longer each time for a ranking that keeps failing, without counting refusals that cost nothing', async () => {
+    const reserved = quota(500)
+    const lifetime = { kstDays: 7, noDataRetryDays: 7, failureBackoffDays: 7, leaseSeconds: 55 }
+    const lease = jest.fn()
+    const ranking = (run: () => Promise<{ response: object }>, admit = true) =>
+      cache().get('/loanItemSrchByLib', { libCode: 1, months: 3 }, async (claim) => {
+        if (!admit) throw new Error('PROVIDER_PAUSED')
+        await reserved.acquire('jeongbonaru', 'LOW', '/loanItemSrchByLib', 'refresh', claim)
+        lease((await db.execute(sql`SELECT round(extract(epoch FROM lease_until - statement_timestamp()))::int AS seconds
+          FROM nearbook.provider_response_cache`))[0]!.seconds)
+        return run()
+      }, lifetime)
+    const timeout = () => Promise.reject(new Error('timeout'))
+    const state = async () => (await db.execute(sql`SELECT
+      round(extract(epoch FROM retry_after - ${midnight}) / 86400)::int AS days, expires_at IS NULL AS untouched
+      FROM nearbook.provider_response_cache`))[0]!
+    /** Moves the row into the past, as if `days` had gone by. */
+    const later = async (days: number) => {
+      await db.execute(sql`UPDATE nearbook.provider_response_cache SET retry_after = retry_after - ${days} * interval '1 day',
+        expires_at = expires_at - ${days} * interval '1 day'`)
+      await db.execute(sql`TRUNCATE nearbook.api_usage`)
+    }
+
+    await expect(ranking(timeout, false)).rejects.toThrow('PROVIDER_PAUSED')
+    expect((await state()).untouched).toBe(true) // the pause is not this library's failure
+    await db.execute(sql`UPDATE nearbook.provider_response_cache SET retry_after = '-infinity'`)
+
+    const waits: unknown[] = []
+    for (let i = 0; i < 6; i++) {
+      await expect(ranking(timeout)).rejects.toThrow('timeout')
+      const { days } = await state()
+      waits.push(days)
+      await expect(ranking(timeout)).rejects.toMatchObject({ status: 503 }) // nothing is spent before that day
+      await later(Number(days))
+    }
+    expect(waits).toEqual([1, 1, 2, 4, 7, 7])
+    expect(lease.mock.calls.flat()).toEqual([55, 55, 55, 55, 55, 55])
+
+    // It can still fill, and once it holds data a failed refresh is retried the next day.
+    await expect(ranking(async () => ({ response: { docs: [] } }))).resolves.toMatchObject({ cacheInfo: { stale: false } })
+    await db.execute(sql`UPDATE nearbook.provider_response_cache SET fetched_at = ${midnight} - interval '30 days'`)
+    await expect(ranking(timeout)).resolves.toMatchObject({ cacheInfo: { stale: true } })
+    expect((await state()).days).toBe(1)
+  })
+
+  it('reads a stored response with its freshness, without claiming it', async () => {
+    const params = { libCode: 1, months: 3 }
+    await expect(cache().peekStored('/loanItemSrchByLib', params, 7)).resolves.toBeUndefined()
+    await cache().get('/loanItemSrchByLib', params, async () => ({ response: { docs: [] } }), { kstDays: 7 })
+    await db.execute(sql`UPDATE nearbook.provider_response_cache SET fetched_at = ${midnight} - interval '6 days'`)
+    await expect(cache().peekStored('/loanItemSrchByLib', params, 7)).resolves.toMatchObject({ cacheInfo: { stale: false } })
+    await db.execute(sql`UPDATE nearbook.provider_response_cache SET fetched_at = ${midnight} - interval '6 days 1 second'`)
+    await expect(cache().peekStored('/loanItemSrchByLib', params, 7)).resolves.toMatchObject({ response: { docs: [] }, cacheInfo: { stale: true } })
+    await expect(cache().peekStored('/loanItemSrchByLib', { libCode: 1, months: 12 }, 7)).resolves.toBeUndefined()
+    expect(await db.execute(sql`SELECT lease_token FROM nearbook.provider_response_cache`)).toEqual([{ lease_token: null }])
+  })
+
   it('serves a stored loan pattern for seven KST days with its real fetch time and keeps the retry rule', async () => {
     const config = librarySettings(20)
     const reserved = new QuotaService(config)

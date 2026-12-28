@@ -12,10 +12,21 @@ const SHARED_TTL: Record<string, number> = {
   '/loanItemSrchByLib': 21600,
 }
 /**
- * Neither the 30-day loan pattern nor the all-time ranking moves much in a day. Keeping them longer leaves the
+ * Neither the 30-day loan pattern nor a three-month ranking moves much in a day. Keeping them longer leaves the
  * daily detail budget for libraries not read yet. Pages show the date the data was really fetched.
  */
-const LIBRARY_DETAIL_KST_DAYS = { '/usageTrend': 7, '/loanItemSrchByLib': 30 } as const
+const LIBRARY_DETAIL_KST_DAYS = { '/usageTrend': 7, '/loanItemSrchByLib': 7 } as const
+/**
+ * The provider took 27 seconds to rank one library's last three months. Nobody waits for this call and the
+ * three-per-minute guard keeps at most three open, so it may run longer than the others. The lease outlasts it.
+ */
+const SLOW_ENDPOINT = '/loanItemSrchByLib'
+const SLOW_TIMEOUT_MS = 45_000
+const SLOW_LEASE_SECONDS = 55
+/** After this many timeouts or server errors in a row, stop spending quota on the slow endpoint for a while. */
+const SLOW_FAILURES = 3
+const SLOW_PAUSE_MS = 30 * 60 * 1000
+const FAILURE_BACKOFF_KST_DAYS = 7
 /** Libraries the provider holds no data for answer with an error every day; ask them once a week. */
 const NO_DATA_RETRY_KST_DAYS = 7
 export type LibraryDetailEndpoint = keyof typeof LIBRARY_DETAIL_KST_DAYS
@@ -27,6 +38,8 @@ export class JeongbonaruClient implements OnModuleInit {
   private timeoutMs = 30000
   private authKey: string | undefined
   private readonly inflight = new Map<string, Promise<unknown>>()
+  private slowFailures = 0
+  private slowPausedUntil = 0
   constructor(
     private readonly config: ConfigService,
     private readonly quota: QuotaService,
@@ -46,8 +59,18 @@ export class JeongbonaruClient implements OnModuleInit {
    * `/loanItemSrch` is not accepted here: the provider documents it as the nationwide ranking,
    * without a `libCode` parameter, so its rows must never be presented as one library's ranking.
    */
-  getLibraryDetail<T>(endpoint: LibraryDetailEndpoint, params: Record<string, unknown>) {
-    return this.request<CachedResponse<T>>(endpoint, params, { priority: 'LOW' }, LIBRARY_DETAIL_KST_DAYS[endpoint])
+  getLibraryDetail<T>(
+    endpoint: LibraryDetailEndpoint,
+    params: Record<string, unknown>,
+    /** What the response is stored under, when that must not follow a parameter that changes every day. */
+    cacheParams: Record<string, unknown> = params
+  ) {
+    return this.request<CachedResponse<T>>(endpoint, params, { priority: 'LOW' }, LIBRARY_DETAIL_KST_DAYS[endpoint], cacheParams)
+  }
+
+  /** The stored response, stale or not, without ever calling the provider. */
+  peekLibraryDetail<T>(endpoint: LibraryDetailEndpoint, cacheParams: Record<string, unknown>) {
+    return this.shared.peekStored<T>(endpoint, cacheParams, LIBRARY_DETAIL_KST_DAYS[endpoint])
   }
 
   get<T>(
@@ -63,7 +86,8 @@ export class JeongbonaruClient implements OnModuleInit {
     params: Record<string, unknown>,
     options: RequestOptions,
     /** KST days a library-detail response stays fresh; 0 for every other caller. */
-    detailDays: number
+    detailDays: number,
+    cacheParams?: Record<string, unknown>
   ): Promise<T> {
     if (!/^\/[a-zA-Z][a-zA-Z0-9]*$/.test(endpoint))
       return Promise.reject(new Error('INVALID_PROVIDER_ENDPOINT'))
@@ -71,7 +95,8 @@ export class JeongbonaruClient implements OnModuleInit {
     if (priority !== 'HIGH' && priority !== 'LOW')
       return Promise.reject(new Error('INVALID_PROVIDER_PRIORITY'))
     // A shared-cache lease lasts 40s; transport must finish before another owner can take over.
-    const timeoutMs = Math.min(this.timeoutMs, positiveInteger(options.timeoutMs, this.timeoutMs),
+    const slow = detailDays > 0 && endpoint === SLOW_ENDPOINT
+    const timeoutMs = slow ? SLOW_TIMEOUT_MS : Math.min(this.timeoutMs, positiveInteger(options.timeoutMs, this.timeoutMs),
       SHARED_TTL[endpoint] ? 30000 : this.timeoutMs)
     // User-supplied proxy query params must not override the configured key or JSON envelope.
     const safeParams = { ...params }
@@ -90,9 +115,12 @@ export class JeongbonaruClient implements OnModuleInit {
     if (existing) return existing as Promise<T>
     const dispatch = (lease?: ProviderCacheLease) => this.dispatch<T>(endpoint, safeParams, priority,
       timeoutMs, options.scope ?? 'refresh', lease)
-    const lifetime = detailDays ? { kstDays: detailDays, noDataRetryDays: NO_DATA_RETRY_KST_DAYS } : SHARED_TTL[endpoint]
+    const lifetime = detailDays ? {
+      kstDays: detailDays, noDataRetryDays: NO_DATA_RETRY_KST_DAYS,
+      ...(slow ? { leaseSeconds: SLOW_LEASE_SECONDS, failureBackoffDays: FAILURE_BACKOFF_KST_DAYS } : {}),
+    } : SHARED_TTL[endpoint]
     const request = lifetime
-      ? this.shared.get<T>(endpoint, safeParams, detailDays ? dispatch : () => dispatch(), lifetime)
+      ? this.shared.get<T>(endpoint, cacheParams ?? safeParams, detailDays ? dispatch : () => dispatch(), lifetime)
       : dispatch()
     // Bounded single-flight only, no new long-lived content/PII cache.
     if (this.inflight.size < 500) {
@@ -115,6 +143,9 @@ export class JeongbonaruClient implements OnModuleInit {
     libraryDetailLease?: ProviderCacheLease
   ): Promise<T> {
     if (!this.authKey) throw new Error('PROVIDER_NOT_CONFIGURED')
+    const slow = !!libraryDetailLease && endpoint === SLOW_ENDPOINT
+    // Before the reservation: a paused endpoint costs no quota.
+    if (slow && Date.now() < this.slowPausedUntil) throw new Error('PROVIDER_PAUSED')
     const reservationId = libraryDetailLease
       ? await this.quota.acquire('jeongbonaru', priority, endpoint, scope, libraryDetailLease)
       : await this.quota.acquire('jeongbonaru', priority, endpoint, scope)
@@ -133,10 +164,16 @@ export class JeongbonaruClient implements OnModuleInit {
       }
       if (SHARED_TTL[endpoint]) this.validateCacheable(endpoint, data, params)
       statusCode = 200
+      if (slow) this.slowFailures = 0
       return data
     } catch (error) {
       if (isAxiosError(error)) statusCode = error.response?.status ?? 500
       this.logger.warn('provider request failed: ' + endpoint + ' status=' + statusCode)
+      // "No data" (422) is an answer about one library. Later calls that fail right after a pause start a new one.
+      if (slow && statusCode !== 422 && ++this.slowFailures >= SLOW_FAILURES) {
+        this.slowPausedUntil = Date.now() + SLOW_PAUSE_MS
+        this.logger.warn('provider endpoint paused: ' + endpoint)
+      }
       throw error
     } finally {
       // Budget is already durable. Outcome logging must not stall a successful provider response.
@@ -171,10 +208,13 @@ export class JeongbonaruClient implements OnModuleInit {
     if (!response || typeof response !== 'object') throw new Error('INVALID_PROVIDER_RESPONSE')
     if (['/srchBooks', '/loanItemSrch', '/loanItemSrchByLib'].includes(endpoint) && !Array.isArray(response.docs))
       throw new Error('INVALID_PROVIDER_RESPONSE')
-    // The provider names the library only when it really ranked by library.
-    if (endpoint === '/loanItemSrchByLib' && params.libCode != null &&
-      (typeof response.libNm !== 'string' || !response.libNm.trim()))
-      throw new Error('INVALID_PROVIDER_RESPONSE')
+    // The provider names the library only when it ranked by library, and repeats the code it used. The name
+    // itself may differ from ours: libraries get renamed.
+    if (endpoint === '/loanItemSrchByLib' && params.libCode != null) {
+      const answered = (response.request as { libCode?: unknown } | null | undefined)?.libCode
+      if (typeof response.libNm !== 'string' || !response.libNm.trim() || String(answered ?? '').trim() !== String(params.libCode))
+        throw new Error('INVALID_PROVIDER_RESPONSE')
+    }
     // One odd row must not hide a whole ranking: rows are checked again, one by one, when it is read.
     const titled = (entry: { doc?: { bookname?: unknown } | null } | null) =>
       ['string', 'number'].includes(typeof entry?.doc?.bookname) && !!String(entry!.doc!.bookname).trim()

@@ -24,7 +24,7 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     getStatus: jest.fn(),
     getLocalStatus: jest.fn(),
   }
-  const lease = { key: 'fixture-key', token: 'fixture-token' }
+  const lease = { key: 'fixture-key', token: 'fixture-token', seconds: 40 }
   const shared = {
     get: jest.fn((_endpoint: string, _params: unknown, dispatch: (claim: typeof lease) => Promise<unknown>) =>
       dispatch(lease)),
@@ -161,19 +161,66 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     await expect(client.get(endpoint as string)).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
     expect(quota.complete).toHaveBeenCalledWith(123, 500, expect.any(Number))
   })
-  it('keeps a library ranking for a month and accepts it only when the provider names the library', async () => {
+  it('accepts a library ranking only when the provider names a library and repeats the requested code', async () => {
     const params = { libCode: 141029, pageNo: 1, pageSize: 50 }
     const docs = [{ doc: { bookname: 'fixture', isbn13: '9788936434120' } }]
-    get.mockResolvedValue({ data: { response: { libNm: '이천시립도서관', docs } } })
+    const request = { libCode: '141029' }
+    get.mockResolvedValue({ data: { response: { request, libNm: '이름이 바뀐 도서관', docs } } })
     await expect(client.getLibraryDetail('/loanItemSrchByLib', params)).resolves.toMatchObject({ response: { docs } })
     expect(shared.get).toHaveBeenCalledWith('/loanItemSrchByLib', params, expect.any(Function),
-      { kstDays: 30, noDataRetryDays: 7 })
+      { kstDays: 7, noDataRetryDays: 7, leaseSeconds: 55, failureBackoffDays: 7 })
     expect(get).toHaveBeenCalledWith('/loanItemSrchByLib', expect.objectContaining({
       params: { ...params, authKey: 'test-key-never-log', format: 'json' },
     }))
-    for (const libNm of [undefined, ' ']) {
-      get.mockResolvedValue({ data: { response: { libNm, docs } } })
+    for (const answer of [{ request }, { request, libNm: ' ' }, { libNm: 'x' }, { libNm: 'x', request: null }, { libNm: 'x', request: {} },
+      { libNm: 'x', request: { libCode: '124003' } }]) {
+      get.mockResolvedValueOnce({ data: { response: { ...answer, docs } } })
+      get.mockResolvedValueOnce({ data: { response: { request, libNm: 'x', docs } } })
       await expect(client.getLibraryDetail('/loanItemSrchByLib', params)).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
+      await client.getLibraryDetail('/loanItemSrchByLib', params)
+    }
+  })
+  it('gives only the slow ranking 45 seconds, inside its longer lease, and stores it under the given key', async () => {
+    const params = { libCode: 1, startDt: '2026-09-28' }
+    const cacheParams = { libCode: 1, months: 3 }
+    get.mockResolvedValue({ data: { response: { request: { libCode: 1 }, libNm: 'x', docs: [], results: [] } } })
+    await client.getLibraryDetail('/loanItemSrchByLib', params, cacheParams)
+    expect(shared.get).toHaveBeenLastCalledWith('/loanItemSrchByLib', cacheParams, expect.any(Function), expect.objectContaining({ leaseSeconds: 55 }))
+    expect(get).toHaveBeenLastCalledWith('/loanItemSrchByLib', expect.objectContaining({ timeout: 45000,
+      params: expect.objectContaining({ startDt: '2026-09-28' }) }))
+    await client.getLibraryDetail('/usageTrend', { libCode: 1 })
+    expect(get).toHaveBeenLastCalledWith('/usageTrend', expect.objectContaining({ timeout: 30000 }))
+    await client.get('/loanItemSrchByLib', { libCode: 1 }, { timeoutMs: 120000 })
+    expect(get).toHaveBeenLastCalledWith('/loanItemSrchByLib', expect.objectContaining({ timeout: 30000 }))
+  })
+  it('stops spending quota on the slow ranking after three failures in a row, and resumes carefully', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    const ranking = (libCode: number) => client.getLibraryDetail('/loanItemSrchByLib', { libCode })
+    const ok = (libCode: number) => ({ data: { response: { request: { libCode }, libNm: 'x', docs: [] } } })
+    const timeout = Object.assign(new Error('timeout'), { isAxiosError: true, code: 'ECONNABORTED' })
+    const noData = { data: { response: { error: 'fixture' } } }
+    const fail = async (libCode: number) => { get.mockRejectedValueOnce(timeout); await expect(ranking(libCode)).rejects.toThrow('timeout') }
+    try {
+      await fail(1); await fail(2)
+      get.mockResolvedValueOnce(ok(3)); await ranking(3) // a success starts the count again
+      await fail(4)
+      get.mockResolvedValueOnce(noData); await expect(ranking(5)).rejects.toThrow('JEONGBONARU_APP_ERROR')
+      await fail(6); await fail(7)
+      const spent = quota.acquire.mock.calls.length
+      await expect(ranking(8)).rejects.toThrow('PROVIDER_PAUSED')
+      expect(quota.acquire).toHaveBeenCalledTimes(spent)
+      get.mockResolvedValueOnce({ data: { response: { results: [] } } })
+      await client.getLibraryDetail('/usageTrend', { libCode: 8 }) // other endpoints go on
+
+      now.mockReturnValue(1_000_000 + 30 * 60 * 1000)
+      await fail(9) // still down: one call, then the next pause
+      await expect(ranking(10)).rejects.toThrow('PROVIDER_PAUSED')
+      now.mockReturnValue(1_000_000 + 60 * 60 * 1000)
+      get.mockResolvedValueOnce(ok(11)); await ranking(11)
+      await fail(12); await fail(13)
+      get.mockResolvedValueOnce(ok(14)); await expect(ranking(14)).resolves.toBeDefined()
+    } finally {
+      now.mockRestore()
     }
   })
   it('never treats a structured provider error with an empty docs array as genuine absence', async () => {
@@ -228,7 +275,7 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
   })
   it('keeps a library ranking with odd rows but rejects one without a single title', async () => {
     const answer = (docs: unknown[]) => {
-      get.mockResolvedValue({ data: { response: { libNm: '이천시립도서관', docs } } })
+      get.mockResolvedValue({ data: { response: { request: { libCode: '141029' }, libNm: '이천시립도서관', docs } } })
       return client.get('/loanItemSrchByLib', { libCode: 141029 })
     }
     await expect(answer([{ doc: { bookname: 1984, isbn13: 9788936434120 } }, { doc: null }, null, {}])).resolves.toBeDefined()

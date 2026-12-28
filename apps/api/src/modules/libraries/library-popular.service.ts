@@ -8,14 +8,14 @@ import type { JeongbonaruDocsResponse } from '../jeongbonaru/jeongbonaru.types'
 import { ProviderCacheService, type CacheInfo } from '../jeongbonaru/provider-cache.service'
 import { NotifyService } from '../notify/notify.service'
 import {
-  COMPARED_BOOKS, comparedIsbns, isSameLibraryName, isSameList, judgeList, libraryPopularBooks, mergeRankings, MIN_BOOKS,
-  type LibraryPopularBook, type ListVerdict,
+  COMPARED_BOOKS, comparedIsbns, isSameList, judgeList, kstMonthsAgo, libraryPopularBooks, mergeRankings, MIN_BOOKS,
+  rankingPeriod, type LibraryPopularBook, type ListVerdict, type RankingPeriod,
 } from './library-popular'
 
 const ENDPOINT = '/loanItemSrchByLib'
 const PAGE_SIZE = 50
-/** The earliest loans the provider covers. Sent explicitly because the page says "2014년 이후". */
-const START_DATE = '2014-01-01'
+/** Loans of the last this many months are ranked. The page takes the period from the answer, not from here. */
+const RANKING_MONTHS = 3
 /** Stored lists older than this neither vouch for other libraries nor feed a regional ranking. */
 const MAX_AGE_DAYS = 45
 const SNAPSHOT_TTL_MS = 10 * 60 * 1000
@@ -26,10 +26,21 @@ const REGIONAL_MIN_SHARE = 0.5
 const REGIONAL_MAX_LIBRARIES = 120
 const ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000
 
-const providerParams = (libCode: number) => ({ libCode, startDt: START_DATE, pageNo: 1, pageSize: PAGE_SIZE })
+/**
+ * Stored under the number of months, not the start date: the date moves every day and would drop the stored
+ * list with it, while lists of another period must never be mixed in.
+ */
+const cacheParams = (libCode: number) => ({ libCode, months: RANKING_MONTHS, pageNo: 1, pageSize: PAGE_SIZE })
+const providerParams = (libCode: number) =>
+  ({ libCode, startDt: kstMonthsAgo(RANKING_MONTHS, new Date()), pageNo: 1, pageSize: PAGE_SIZE })
 
 /** `basis` lets the web tell this apart from older API versions that answered with the national list. */
-export type LibraryPopularResult = { basis: 'library'; books: LibraryPopularBook[]; cacheInfo?: CacheInfo }
+export type LibraryPopularResult = {
+  basis: 'library'
+  books: LibraryPopularBook[]
+  period?: RankingPeriod | null
+  cacheInfo?: CacheInfo
+}
 export type RegionalPopularResult = {
   basis: 'library'
   scope: 'sigungu' | 'none'
@@ -38,10 +49,12 @@ export type RegionalPopularResult = {
   fetchedAt: string | null
   books: LibraryPopularBook[]
 }
-/** misnamed: the provider labelled the list with another library's name. */
+type Payload = JeongbonaruDocsResponse & { cacheInfo?: CacheInfo }
+/** misnamed: the list carries the exact name of another library we know. */
 type Verdict = ListVerdict | 'misnamed'
 type Snapshot = {
   libraries: Map<number, { name: string; region: string }>
+  names: ReadonlySet<string>
   lists: Map<number, ReadonlySet<string>>
   misnamed: Set<number>
   national: ReadonlySet<string>
@@ -67,30 +80,59 @@ export class LibraryPopularService {
     return this.config.get<string>('JEONGBONARU_LIBRARY_POPULAR_ENABLED')?.trim() === 'true'
   }
 
+  /**
+   * Answers from storage only. A missing or old list is fetched behind the page, because the provider can take
+   * half a minute; the ranking then appears on a later visit, and an old one stays up meanwhile.
+   */
   async getPopular(libraryId: number, limit = 20): Promise<LibraryPopularResult> {
     if (!this.enabled || limit <= 0) return { basis: 'library', books: [] }
-    let payload: JeongbonaruDocsResponse & { cacheInfo?: CacheInfo }
+    let payload: Payload | undefined
     let snapshot: Snapshot
     try {
       snapshot = await this.getSnapshot()
       // Made-up ids must not spend the provider budget.
       if (!snapshot.libraries.has(libraryId)) return { basis: 'library', books: [] }
-      payload = await this.client.getLibraryDetail<JeongbonaruDocsResponse>(ENDPOINT, providerParams(libraryId))
-    } catch (error) {
-      if (error instanceof Error && error.message === 'INVALID_PROVIDER_RESPONSE') this.alert('format', libraryId)
+      payload = await this.client.peekLibraryDetail<JeongbonaruDocsResponse>(ENDPOINT, cacheParams(libraryId))
+    } catch {
       throw new ServiceUnavailableException('도서관 인기 도서를 잠시 불러올 수 없습니다.')
     }
-    const books = libraryPopularBooks(payload)
-    // Later libraries compare with this one right away instead of waiting for the next snapshot.
-    snapshot.lists.set(libraryId, comparedIsbns(books.map((book) => book.isbn)))
-    if (isSameLibraryName(payload.response?.libNm, snapshot.libraries.get(libraryId)!.name)) snapshot.misnamed.delete(libraryId)
-    else snapshot.misnamed.add(libraryId)
+    if (!payload || payload.cacheInfo?.stale) void this.refresh(libraryId)
+    if (!payload) return { basis: 'library', books: [] }
+    const books = this.remember(snapshot, libraryId, payload)
     const verdict = this.judge(libraryId, snapshot)
     if (verdict === 'national' || verdict === 'duplicate' || verdict === 'misnamed') this.alert(verdict, libraryId)
     else if (!books.length && payload.response?.docs?.length) this.alert('format', libraryId)
     return verdict === 'ok'
-      ? { basis: 'library', books: books.slice(0, limit), cacheInfo: payload.cacheInfo }
+      ? { basis: 'library', books: books.slice(0, limit), period: rankingPeriod(payload), cacheInfo: payload.cacheInfo }
       : { basis: 'library', books: [] }
+  }
+
+  /** Never rejects. The client keeps one call per library, the shared cache one across processes. */
+  private async refresh(libraryId: number) {
+    try {
+      const payload = await this.client.getLibraryDetail<JeongbonaruDocsResponse>(
+        ENDPOINT, providerParams(libraryId), cacheParams(libraryId))
+      this.remember(await this.getSnapshot(), libraryId, payload)
+    } catch (error) {
+      // Everything else (quota, pause, timeout, no data) is already logged and scheduled for a later retry.
+      if (error instanceof Error && error.message === 'INVALID_PROVIDER_RESPONSE') this.alert('format', libraryId)
+    }
+  }
+
+  /** Later libraries compare with this one right away instead of waiting for the next snapshot. */
+  private remember(snapshot: Snapshot, libraryId: number, payload: Payload) {
+    const books = libraryPopularBooks(payload)
+    snapshot.lists.set(libraryId, comparedIsbns(books.map((book) => book.isbn)))
+    if (this.isOtherLibrary(payload.response?.libNm, snapshot.libraries.get(libraryId)?.name, snapshot.names))
+      snapshot.misnamed.add(libraryId)
+    else snapshot.misnamed.delete(libraryId)
+    return books
+  }
+
+  /** Being renamed is normal, so only the exact name of a different library we know counts. */
+  private isOtherLibrary(answered: unknown, own: string | undefined, names: ReadonlySet<string>) {
+    const name = typeof answered === 'string' ? answered.trim() : ''
+    return name !== own && names.has(name)
   }
 
   /**
@@ -135,7 +177,7 @@ export class LibraryPopularService {
     const verified = others.filter((id) => this.judge(id, snapshot) === 'ok')
     if (verified.length < REGIONAL_MIN_LIBRARIES || verified.length < others.length * REGIONAL_MIN_SHARE) return null
     const stored = await this.shared.peekMany<JeongbonaruDocsResponse>(
-      ENDPOINT, verified.slice(0, REGIONAL_MAX_LIBRARIES).map(providerParams), MAX_AGE_DAYS)
+      ENDPOINT, verified.slice(0, REGIONAL_MAX_LIBRARIES).map(cacheParams), MAX_AGE_DAYS)
     const books = mergeRankings(stored.map(({ value }) => libraryPopularBooks(value)), PAGE_SIZE)
     if (books.length < MIN_BOOKS || isSameList(comparedIsbns(books.map((book) => book.isbn)), snapshot.national)) return null
     const fetched = stored.map(({ value }) => value.cacheInfo?.fetchedAt ?? '').sort()
@@ -163,15 +205,18 @@ export class LibraryPopularService {
   }
 
   private async loadSnapshot(): Promise<Snapshot> {
-    const rows = await db.select({ id: libraries.id, name: libraries.name, region: libraries.region }).from(libraries)
+    const rows = (await db.select({ id: libraries.id, name: libraries.name, region: libraries.region }).from(libraries))
+      .map((row) => ({ id: row.id, name: String(row.name ?? '').trim(), region: String(row.region ?? '').trim() }))
+    const names = new Set(rows.map((row) => row.name))
     const [stored, national] = await Promise.all([
-      this.shared.peekTopIsbns(ENDPOINT, rows.map((row) => providerParams(row.id)), MAX_AGE_DAYS, COMPARED_BOOKS),
+      this.shared.peekTopIsbns(ENDPOINT, rows.map((row) => cacheParams(row.id)), MAX_AGE_DAYS, COMPARED_BOOKS),
       this.curations.getLoanItemBooks(COMPARED_BOOKS),
     ])
     return {
-      libraries: new Map(rows.map((row) => [row.id, { name: row.name, region: String(row.region ?? '').trim() }])),
+      libraries: new Map(rows.map((row) => [row.id, row])),
+      names,
       lists: new Map(stored.map(({ index, isbns }) => [rows[index]!.id, comparedIsbns(isbns)])),
-      misnamed: new Set(stored.filter(({ index, libNm }) => !isSameLibraryName(libNm, rows[index]!.name))
+      misnamed: new Set(stored.filter(({ index, libNm }) => this.isOtherLibrary(libNm, rows[index]!.name, names))
         .map(({ index }) => rows[index]!.id)),
       national: comparedIsbns(national.map((book) => book.isbn)),
     }
@@ -183,10 +228,10 @@ export class LibraryPopularService {
     if (this.cache.get(seenKey)) return
     this.cache.set(seenKey, true, ALERT_COOLDOWN_MS)
     const description = {
-      format: '정보나루 도서관별 인기대출 응답에 도서관 이름이나 목록이 없습니다.',
+      format: '정보나루 도서관별 인기대출 응답에 도서관 이름이나 목록이 없거나, 도서관 번호가 요청과 다릅니다.',
       national: '정보나루가 도서관별 순위 대신 전국 순위와 같은 목록을 보냈습니다.',
       duplicate: '서로 다른 도서관의 인기도서 목록이 같습니다.',
-      misnamed: '정보나루가 요청과 다른 도서관 이름으로 순위를 보냈습니다.',
+      misnamed: '정보나루가 다른 도서관의 이름으로 순위를 보냈습니다.',
     }[reason]
     this.logger.warn(`library popular hidden: reason=${reason} library=${libraryId}`)
     void this.notify.sendDiscord({

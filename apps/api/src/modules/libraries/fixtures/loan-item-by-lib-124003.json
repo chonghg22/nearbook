@@ -1,0 +1,208 @@
+{
+ "response": {
+  "request": {
+   "libCode": "124003",
+   "startDt": "2026-09-28",
+   "endDt": "2026-12-27",
+   "pageNo": 1,
+   "pageSize": 50,
+   "format": "json"
+  },
+  "libNm": "전남광주통합특별시 광주도서관 무등도서관",
+  "resultNum": 12,
+  "docs": [
+   {
+    "doc": {
+     "no": 1,
+     "ranking": "1",
+     "bookname": "소년이 온다 :한강 장편소설 ",
+     "authors": "지은이: 한강",
+     "publisher": "창비",
+     "publication_year": "2014",
+     "isbn13": "9788936434120",
+     "addition_symbol": "03810",
+     "vol": "",
+     "class_no": "813.62",
+     "class_nm": "문학 > 한국문학 > 소설",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 2,
+     "ranking": "2",
+     "bookname": "채식주의자 :한강 장편소설 ",
+     "authors": "지은이: 한강",
+     "publisher": "창비",
+     "publication_year": "2022",
+     "isbn13": "9788936434595",
+     "addition_symbol": "03810",
+     "vol": "",
+     "class_no": "813.62",
+     "class_nm": "문학 > 한국문학 > 소설",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 3,
+     "ranking": "3",
+     "bookname": "작별하지 않는다 :한강 장편소설 ",
+     "authors": "지은이: 한강",
+     "publisher": "문학동네",
+     "publication_year": "2021",
+     "isbn13": "9788954682152",
+     "addition_symbol": "03810",
+     "vol": "",
+     "class_no": "813.62",
+     "class_nm": "문학 > 한국문학 > 소설",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 4,
+     "ranking": "4",
+     "bookname": "홍학의 자리 :정해연 장편소설 ",
+     "authors": "지은이: 정해연",
+     "publisher": "문학동네",
+     "publication_year": "2021",
+     "isbn13": "9788954681155",
+     "addition_symbol": "03810",
+     "vol": "",
+     "class_no": "813.7",
+     "class_nm": "문학 > 한국문학 > 소설",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 5,
+     "ranking": "5",
+     "bookname": "흔한남매",
+     "authors": "원작: 흔한남매 ;그림: 유난희",
+     "publisher": "미래엔",
+     "publication_year": "2019",
+     "isbn13": "9791168415232",
+     "addition_symbol": "77810",
+     "vol": "13",
+     "class_no": "810",
+     "class_nm": "문학 > 한국문학 > 한국문학",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 6,
+     "ranking": "5",
+     "bookname": "(흔한남매) 흔한 게임",
+     "authors": "원작: 흔한남매 ;그림: 도니패밀리",
+     "publisher": "미래엔",
+     "publication_year": "2024",
+     "isbn13": "9791168418905",
+     "addition_symbol": "77810",
+     "vol": "1",
+     "class_no": "810",
+     "class_nm": "문학 > 한국문학 > 한국문학",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 7,
+     "ranking": "7",
+     "bookname": "슈뻘맨의 숨은 생물 찾기 :관찰하며 배우는 생물 지식",
+     "authors": "원작: 슈뻘맨 ;그림: 류수형",
+     "publisher": "미래엔",
+     "publication_year": "2025",
+     "isbn13": "9791173477683",
+     "addition_symbol": "77490",
+     "vol": "2",
+     "class_no": "472",
+     "class_nm": "자연과학 > 생물과학 > 생물학",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 8,
+     "ranking": "8",
+     "bookname": "고양이 해결사 깜냥",
+     "authors": "홍민정 동화 ;김재희 그림",
+     "publisher": "창비",
+     "publication_year": "2020",
+     "isbn13": "9788936450533",
+     "addition_symbol": "73810",
+     "vol": "9",
+     "class_no": "813.7",
+     "class_nm": "문학 > 한국문학 > 소설",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 9,
+     "ranking": "8",
+     "bookname": "흰 :한강 소설 ",
+     "authors": "지은이: 한강",
+     "publisher": "문학동네",
+     "publication_year": "2018",
+     "isbn13": "9788954651134",
+     "addition_symbol": "03810",
+     "vol": "",
+     "class_no": "813.62",
+     "class_nm": "문학 > 한국문학 > 소설",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 10,
+     "ranking": "8",
+     "bookname": "흔한남매",
+     "authors": "원작: 흔한남매 ;그림: 유난희",
+     "publisher": "미래엔",
+     "publication_year": "2019",
+     "isbn13": "9791173473968",
+     "addition_symbol": "77810",
+     "vol": "19",
+     "class_no": "810",
+     "class_nm": "문학 > 한국문학 > 한국문학",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 11,
+     "ranking": "8",
+     "bookname": "빨간내복야코",
+     "authors": "원작: 빨간내복야코 ;그림: 서후",
+     "publisher": "샌드박스네트워크",
+     "publication_year": "2023",
+     "isbn13": "9791192504384",
+     "addition_symbol": "74810",
+     "vol": "3",
+     "class_no": "810",
+     "class_nm": "문학 > 한국문학 > 한국문학",
+     "bookImageURL": ""
+    }
+   },
+   {
+    "doc": {
+     "no": 12,
+     "ranking": "12",
+     "bookname": "흔한남매",
+     "authors": "원작: 흔한남매 ;그림: 유난희",
+     "publisher": "미래엔",
+     "publication_year": "2019",
+     "isbn13": "9791164132454",
+     "addition_symbol": "77810",
+     "vol": "2",
+     "class_no": "810",
+     "class_nm": "문학 > 한국문학 > 한국문학",
+     "bookImageURL": ""
+    }
+   }
+  ]
+ }
+}
