@@ -57,7 +57,7 @@ export function BookGrid({ books, emptyMessage }: { books: ExploreBook[]; emptyM
                   className="object-cover transition duration-300 group-hover:scale-105"
                 />
               ) : (
-                <div className="flex h-full items-center justify-center p-4 text-center text-sm text-gray-400">
+                <div className="flex h-full items-center justify-center p-4 text-center text-sm text-gray-600">
                   {book.title}
                 </div>
               )}
@@ -84,7 +84,7 @@ function BookMeta({ book }: { book: ExploreBook }) {
     return <p className="mt-2 text-xs font-semibold text-red-600">상승 {book.difference.toLocaleString()}</p>
   }
   if (book.category) {
-    return <p className="mt-2 truncate text-xs text-gray-400">{book.category}</p>
+    return <p className="mt-2 truncate text-xs text-gray-500">{book.category}</p>
   }
   return null
 }

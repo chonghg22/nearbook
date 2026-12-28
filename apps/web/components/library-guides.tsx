@@ -58,7 +58,7 @@ export function LibraryGuideArticle({ guide }: { guide: LibraryGuide }) {
             <input type="hidden" name="source" value={`guide-${guide.slug}`} />
             <label htmlFor="guide-book-query" className="text-sm font-semibold">책 제목 또는 ISBN</label>
             <div className="mt-2 flex flex-col gap-3 sm:flex-row">
-              <input id="guide-book-query" name="q" type="search" required maxLength={200} placeholder="책 제목이나 ISBN 입력" className="min-h-12 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-4 focus:outline-primary" />
+              <input id="guide-book-query" name="q" type="search" required maxLength={200} placeholder="책 제목이나 ISBN 입력" className="min-h-12 min-w-0 flex-1 rounded-lg border border-control bg-white px-4 focus:outline-primary" />
               <button type="submit" className="min-h-12 rounded-lg bg-primary px-5 font-semibold text-white hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">소장 도서관 찾기</button>
             </div>
           </form>

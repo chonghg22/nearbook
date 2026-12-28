@@ -29,7 +29,7 @@ export class MapErrorBoundary extends Component<Props, State> {
         <div className="w-full h-full flex items-center justify-center bg-gray-50 rounded-lg border border-gray-200">
           <div className="text-center text-gray-500 text-sm p-4">
             <p className="font-medium mb-1">지도를 불러올 수 없습니다</p>
-            <p className="text-xs text-gray-400">Naver Cloud Console에서<br/>localhost:3000 등록 필요</p>
+            <p className="text-xs text-gray-500">Naver Cloud Console에서<br/>localhost:3000 등록 필요</p>
           </div>
         </div>
       )

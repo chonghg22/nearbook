@@ -6,8 +6,8 @@ const STATUS_CONFIG = {
   available: { label: '대출 가능', dotColor: 'bg-green-500', className: 'bg-green-50 text-green-700' },
   // loanAvailable=N does not explain why lending is unavailable.
   borrowed: { label: '대출 불가', dotColor: 'bg-orange-500', className: 'bg-orange-50 text-orange-700' },
-  none: { label: '소장 없음', dotColor: 'bg-gray-400', className: 'bg-gray-100 text-gray-500' },
-  not_held: { label: '미소장', dotColor: 'bg-gray-400', className: 'bg-gray-100 text-gray-500' },
+  none: { label: '소장 없음', dotColor: 'bg-gray-400', className: 'bg-gray-100 text-gray-600' },
+  not_held: { label: '미소장', dotColor: 'bg-gray-400', className: 'bg-gray-100 text-gray-600' },
   unknown: { label: '확인 불가', dotColor: 'bg-gray-400', className: 'bg-gray-100 text-gray-600' },
 } as const
 

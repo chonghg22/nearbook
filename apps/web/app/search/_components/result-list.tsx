@@ -77,7 +77,7 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
                   unoptimized
                 />
               ) : (
-                <div className="w-[60px] h-[90px] bg-gray-100 rounded flex items-center justify-center text-[10px] text-gray-400 text-center px-1">
+                <div className="w-[60px] h-[90px] bg-gray-100 rounded flex items-center justify-center text-[10px] text-gray-600 text-center px-1">
                   표지 없음
                 </div>
               )}
@@ -94,7 +94,7 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
                 {item.publisher && ` · ${item.publisher}`}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">ISBN <span className="font-mono">{item.isbn}</span></p>
-              <p className="text-xs text-gray-400 mt-2">
+              <p className="text-xs text-gray-500 mt-2">
                 소장 정보는 상세 페이지에서 확인
               </p>
             </div>

@@ -118,7 +118,7 @@ export default function FeedbackPage() {
 
         <div>
           <label htmlFor="title" className="block text-sm font-medium mb-1">
-            제목 <span className="text-red-500">*</span>
+            제목 <span className="text-red-600">*</span>
           </label>
           <input
             id="title"
@@ -128,13 +128,13 @@ export default function FeedbackPage() {
             maxLength={256}
             required
             placeholder="간단한 한 줄 설명"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-primary focus:outline-none"
+            className="w-full rounded-md border border-control px-3 py-2 focus:border-primary focus:outline-none"
           />
         </div>
 
         <div>
           <label htmlFor="body" className="block text-sm font-medium mb-1">
-            내용 <span className="text-red-500">*</span>
+            내용 <span className="text-red-600">*</span>
           </label>
           <textarea
             id="body"
@@ -148,14 +148,14 @@ export default function FeedbackPage() {
                 ? '어떤 페이지에서, 어떤 동작을 했을 때, 무엇이 잘못되었는지 알려주세요.'
                 : '어떤 기능이 어떻게 개선되면 좋을지 자유롭게 적어주세요.'
             }
-            className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-primary focus:outline-none"
+            className="w-full rounded-md border border-control px-3 py-2 focus:border-primary focus:outline-none"
           />
           <p className="mt-1 text-xs text-gray-500">{body.length} / 4000</p>
         </div>
 
         <div>
           <label htmlFor="email" className="block text-sm font-medium mb-1">
-            답변 받을 이메일 <span className="text-gray-400">(선택)</span>
+            답변 받을 이메일 <span className="text-gray-500">(선택)</span>
           </label>
           <input
             id="email"
@@ -164,7 +164,7 @@ export default function FeedbackPage() {
             onChange={(e) => setContactEmail(e.target.value)}
             maxLength={256}
             placeholder="reply@example.com"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-primary focus:outline-none"
+            className="w-full rounded-md border border-control px-3 py-2 focus:border-primary focus:outline-none"
           />
           <p className="mt-1 text-xs text-gray-500">필요한 경우에만 답변에 사용하고 마케팅에는 쓰지 않습니다.</p>
         </div>

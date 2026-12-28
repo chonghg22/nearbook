@@ -181,7 +181,7 @@ export function LocationModal({
             {activeTab === 'gps' && (
               <div className="flex flex-col items-center gap-4 py-6">
                 <div className="w-16 h-16 bg-primary-50 rounded-full flex items-center justify-center">
-                  <Locate className="w-8 h-8 text-primary-500" />
+                  <Locate className="w-8 h-8 text-primary-550" />
                 </div>
                 <div className="text-center">
                   <p className="font-medium text-gray-900">현재 위치 사용</p>
@@ -192,7 +192,7 @@ export function LocationModal({
                 {gpsError && (
                   <p
                     role="alert"
-                    className="text-sm text-red-600 text-center bg-red-50 rounded-lg px-4 py-2"
+                    className="text-sm text-red-700 text-center bg-red-50 rounded-lg px-4 py-2"
                   >
                     {gpsError}
                   </p>
@@ -281,7 +281,7 @@ export function LocationModal({
                   })()}
 
                 {!selectedSido && (
-                  <p className="text-sm text-gray-400 text-center py-4">시·도를 먼저 선택하세요</p>
+                  <p className="text-sm text-gray-500 text-center py-4">시·도를 먼저 선택하세요</p>
                 )}
               </div>
             )}
@@ -305,7 +305,7 @@ export function LocationModal({
                   </div>
                 )}
                 <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
                   <input
                     autoFocus
                     type="text"
@@ -313,13 +313,13 @@ export function LocationModal({
                     aria-label="기준 도서관 이름 검색"
                     value={libraryQuery}
                     onChange={(e) => setLibraryQuery(e.target.value)}
-                    className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-lg text-base focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-full pl-9 pr-4 py-2.5 border border-control rounded-lg text-base focus:outline-none focus:ring-2 focus:ring-primary-550"
                   />
                 </div>
 
                 {libLoading && (
                   <div className="flex justify-center py-6">
-                    <Loader2 className="w-5 h-5 animate-spin text-gray-400" />
+                    <Loader2 className="w-5 h-5 animate-spin text-gray-500" />
                   </div>
                 )}
 
@@ -327,7 +327,7 @@ export function LocationModal({
                   libraryResults?.data?.length === 0 &&
                   libraryQuery.trim().length >= 2 &&
                   !libLoading && (
-                    <p className="text-sm text-gray-400 text-center py-4">
+                    <p className="text-sm text-gray-500 text-center py-4">
                       &ldquo;{libraryQuery}&rdquo;에 해당하는 도서관이 없어요
                     </p>
                   )}
@@ -352,7 +352,7 @@ export function LocationModal({
                   )}
 
                 {libraryQuery.trim().length < 2 && (
-                  <p className="text-sm text-gray-400 text-center py-4">
+                  <p className="text-sm text-gray-500 text-center py-4">
                     두 글자 이상 입력하면 검색됩니다
                   </p>
                 )}

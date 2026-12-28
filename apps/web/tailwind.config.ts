@@ -27,6 +27,7 @@ const config: Config = {
           300: '#93D7AE',
           400: '#69C38F',
           500: '#56B783',
+          550: '#44A06F',   // 흰 아이콘을 얹는 버튼과 입력칸 초점. 흰색과 3:1 이상
           600: '#2F704F',
           700: '#285F45',
           900: '#193B2D',
@@ -54,12 +55,13 @@ const config: Config = {
         // 중립
         border: '#E5E2DC',
         input:  '#F0EDE8',
+        control: '#938C87',  // 입력칸 테두리. 배경과 3:1 이상
         ring:   '#2F704F',
 
         // 텍스트 계층
         foreground:       '#1C1917',  // 주 텍스트 (warm black)
-        'muted-foreground': '#78716C', // 보조 텍스트
-        'subtle-foreground': '#A8A29E', // 플레이스홀더
+        'muted-foreground': '#6F6864', // 보조 텍스트. canvas.muted 위에서도 4.5:1 이상
+        'subtle-foreground': '#78716C', // 더 옅은 보조 텍스트. 흰색과 canvas 위에서 4.5:1 이상
       },
 
       fontFamily: {
