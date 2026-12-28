@@ -39,7 +39,7 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     cache().get('/usageTrend', { libCode, type: 'D' }, async (lease) => {
       await reserved.acquire('jeongbonaru', 'LOW', '/usageTrend', 'refresh', lease)
       return fetch()
-    }, 'kst-day')
+    }, { kstDays: 1 })
   const librarySettings = (detail: number | undefined) => new ConfigService({
     JEONGBONARU_API_KEY: 'fixture',
     JEONGBONARU_REFRESH_DAILY_LIMIT: 300, JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 100,
@@ -98,6 +98,54 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     expect((await quota().getStatus()).called).toBe(2)
     expect(await db.execute(sql`SELECT expires_at = ${midnight} + interval '1 day' AS at_midnight
       FROM nearbook.provider_response_cache`)).toEqual([{ at_midnight: true }])
+  })
+
+  it('keeps a 30-day detail fresh for 30 KST days and shares the rolling-minute guard with trends', async () => {
+    const reserved = quota(20)
+    const fetch = jest.fn(async () => ({ response: { libNm: 'fixture', docs: [] } }))
+    const ranking = (libCode: number) => cache().get('/loanItemSrchByLib', { libCode }, async (lease) => {
+      await reserved.acquire('jeongbonaru', 'LOW', '/loanItemSrchByLib', 'refresh', lease)
+      return fetch()
+    }, { kstDays: 30 })
+    await ranking(1)
+    expect(await db.execute(sql`SELECT expires_at = ${midnight} + interval '30 days' AS month_end
+      FROM nearbook.provider_response_cache`)).toEqual([{ month_end: true }])
+    await db.execute(sql`UPDATE nearbook.provider_response_cache SET fetched_at = ${midnight} - interval '29 days'`)
+    await expect(ranking(1)).resolves.toMatchObject({ cacheInfo: { stale: false } })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await db.execute(sql`UPDATE nearbook.provider_response_cache
+      SET fetched_at = ${midnight} - interval '29 days 1 microsecond'`)
+    await ranking(1)
+    expect(fetch).toHaveBeenCalledTimes(2)
+
+    // Two rankings are in the last minute, so one trend is left before the shared three-per-minute guard.
+    const trend = jest.fn(async () => ({ response: { results: [] } }))
+    await detail(1, trend, reserved)
+    await expect(detail(2, trend, reserved)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    await expect(ranking(2)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    expect((await reserved.getStatus()).budgets.libraryDetail).toMatchObject({ called: 3 })
+  })
+
+  it('reads stored lists in bulk without claiming a lease, and never the old nationwide rows', async () => {
+    const doc = (isbn13: string) => ({ doc: { isbn13, bookname: isbn13 } })
+    const store = (endpoint: string, libCode: number, payload: object) => cache().get(endpoint, { libCode }, async () => payload, 60)
+    await store('/loanItemSrch', 1, { response: { docs: [doc('national')] } })
+    await store('/loanItemSrchByLib', 2, { response: { docs: ['a', 'b', 'c'].map(doc) } })
+    await store('/loanItemSrchByLib', 3, { response: { docs: [] } })
+    await store('/loanItemSrchByLib', 4, { response: {} })
+    await store('/loanItemSrchByLib', 5, { response: { docs: [doc('old')] } })
+    await db.execute(sql`UPDATE nearbook.provider_response_cache SET fetched_at = now() - interval '46 days'
+      WHERE cache_key = ${cache().key('/loanItemSrchByLib', { libCode: 5 })}`)
+    const params = [1, 2, 3, 4, 5, 6].map((libCode) => ({ libCode }))
+    expect(await cache().peekTopIsbns('/loanItemSrchByLib', params, 45, 2)).toEqual([
+      { index: 1, isbns: ['a', 'b'] }, { index: 2, isbns: [] }, { index: 3, isbns: [] },
+    ])
+    const full = await cache().peekMany<{ response: { docs: unknown[] } }>('/loanItemSrchByLib', params, 45)
+    expect(full.map(({ index, value }) => [index, value.response.docs?.length, value.cacheInfo?.stale]))
+      .toEqual([[1, 3, false], [2, 0, false], [3, undefined, false]])
+    expect(await db.execute(sql`SELECT count(*)::int AS rows, count(lease_token)::int AS leases
+      FROM nearbook.provider_response_cache`)).toEqual([{ rows: 5, leases: 0 }])
+    await expect(cache().peekTopIsbns('/loanItemSrchByLib', [], 45, 2)).resolves.toEqual([])
   })
 
   it('keeps a failed detail attempt spent through KST midnight across cache owners', async () => {

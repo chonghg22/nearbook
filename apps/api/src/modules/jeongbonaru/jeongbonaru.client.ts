@@ -9,7 +9,11 @@ type RequestOptions = { timeoutMs?: number; priority?: Priority; scope?: Acquisi
 export const bookMetadataParams = (isbn: string) => ({ isbn13: isbn, pageNo: 1, pageSize: 1 })
 const SHARED_TTL: Record<string, number> = {
   '/srchBooks': 900, '/usageAnalysisList': 86400, '/usageTrend': 21600, '/loanItemSrch': 21600,
+  '/loanItemSrchByLib': 21600,
 }
+/** An all-time ranking barely moves in a day; a month keeps the daily detail budget for libraries not read yet. */
+const LIBRARY_DETAIL_KST_DAYS = { '/usageTrend': 1, '/loanItemSrchByLib': 30 } as const
+export type LibraryDetailEndpoint = keyof typeof LIBRARY_DETAIL_KST_DAYS
 
 @Injectable()
 export class JeongbonaruClient implements OnModuleInit {
@@ -37,8 +41,8 @@ export class JeongbonaruClient implements OnModuleInit {
    * `/loanItemSrch` is not accepted here: the provider documents it as the nationwide ranking,
    * without a `libCode` parameter, so its rows must never be presented as one library's ranking.
    */
-  getLibraryDetail<T>(endpoint: '/usageTrend', params: Record<string, unknown>) {
-    return this.request<CachedResponse<T>>(endpoint, params, { priority: 'LOW' }, true)
+  getLibraryDetail<T>(endpoint: LibraryDetailEndpoint, params: Record<string, unknown>) {
+    return this.request<CachedResponse<T>>(endpoint, params, { priority: 'LOW' }, LIBRARY_DETAIL_KST_DAYS[endpoint])
   }
 
   get<T>(
@@ -46,14 +50,15 @@ export class JeongbonaruClient implements OnModuleInit {
     params: Record<string, unknown> = {},
     options: RequestOptions = {}
   ): Promise<T> {
-    return this.request<T>(endpoint, params, options, false)
+    return this.request<T>(endpoint, params, options, 0)
   }
 
   private request<T>(
     endpoint: string,
     params: Record<string, unknown>,
     options: RequestOptions,
-    libraryDetail: boolean
+    /** KST days a library-detail response stays fresh; 0 for every other caller. */
+    detailDays: number
   ): Promise<T> {
     if (!/^\/[a-zA-Z][a-zA-Z0-9]*$/.test(endpoint))
       return Promise.reject(new Error('INVALID_PROVIDER_ENDPOINT'))
@@ -71,7 +76,7 @@ export class JeongbonaruClient implements OnModuleInit {
       endpoint,
       priority,
       timeoutMs, options.scope ?? 'refresh',
-      libraryDetail,
+      detailDays,
       Object.keys(safeParams)
         .sort()
         .map((name) => [name, safeParams[name]]),
@@ -80,9 +85,9 @@ export class JeongbonaruClient implements OnModuleInit {
     if (existing) return existing as Promise<T>
     const dispatch = (lease?: ProviderCacheLease) => this.dispatch<T>(endpoint, safeParams, priority,
       timeoutMs, options.scope ?? 'refresh', lease)
-    const lifetime = libraryDetail ? 'kst-day' : SHARED_TTL[endpoint]
+    const lifetime = detailDays ? { kstDays: detailDays } : SHARED_TTL[endpoint]
     const request = lifetime
-      ? this.shared.get<T>(endpoint, safeParams, libraryDetail ? dispatch : () => dispatch(), lifetime)
+      ? this.shared.get<T>(endpoint, safeParams, detailDays ? dispatch : () => dispatch(), lifetime)
       : dispatch()
     // Bounded single-flight only, no new long-lived content/PII cache.
     if (this.inflight.size < 500) {
@@ -159,7 +164,11 @@ export class JeongbonaruClient implements OnModuleInit {
   private validateCacheable(endpoint: string, data: unknown, params: Record<string, unknown>) {
     const response = (data as { response?: Record<string, unknown> } | null)?.response
     if (!response || typeof response !== 'object') throw new Error('INVALID_PROVIDER_RESPONSE')
-    if (['/srchBooks', '/loanItemSrch'].includes(endpoint) && !Array.isArray(response.docs))
+    if (['/srchBooks', '/loanItemSrch', '/loanItemSrchByLib'].includes(endpoint) && !Array.isArray(response.docs))
+      throw new Error('INVALID_PROVIDER_RESPONSE')
+    // The provider names the library only when it really ranked by library.
+    if (endpoint === '/loanItemSrchByLib' && params.libCode != null &&
+      (typeof response.libNm !== 'string' || !response.libNm.trim()))
       throw new Error('INVALID_PROVIDER_RESPONSE')
     if (Array.isArray(response.docs) && response.docs.some((entry: { doc?: { bookname?: unknown; isbn13?: unknown } }) =>
       typeof entry?.doc?.bookname !== 'string' || !entry.doc.bookname.trim() ||

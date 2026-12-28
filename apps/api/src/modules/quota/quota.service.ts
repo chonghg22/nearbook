@@ -55,7 +55,7 @@ export class QuotaService {
           AND count(*) FILTER (WHERE created_at >= ${dayStart}) >= ${legacyLibraryDetailDailyLimit(scopes)})
       FROM nearbook.api_usage
       WHERE provider = ${provider} AND cached_hit = false AND acquisition_scope IN ('refresh', ${detailScope})
-        AND endpoint IN ('/loanItemSrch', '/usageTrend')
+        AND endpoint IN ('/loanItemSrch', '/loanItemSrchByLib', '/usageTrend')
         AND created_at >= LEAST(${dayStart}, ${lastMinute}) AND created_at <= ${nowUtc}
     )` : sql`false`
     try {
@@ -142,7 +142,7 @@ export class QuotaService {
           count(*) FILTER (WHERE acquisition_scope = 'holdings')::int AS holdings_called,
           count(*) FILTER (WHERE acquisition_scope = 'library_detail')::int AS library_detail_called,
           count(*) FILTER (WHERE acquisition_scope = 'refresh'
-            AND endpoint IN ('/loanItemSrch', '/usageTrend'))::int AS legacy_library_detail_called,
+            AND endpoint IN ('/loanItemSrch', '/loanItemSrchByLib', '/usageTrend'))::int AS legacy_library_detail_called,
           to_char(statement_timestamp() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS day_key
         FROM nearbook.api_usage
         WHERE provider = 'jeongbonaru' AND cached_hit = false

@@ -9,7 +9,7 @@ const base = {
 
 describe('buildLibraryMeta', () => {
   it('does not promise a new-arrival list when it is empty', () => {
-    const meta = buildLibraryMeta({ ...base, hasNewArrivals: false })
+    const meta = buildLibraryMeta({ ...base, hasPopular: false, hasNewArrivals: false })
     expect(meta.title).toBe('이천시립도서관 운영시간·휴관일')
     expect(meta.title).not.toMatch(/인기|신착/)
     expect(meta.description).toBe(
@@ -18,8 +18,17 @@ describe('buildLibraryMeta', () => {
     expect(meta.description).not.toMatch(/인기|신착|새로 들어온/)
   })
 
-  it('mentions new arrivals only when the list exists and never promises a popularity ranking', () => {
-    const meta = buildLibraryMeta({ ...base, hasNewArrivals: true })
+  it('mentions the popularity ranking only when a verified one exists', () => {
+    const popularOnly = buildLibraryMeta({ ...base, hasPopular: true, hasNewArrivals: false })
+    expect(popularOnly.title).toBe('이천시립도서관 운영시간·휴관일·인기도서')
+    expect(popularOnly.description).toMatch(/많이 빌려 간 인기도서를 확인하세요\.$/)
+    const both = buildLibraryMeta({ ...base, hasPopular: true, hasNewArrivals: true })
+    expect(both.title).toBe('이천시립도서관 운영시간·휴관일·인기도서·신착도서')
+    expect(both.description).toMatch(/인기도서와 새로 들어온 책을 확인하세요\.$/)
+  })
+
+  it('mentions new arrivals alone without promising a popularity ranking', () => {
+    const meta = buildLibraryMeta({ ...base, hasPopular: false, hasNewArrivals: true })
     expect(meta.title).toBe('이천시립도서관 운영시간·휴관일·신착도서')
     expect(meta.description).toMatch(/새로 들어온 책을 확인하세요\.$/)
     expect(`${meta.title} ${meta.description}`).not.toMatch(/인기|많이 빌려/)
@@ -30,12 +39,12 @@ describe('buildLibraryMeta', () => {
       name: '작은도서관',
       address: '가'.repeat(200),
       operatingHours: null,
-      hasNewArrivals: false,
+      hasPopular: false, hasNewArrivals: false,
     })
     expect(meta.title).toBe('작은도서관 위치·전화번호')
     expect(meta.description.length).toBeLessThanOrEqual(155)
 
-    const closedOnly = buildLibraryMeta({ ...base, operatingHours: { text: null, closed: '매주 월요일' }, hasNewArrivals: false })
+    const closedOnly = buildLibraryMeta({ ...base, operatingHours: { text: null, closed: '매주 월요일' }, hasPopular: false, hasNewArrivals: false })
     expect(closedOnly.title).toBe('이천시립도서관 휴관일')
   })
 })

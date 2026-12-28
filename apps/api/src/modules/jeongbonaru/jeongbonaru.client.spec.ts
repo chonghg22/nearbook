@@ -109,7 +109,7 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     const second = client.getLibraryDetail('/usageTrend', { type: 'D', libCode: 123 })
     expect(second).toBe(first)
     await Promise.all([first, second])
-    expect(shared.get).toHaveBeenCalledWith('/usageTrend', params, expect.any(Function), 'kst-day')
+    expect(shared.get).toHaveBeenCalledWith('/usageTrend', params, expect.any(Function), { kstDays: 1 })
     expect(quota.acquire).toHaveBeenCalledTimes(1)
     expect(quota.acquire).toHaveBeenCalledWith('jeongbonaru', 'LOW', '/usageTrend', 'refresh', lease)
     expect(get).toHaveBeenCalledTimes(1)
@@ -154,10 +154,25 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     ['/usageAnalysisList', { book: null, loanHistory: 'invalid' }],
     ['/usageAnalysisList', { book: null, keywords: [null] }],
     ['/loanItemSrch', { docs: [{}] }],
+    ['/loanItemSrchByLib', {}],
   ])('rejects malformed shared-cache data from %s before successful caching', async (endpoint, response) => {
     get.mockResolvedValue({ data: { response } })
     await expect(client.get(endpoint as string)).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
     expect(quota.complete).toHaveBeenCalledWith(123, 500, expect.any(Number))
+  })
+  it('keeps a library ranking for a month and accepts it only when the provider names the library', async () => {
+    const params = { libCode: 141029, pageNo: 1, pageSize: 50 }
+    const docs = [{ doc: { bookname: 'fixture', isbn13: '9788936434120' } }]
+    get.mockResolvedValue({ data: { response: { libNm: '이천시립도서관', docs } } })
+    await expect(client.getLibraryDetail('/loanItemSrchByLib', params)).resolves.toMatchObject({ response: { docs } })
+    expect(shared.get).toHaveBeenCalledWith('/loanItemSrchByLib', params, expect.any(Function), { kstDays: 30 })
+    expect(get).toHaveBeenCalledWith('/loanItemSrchByLib', expect.objectContaining({
+      params: { ...params, authKey: 'test-key-never-log', format: 'json' },
+    }))
+    for (const libNm of [undefined, ' ']) {
+      get.mockResolvedValue({ data: { response: { libNm, docs } } })
+      await expect(client.getLibraryDetail('/loanItemSrchByLib', params)).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
+    }
   })
   it('never treats a structured provider error with an empty docs array as genuine absence', async () => {
     get.mockResolvedValue({ data: { response: { docs: [], error: { message: 'provider unavailable' } } } })

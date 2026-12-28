@@ -6,7 +6,8 @@ export type CacheInfo = { fetchedAt: string; stale: boolean }
 export type CachedResponse<T> = T & { cacheInfo?: CacheInfo }
 export type ProviderCacheLease = { key: string; token: string }
 type Row = { payload: unknown; fetched_at: Date | null; fresh: boolean; pending?: boolean }
-type CacheLifetime = number | 'kst-day'
+/** Seconds, or a number of KST calendar days counted from the day it was fetched (1 = until midnight). */
+type CacheLifetime = number | { kstDays: number }
 
 const kstDayStart = () => sql`date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul')`
 const nextKstMidnight = () => sql`((${kstDayStart()} + interval '1 day') AT TIME ZONE 'Asia/Seoul')`
@@ -41,6 +42,55 @@ export class ProviderCacheService {
     return row?.payload != null && row.fresh ? this.value<T>(row) : undefined
   }
 
+  /**
+   * Cache-only bulk read: stored successful payloads (fresh or stale, newer than maxAgeDays) for the
+   * given param sets. Never claims a lease or calls the provider.
+   */
+  async peekMany<T>(
+    endpoint: string,
+    paramSets: Array<Record<string, unknown>>,
+    maxAgeDays: number
+  ): Promise<Array<{ index: number; value: CachedResponse<T> }>> {
+    const rows = await this.peekRows<Row>(endpoint, paramSets, maxAgeDays, sql`payload`)
+    return rows.map(({ index, row }) => ({ index, value: this.value<T>(row) }))
+  }
+
+  /** Like peekMany, but only the first `top` ISBNs of each stored list, so many lists stay cheap to compare. */
+  async peekTopIsbns(
+    endpoint: string,
+    paramSets: Array<Record<string, unknown>>,
+    maxAgeDays: number,
+    top: number
+  ): Promise<Array<{ index: number; isbns: string[] }>> {
+    const rows = await this.peekRows<{ payload: unknown }>(endpoint, paramSets, maxAgeDays, sql`(
+      SELECT COALESCE(jsonb_agg(doc #>> '{doc,isbn13}' ORDER BY position), '[]'::jsonb)
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(payload #> '{response,docs}') = 'array'
+        THEN payload #> '{response,docs}' ELSE '[]'::jsonb END) WITH ORDINALITY AS list(doc, position)
+      WHERE position <= ${top}) AS payload`)
+    return rows.map(({ index, row }) => ({
+      index,
+      isbns: (row.payload as unknown[]).filter((isbn): isbn is string => typeof isbn === 'string' && isbn !== ''),
+    }))
+  }
+
+  private async peekRows<R>(
+    endpoint: string,
+    paramSets: Array<Record<string, unknown>>,
+    maxAgeDays: number,
+    payload: ReturnType<typeof sql>
+  ): Promise<Array<{ index: number; row: R }>> {
+    if (!paramSets.length) return []
+    const indexes = new Map(paramSets.map((params, index) => [this.key(endpoint, params), index]))
+    const rows = (await db.execute(sql`SELECT cache_key, ${payload}, fetched_at, true AS fresh
+      FROM nearbook.provider_response_cache
+      WHERE cache_key = ANY(string_to_array(${[...indexes.keys()].join(',')}, ','))
+        AND payload IS NOT NULL AND fetched_at IS NOT NULL
+        AND fetched_at > statement_timestamp() - ${maxAgeDays} * interval '1 day'`)) as unknown as Array<
+      R & { cache_key: string }
+    >
+    return rows.map((row) => ({ index: indexes.get(row.cache_key)!, row })).sort((a, b) => a.index - b.index)
+  }
+
   private value<T>(row: Row): CachedResponse<T> {
     return { ...(row.payload as T), cacheInfo: {
       fetchedAt: new Date(row.fetched_at!).toISOString(), stale: !row.fresh,
@@ -53,11 +103,14 @@ export class ProviderCacheService {
     fetch: (lease: ProviderCacheLease) => Promise<T>,
     lifetime: CacheLifetime
   ): Promise<CachedResponse<T>> {
-    const daily = lifetime === 'kst-day'
+    const daily = typeof lifetime === 'object'
     const fresh = daily
-      ? sql`provider_response_cache.fetched_at >= (${kstDayStart()} AT TIME ZONE 'Asia/Seoul')`
+      ? sql`provider_response_cache.fetched_at >=
+          ((${kstDayStart()} - ${lifetime.kstDays - 1} * interval '1 day') AT TIME ZONE 'Asia/Seoul')`
       : sql`provider_response_cache.expires_at > statement_timestamp()`
-    const expiry = daily ? nextKstMidnight() : sql`now() + ${lifetime} * interval '1 second'`
+    const expiry = daily
+      ? sql`((${kstDayStart()} + ${lifetime.kstDays} * interval '1 day') AT TIME ZONE 'Asia/Seoul')`
+      : sql`now() + ${lifetime} * interval '1 second'`
     const key = this.key(endpoint, params)
     let row = await this.read(key, fresh)
     if (row?.payload != null && row.fresh) return this.value<T>(row)
