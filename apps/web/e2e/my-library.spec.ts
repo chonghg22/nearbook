@@ -81,6 +81,34 @@ test('a search from another library is temporary and keeps my library', async ({
   ).toEqual(['111315', '111315', '111314', '111314'])
 })
 
+test('going back to my library does not wait for the server to render the book again', async ({
+  page,
+}) => {
+  await setOnLibraryPage(page)
+  await page.goto('/library/111315')
+  await page.getByRole('searchbox', { name: '이 도서관에서 책 찾기' }).fill(title)
+  await page.getByRole('searchbox', { name: '이 도서관에서 책 찾기' }).press('Enter')
+  await page
+    .getByRole('link', { name: new RegExp(title) })
+    .first()
+    .click()
+  await expect(pinned(page, `이번 검색 도서관 ${other}`)).toBeVisible()
+  // The first click used to be lost now and then while React rendered this response, so do not depend on it.
+  let rendered = 0
+  await page.route(
+    (url) => url.pathname === `/book/${isbn}` && url.searchParams.has('_rsc'),
+    () => {
+      rendered += 1
+    }
+  )
+  await page.getByRole('link', { name: '내 도서관 기준으로 보기' }).click()
+  await expect(pinned(page, `내 도서관 ${mine}`)).toBeVisible()
+  await expect(page).toHaveURL(`/book/${isbn}`)
+  expect(rendered).toBe(0)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/search\?/)
+})
+
 test('an unknown answer and an API without libraryId never read as absence', async ({
   page,
   request,

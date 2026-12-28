@@ -25,6 +25,12 @@ export function TemporaryReference({ isbn, library }: { isbn: string; library: L
             replace
             scroll={false}
             prefetch={false}
+            // Only the marker in the URL changes; the server would render the same book again. Skipping that
+            // request also avoids a React bug that sometimes never shows the response, losing the first click.
+            onNavigate={(event) => {
+              event.preventDefault()
+              window.history.replaceState(null, '', `/book/${isbn}`)
+            }}
             className={changeButtonClass}
           >
             {location.mode === 'library' ? '내 도서관' : '내 동네'} 기준으로 보기
