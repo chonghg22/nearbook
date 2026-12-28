@@ -14,6 +14,8 @@ export interface JeongbonaruBookDoc {
 
 export interface JeongbonaruDocsResponse {
   response?: {
+    /** /loanItemSrchByLib only, and only when the ranking is for one library. */
+    libNm?: string
     docs?: Array<{ doc: JeongbonaruBookDoc }>
     numFound?: number
     resultNum?: number

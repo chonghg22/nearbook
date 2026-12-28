@@ -1,8 +1,6 @@
 import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import { db, libraries, sql, eq, and, gte, lte, ilike, asc } from '@nearbook/db'
 import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
-import { JeongbonaruClient } from '../jeongbonaru/jeongbonaru.client'
-import { CacheService } from '../../common/cache.service'
 import { HomeCurationsService } from '../home-curations/home-curations.service'
 import { featuredNewArrivalsQuery } from './featured-new-arrivals.query'
 import { holdingFailure, holdingSummary, unknownHolding } from './holding-observation'
@@ -15,8 +13,6 @@ export type HoldingLookupOptions = { cacheOnly?: boolean }
 export class LibrariesService {
   constructor(
     private readonly jeongbonaru: JeongbonaruService,
-    private readonly jeongbonaruClient: JeongbonaruClient,
-    private readonly cache: CacheService,
     private readonly homeCurations: HomeCurationsService,
   ) {}
 

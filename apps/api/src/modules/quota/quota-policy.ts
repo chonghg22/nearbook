@@ -73,7 +73,7 @@ export function dedicatedBudgetTotal(
   return b.refresh + b.explicit + b.ssr + b.holdings + b.library_detail
 }
 
-/** Daily cap for /loanItemSrch + /usageTrend while detail uses the regular refresh share. */
+/** Daily cap for /loanItemSrch + /loanItemSrchByLib + /usageTrend while detail uses the regular refresh share. */
 export function legacyLibraryDetailDailyLimit(b: Pick<AcquisitionBudgets, 'regularRefresh'>) {
   return Math.floor(b.regularRefresh / 2)
 }

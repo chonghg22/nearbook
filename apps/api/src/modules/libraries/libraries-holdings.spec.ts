@@ -14,7 +14,7 @@ describe('nearby holding coverage', () => {
     jest.resetAllMocks()
     upstream.getLibrariesByBook.mockResolvedValue([])
     upstream.getBookOwnership.mockResolvedValue(snapshot('N', 'N'))
-    service = new LibrariesService(upstream as never, {} as never, {} as never, {} as never)
+    service = new LibrariesService(upstream as never, {} as never)
     jest.spyOn(service, 'findNear').mockResolvedValue(near)
   })
   it('does not call upstream when there are no nearby libraries', async () => {

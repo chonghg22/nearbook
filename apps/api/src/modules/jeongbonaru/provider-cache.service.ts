@@ -6,10 +6,17 @@ export type CacheInfo = { fetchedAt: string; stale: boolean }
 export type CachedResponse<T> = T & { cacheInfo?: CacheInfo }
 export type ProviderCacheLease = { key: string; token: string }
 type Row = { payload: unknown; fetched_at: Date | null; fresh: boolean; pending?: boolean }
-type CacheLifetime = number | 'kst-day'
+/**
+ * Seconds, or a number of KST calendar days counted from the day it was fetched (1 = until midnight).
+ * `noDataRetryDays`: how long a key that never held data waits after the provider answers "no data" for it.
+ */
+type CacheLifetime = number | { kstDays: number; noDataRetryDays?: number }
+/** The provider answered with an application error. Its text is not kept, so the cause stays unknown. */
+export const PROVIDER_APP_ERROR = 'JEONGBONARU_APP_ERROR'
 
 const kstDayStart = () => sql`date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul')`
-const nextKstMidnight = () => sql`((${kstDayStart()} + interval '1 day') AT TIME ZONE 'Asia/Seoul')`
+const kstMidnightAfter = (days: number) => sql`((${kstDayStart()} + ${days} * interval '1 day') AT TIME ZONE 'Asia/Seoul')`
+const nextKstMidnight = () => kstMidnightAfter(1)
 
 // Runs in the same statement as the quota reservation, using the same KST day.
 export function admitLibraryDetail(lease: ProviderCacheLease) {
@@ -41,6 +48,55 @@ export class ProviderCacheService {
     return row?.payload != null && row.fresh ? this.value<T>(row) : undefined
   }
 
+  /**
+   * Cache-only bulk read: stored successful payloads (fresh or stale, newer than maxAgeDays) for the
+   * given param sets. Never claims a lease or calls the provider.
+   */
+  async peekMany<T>(
+    endpoint: string,
+    paramSets: Array<Record<string, unknown>>,
+    maxAgeDays: number
+  ): Promise<Array<{ index: number; value: CachedResponse<T> }>> {
+    const rows = await this.peekRows<Row>(endpoint, paramSets, maxAgeDays, sql`payload`)
+    return rows.map(({ index, row }) => ({ index, value: this.value<T>(row) }))
+  }
+
+  /** Like peekMany, but only the library name and the first `top` ISBNs, so many lists stay cheap to compare. */
+  async peekTopIsbns(
+    endpoint: string,
+    paramSets: Array<Record<string, unknown>>,
+    maxAgeDays: number,
+    top: number
+  ): Promise<Array<{ index: number; libNm: string | null; isbns: string[] }>> {
+    const rows = await this.peekRows<{ payload: { libNm: string | null; isbns: Array<string | null> } }>(
+      endpoint, paramSets, maxAgeDays, sql`jsonb_build_object('libNm', payload #>> '{response,libNm}', 'isbns', (
+      SELECT COALESCE(jsonb_agg(doc #>> '{doc,isbn13}' ORDER BY position), '[]'::jsonb)
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(payload #> '{response,docs}') = 'array'
+        THEN payload #> '{response,docs}' ELSE '[]'::jsonb END) WITH ORDINALITY AS list(doc, position)
+      WHERE position <= ${top})) AS payload`)
+    return rows.map(({ index, row }) => ({
+      index, libNm: row.payload.libNm, isbns: row.payload.isbns.filter((isbn): isbn is string => !!isbn),
+    }))
+  }
+
+  private async peekRows<R>(
+    endpoint: string,
+    paramSets: Array<Record<string, unknown>>,
+    maxAgeDays: number,
+    payload: ReturnType<typeof sql>
+  ): Promise<Array<{ index: number; row: R }>> {
+    if (!paramSets.length) return []
+    const indexes = new Map(paramSets.map((params, index) => [this.key(endpoint, params), index]))
+    const rows = (await db.execute(sql`SELECT cache_key, ${payload}, fetched_at, true AS fresh
+      FROM nearbook.provider_response_cache
+      WHERE cache_key = ANY(string_to_array(${[...indexes.keys()].join(',')}, ','))
+        AND payload IS NOT NULL AND fetched_at IS NOT NULL
+        AND fetched_at > statement_timestamp() - ${maxAgeDays} * interval '1 day'`)) as unknown as Array<
+      R & { cache_key: string }
+    >
+    return rows.map((row) => ({ index: indexes.get(row.cache_key)!, row })).sort((a, b) => a.index - b.index)
+  }
+
   private value<T>(row: Row): CachedResponse<T> {
     return { ...(row.payload as T), cacheInfo: {
       fetchedAt: new Date(row.fetched_at!).toISOString(), stale: !row.fresh,
@@ -53,11 +109,14 @@ export class ProviderCacheService {
     fetch: (lease: ProviderCacheLease) => Promise<T>,
     lifetime: CacheLifetime
   ): Promise<CachedResponse<T>> {
-    const daily = lifetime === 'kst-day'
+    const daily = typeof lifetime === 'object'
     const fresh = daily
-      ? sql`provider_response_cache.fetched_at >= (${kstDayStart()} AT TIME ZONE 'Asia/Seoul')`
+      ? sql`provider_response_cache.fetched_at >=
+          ((${kstDayStart()} - ${lifetime.kstDays - 1} * interval '1 day') AT TIME ZONE 'Asia/Seoul')`
       : sql`provider_response_cache.expires_at > statement_timestamp()`
-    const expiry = daily ? nextKstMidnight() : sql`now() + ${lifetime} * interval '1 second'`
+    const expiry = daily
+      ? kstMidnightAfter(lifetime.kstDays)
+      : sql`now() + ${lifetime} * interval '1 second'`
     const key = this.key(endpoint, params)
     let row = await this.read(key, fresh)
     if (row?.payload != null && row.fresh) return this.value<T>(row)
@@ -95,8 +154,17 @@ export class ProviderCacheService {
     } catch (error) {
       // Do not replace successful content or turn transport/quota errors into an empty result.
       const cooldown = sql`statement_timestamp() + interval '30 seconds'`
+      // Asking again tomorrow is pointless for a library without data. The same error could also mean a bad key
+      // or a provider limit, which hits every library, so wait longer only while others are being answered.
+      const noData = daily && !!lifetime.noDataRetryDays && row?.payload == null &&
+        error instanceof Error && error.message === PROVIDER_APP_ERROR
+      const attempted = noData ? sql`CASE WHEN EXISTS (SELECT 1 FROM nearbook.api_usage
+          WHERE provider = 'jeongbonaru' AND acquisition_scope IN ('refresh', 'library_detail')
+            AND endpoint = ${endpoint} AND status_code = 200
+            AND created_at > (statement_timestamp() AT TIME ZONE 'UTC') - interval '10 minutes')
+        THEN ${kstMidnightAfter(lifetime.noDataRetryDays!)} ELSE retry_after END` : sql`retry_after`
       const retryAfter = daily
-        ? sql`CASE WHEN retry_after = '-infinity' THEN LEAST(${cooldown}, ${nextKstMidnight()}) ELSE retry_after END`
+        ? sql`CASE WHEN retry_after = '-infinity' THEN LEAST(${cooldown}, ${nextKstMidnight()}) ELSE ${attempted} END`
         : cooldown
       await db.execute(sql`UPDATE nearbook.provider_response_cache
         SET retry_after = ${retryAfter}, lease_token = NULL, lease_until = NULL

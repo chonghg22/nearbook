@@ -20,19 +20,32 @@ const national = [
   { isbn: '9788972756194', title: '전국 순위 첫째 책', author: '저자' },
   { isbn: '9788936434120', title: '전국 순위 둘째 책', author: '저자' },
 ]
-const requested: string[] = []
 
+type Answers = { popular?: unknown; regional?: unknown; trends?: unknown }
+const books = (...titles: string[]) => titles.map((title, i) => ({ isbn: `97911000000${i}0`, title, author: '저자', coverUrl: null }))
+const own = (...titles: string[]) => ({ basis: 'library', books: books(...titles), cacheInfo: { fetchedAt: '2026-12-28T01:00:00.000Z', stale: false } })
+const hidden = { basis: 'library', books: [] }
+const noRegion = { basis: 'library', scope: 'none', regionLabel: null, libraryCount: 0, fetchedAt: null, books: [] }
 /** 고치기 전 API: 어느 도서관을 물어도 같은 전국 목록을 도서관·지역 순위라고 답한다. */
-function oldApi(input: RequestInfo | URL) {
-  const path = new URL(String(input instanceof Request ? input.url : input)).pathname.replace(/^\/api/, '')
-  requested.push(path)
-  const id = /^\/libraries\/(\d+)/.exec(path)?.[1] ?? ''
-  let data: unknown = []
-  if (path === `/libraries/${id}`) data = libraries[id]
-  else if (path.endsWith('/regional-popular')) data = { scope: 'sigungu', regionLabel: '경기도 이천시', libraryCount: 3, fetchedAt: null, books: national }
-  else if (path.endsWith('/popular')) data = national
-  else if (path.endsWith('/new-arrivals') && id === '124003') data = [{ isbn: '9791161571195', title: '무등에 새로 온 책', author: '저자' }]
-  return Promise.resolve(Response.json({ data }))
+const oldApi: Answers = {
+  popular: national,
+  regional: { scope: 'sigungu', regionLabel: '경기도 이천시', libraryCount: 3, fetchedAt: null, books: national },
+}
+
+/** 답이 없는 주소는 404. 인기 순위 주소가 없는 API와 같다. */
+function serve(answers: Answers | ((id: string) => Answers)) {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(String(input instanceof Request ? input.url : input)).pathname.replace(/^\/api/, '')
+    const id = /^\/libraries\/(\d+)/.exec(path)?.[1] ?? ''
+    const answer = typeof answers === 'function' ? answers(id) : answers
+    let data: unknown = []
+    if (path === `/libraries/${id}`) data = libraries[id]
+    else if (path.endsWith('/regional-popular')) data = answer.regional
+    else if (path.endsWith('/popular')) data = answer.popular
+    else if (path.endsWith('/trends')) data = answer.trends
+    else if (path.endsWith('/new-arrivals') && id === '124003') data = [{ isbn: '9791161571195', title: '무등에 새로 온 책', author: '저자' }]
+    return data === undefined ? Response.json({ message: 'Not Found' }, { status: 404 }) : Response.json({ data })
+  }))
 }
 
 async function open(id: string) {
@@ -42,7 +55,7 @@ async function open(id: string) {
 }
 
 describe('library page and the national ranking', () => {
-  beforeEach(() => { requested.length = 0; vi.stubGlobal('fetch', vi.fn(oldApi)) })
+  beforeEach(() => serve(oldApi))
   afterEach(() => vi.unstubAllGlobals())
 
   it('never shows the same national list as the ranking of two different libraries', async () => {
@@ -55,7 +68,6 @@ describe('library page and the national ranking', () => {
       expect(html).not.toMatch(/인기도서 TOP|지역 인기도서|도서관 인기도서|많이 빌려/)
       expect(JSON.stringify(metadata)).not.toMatch(/인기|많이 빌려/)
     }
-    expect(requested.filter((path) => /popular|recent/.test(path))).toEqual([])
   })
 
   it('points to the national ranking only through a clearly labelled link', async () => {
@@ -73,5 +85,69 @@ describe('library page and the national ranking', () => {
     const mudeung = await open('124003')
     expect(mudeung.metadata.title).toBe('광주광역시립무등도서관 운영시간·휴관일·신착도서')
     expect(mudeung.html).toContain('무등에 새로 온 책')
+  })
+
+  it('renders exactly the same page while the switch is off, whichever API answers', async () => {
+    for (const id of ['141029', '124003']) {
+      serve({})
+      const base = await open(id)
+      for (const answers of [{ popular: hidden, regional: noRegion }, oldApi, { popular: { basis: 'library' }, regional: { basis: 'library' } }]) {
+        serve(answers)
+        expect(await open(id)).toEqual(base)
+      }
+    }
+  })
+})
+
+describe('library page with verified rankings', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows each library its own list, grouped by series, and says what the ranking is', async () => {
+    serve((id) => id === '141029'
+      ? { popular: own('이천에서 많이 읽은 책', '엉덩이 탐정. 4, 수수께끼', '엉덩이 탐정. 2') }
+      : { popular: own('무등에서 많이 읽은 책') })
+    const icheon = await open('141029')
+    expect(icheon.metadata.title).toBe('이천시립도서관 운영시간·휴관일·인기도서')
+    expect(icheon.html.replace(/<!-- -->/g, '')).toContain('인기도서 TOP 2')
+    expect(icheon.html).toContain('2014년 이후 대출 순위입니다.')
+    expect(icheon.html).toContain('2·4권 함께 인기')
+    expect(icheon.html).toContain('href="#library-popular"')
+    expect(icheon.html).not.toContain('무등에서 많이 읽은 책')
+
+    const mudeung = await open('124003')
+    expect(mudeung.metadata.title).toBe('광주광역시립무등도서관 운영시간·휴관일·인기도서·신착도서')
+    expect(mudeung.html).toContain('무등에서 많이 읽은 책')
+    expect(mudeung.html).not.toContain('이천에서 많이 읽은 책')
+  })
+
+  it('shows a regional ranking only when the library has none, without promising it in the title', async () => {
+    const regional = { ...noRegion, scope: 'sigungu', regionLabel: '경기도 이천시', libraryCount: 4, books: books('이천 지역에서 많이 읽은 책') }
+    serve({ popular: hidden, regional })
+    const page = await open('141029')
+    expect(page.html.replace(/<!-- -->/g, '')).toContain('경기도 이천시의 다른 도서관 4곳에서 많이 빌려 간 책입니다.')
+    expect(page.html).toContain('이천 지역에서 많이 읽은 책')
+    expect(page.html).toContain('href="#regional-popular"')
+    expect(page.metadata.title).toBe('이천시립도서관 운영시간·휴관일')
+    serve({ popular: own('이천에서 많이 읽은 책'), regional })
+    expect((await open('141029')).html).not.toContain('이천 지역에서 많이 읽은 책')
+  })
+})
+
+describe('library page loan pattern dates', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows when each stored pattern was really fetched, not when the page was opened', async () => {
+    serve({ trends: {
+      dayOfWeek: [{ dayOfWeek: '월', hour: null, loan: 4, return: 5 }],
+      hours: [{ dayOfWeek: null, hour: '12', loan: 6, return: 7 }],
+      cacheInfo: {
+        days: { fetchedAt: '2026-01-02T15:30:00.000Z', stale: false },
+        hours: { fetchedAt: '2026-01-05T01:00:00.000Z', stale: true },
+      },
+    } })
+    const html = (await open('141029')).html.replace(/<!-- -->/g, '')
+    // Node builds differ in how they write 오전.
+    expect(html).toMatch(/>요일 자료 확인: 2026\. 1\. 3\. (?:오전|AM) 12:30</)
+    expect(html).toMatch(/>최신 정보를 확인하기 어려워 이전에 가져온 내용을 보여드립니다\. 시간대 자료 확인: 2026\. 1\. 5\. (?:오전|AM) 10:00</)
   })
 })

@@ -77,6 +77,9 @@ const server = createServer(async (req, res) => {
   if (path === `/books/${isbn}/holdings`) return send(holdings())
   if (path === `/books/${isbn}/analysis`) return send({ data: {} })
   if (path === '/libraries/111314') return send({ data: library })
+  if (path === '/libraries/222001') return send({ data: directory[3] })
+  if (path === '/libraries/222001/popular') return send({ data: { basis: 'library',
+    books: [{ isbn, title: book.title, author: book.author, coverUrl: null }], cacheInfo: { fetchedAt: new Date().toISOString(), stale: false } } })
   // An API from before the fix still answers these with the national list; the page must ignore them.
   if (path === '/libraries/111314/popular') return send({ data: [book] })
   if (path === '/libraries/111314/regional-popular') return send({ data: { scope: 'sigungu', regionLabel: '서울특별시 중구',

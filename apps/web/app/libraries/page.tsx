@@ -17,7 +17,7 @@ export const metadata: Metadata = buildPageMetadata({
   path: '/libraries',
   title: '우리 동네 공공도서관 찾기',
   description:
-    '전국 공공도서관을 지도와 지역별 목록에서 찾아보세요. 도서관 위치와 운영 정보, 신착도서를 확인할 수 있습니다.',
+    '전국 공공도서관을 지도와 지역별 목록에서 찾아보세요. 도서관 위치와 이용 정보를 확인하고, 신착도서 자료가 있는 도서관은 새로 들어온 책도 볼 수 있습니다.',
 })
 
 type LibraryRow = {
@@ -92,8 +92,8 @@ export default async function LibrariesPage() {
       <header className="mx-auto max-w-6xl px-4 pt-8 pb-4">
         <h1 className="text-2xl font-bold text-gray-900 md:text-3xl">우리 동네 공공도서관 찾기</h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-gray-600 md:text-base">
-          전국 공공도서관을 지도에서 찾아보세요. 도서관을 선택하면 위치와 운영 정보, 새로 들어온
-          신착도서를 확인할 수 있습니다.
+          전국 공공도서관을 지도에서 찾아보세요. 도서관을 선택하면 위치와 이용 정보를 확인할 수
+          있습니다. 신착도서 자료가 있는 도서관은 새로 들어온 책도 보여 드립니다.
         </p>
       </header>
 
@@ -105,7 +105,7 @@ export default async function LibrariesPage() {
       <section className="mx-auto max-w-6xl px-4 py-10">
         <h2 className="text-xl font-bold text-gray-900">도서관 둘러보기</h2>
         <p className="mt-2 text-sm text-gray-600">
-          도서관 이름을 누르면 이용 정보와 신착도서를 볼 수 있습니다.
+          도서관 이름을 누르면 위치와 이용 정보를 볼 수 있습니다.
         </p>
 
         {sortedLibraries.length > 0 ? (
