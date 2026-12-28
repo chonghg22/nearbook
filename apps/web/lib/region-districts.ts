@@ -22,8 +22,6 @@ export const REGION_MAP: Record<string, string[]> = {
   '제주특별자치도': ['서귀포시','제주시'],
 }
 
-type Point = { lat: number; lng: number }
-
 /**
  * 주소의 시군구가 정확히 같은 도서관만 남긴다("서구"에 달서구·강서구를, "양주시"에 남양주시를 섞지 않는다). 이름이 바뀐 지역은 옛 주소도 함께 남긴다.
  */
@@ -39,23 +37,4 @@ export function librariesInDistrict<T extends { address: string; lat?: number; l
   )
 }
 
-/**
- * 동네 기준점: 다른 도서관들과의 거리 합이 가장 작은 실제 도서관의 좌표.
- * 좌표 평균을 쓰면 넓은 시·군에서는 5km 안에 도서관이 하나도 없는 빈 곳이 기준이 될 수 있다.
- */
-export function districtCenter(rows: Point[]): Point | null {
-  let best: Point | null = null
-  let bestTotal = Infinity
-  for (const row of rows) {
-    const scale = Math.cos((row.lat * Math.PI) / 180)
-    const total = rows.reduce(
-      (sum, other) => sum + Math.hypot(other.lat - row.lat, (other.lng - row.lng) * scale),
-      0
-    )
-    if (total < bestTotal) {
-      best = { lat: row.lat, lng: row.lng }
-      bestTotal = total
-    }
-  }
-  return best
-}
+export { districtCenter } from './map-libraries.mjs'

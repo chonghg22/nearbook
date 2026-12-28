@@ -59,11 +59,21 @@ test('valid empty region has a null center; other shapes are invalid', () => {
   assert.throws(() => parseRegionResponse({ center: null, limited: false }), isKind('invalid-response'))
 })
 
-test('region center averages coordinates and is null without libraries', () => {
-  assert.deepEqual(computeRegionCenter([{ ...lib, lat: 35, lng: 129 }, { ...lib, id: 2, lat: 35.5, lng: 129.5 }], '해운대구'),
-    { lat: 35.25, lng: 129.25, zoom: 13 })
+test('region center is a real library and is null without libraries', () => {
+  const south = { ...lib, lat: 35, lng: 129 }
+  const north = { ...lib, id: 2, lat: 35.5, lng: 129.5 }
   assert.equal(computeRegionCenter([], '해운대구'), null)
+  assert.deepEqual(computeRegionCenter([south], '해운대구'), { lat: 35, lng: 129, zoom: 13 })
+  // 두 곳은 거리 합이 거의 같아 둘 중 한 곳이 된다. 두 곳 사이의 빈 곳은 아니다.
+  assert.deepEqual(computeRegionCenter([south, north], '해운대구'), { lat: 35.5, lng: 129.5, zoom: 13 })
   assert.equal(computeRegionCenter([lib])?.zoom, 11)
+})
+
+test('one library with a wrong coordinate does not drag the region center away', () => {
+  const gwangju = [[35.17, 126.91], [35.18, 126.89], [35.19, 126.9], [35.2, 126.88], [35.21, 126.92], [35.22, 126.87]]
+  const rows = [...gwangju, [37.6, 127.02]].map(([lat, lng], index) => ({ ...lib, id: index + 1, lat, lng }))
+  const center = computeRegionCenter(rows, '북구')
+  assert.ok(gwangju.some(([lat, lng]) => center?.lat === lat && center?.lng === lng), JSON.stringify(center))
 })
 
 test('district without a current center falls back to its province, never a previous district', () => {

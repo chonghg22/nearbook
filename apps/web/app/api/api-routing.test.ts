@@ -62,12 +62,12 @@ describe('Route Handlers use absolute server upstream, not browser /api', () => 
     expect(response.status).toBe(502)
     expect(await response.json()).toEqual({ error: 'upstream_unavailable', kind: 'invalid-response' })
   })
-  it('region-center uses upstream and averages coordinates', async () => {
+  it('region-center uses upstream and returns a real library as the center', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ data: [{ id: 1, name: 'A', lat: 37, lng: 126 }, { id: 2, name: 'B', lat: 38, lng: 127 }] }))
     const params = new URLSearchParams({ sido: '서울', sigungu: '중구' })
     const response = await regionCenter(new NextRequest(`https://www.near-book.com/api/libraries/region-center?${params}`))
     expect(fetchMock).toHaveBeenCalledWith(`https://upstream.example/libraries/by-region?${params}`, expect.objectContaining({ cache: 'no-store' }))
-    expect(await response.json()).toEqual({ lat: 37.5, lng: 126.5, zoom: 13 })
+    expect(await response.json()).toEqual({ lat: 38, lng: 127, zoom: 13 })
   })
   it('by-region returns rows, center and limited from the existing API', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ data: rows }))
@@ -76,7 +76,7 @@ describe('Route Handlers use absolute server upstream, not browser /api', () => 
     expect(fetchMock).toHaveBeenCalledWith(`https://upstream.example/libraries/by-region?${params}`, expect.objectContaining({ cache: 'no-store' }))
     expect(await response.json()).toEqual({
       data: [rows[0], { ...rows[1], address: '' }],
-      center: { lat: 35.25, lng: 129.25, zoom: 13 },
+      center: { lat: 35.5, lng: 129.5, zoom: 13 },
       limited: false,
     })
   })
