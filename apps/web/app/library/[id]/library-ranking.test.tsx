@@ -146,7 +146,8 @@ describe('library page loan pattern dates', () => {
       },
     } })
     const html = (await open('141029')).html.replace(/<!-- -->/g, '')
-    expect(html).toMatch(/>요일 자료 확인: 2026\. 1\. 3\. 오전 12:30</)
-    expect(html).toMatch(/>최신 정보를 확인하기 어려워 이전에 가져온 내용을 보여드립니다\. 시간대 자료 확인: 2026\. 1\. 5\. 오전 10:00</)
+    // Node builds differ in how they write 오전.
+    expect(html).toMatch(/>요일 자료 확인: 2026\. 1\. 3\. (?:오전|AM) 12:30</)
+    expect(html).toMatch(/>최신 정보를 확인하기 어려워 이전에 가져온 내용을 보여드립니다\. 시간대 자료 확인: 2026\. 1\. 5\. (?:오전|AM) 10:00</)
   })
 })
