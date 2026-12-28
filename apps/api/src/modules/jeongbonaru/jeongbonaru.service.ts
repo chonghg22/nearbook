@@ -404,21 +404,6 @@ export class JeongbonaruService {
     return (response.response?.libs ?? []).map((l) => l.lib)
   }
 
-  /** 인기 대출도서 */
-  async getPopularBooks(libCode?: string) {
-    const today = new Date().toISOString().slice(0, 10)
-    const past = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10)
-
-    const response = await this.client.get<JeongbonaruDocsResponse>('/loanItemSrch', {
-      ...(libCode ? { libCode } : {}),
-      from: past,
-      to: today,
-      pageNo: 1,
-      pageSize: 100,
-    })
-    return (response.response?.docs ?? []).map((d) => d.doc)
-  }
-
   async getLoanItemBooks(
     limit = 10,
     options: { kdc?: string; addCode?: string; priority?: Priority } = {}

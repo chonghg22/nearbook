@@ -18,8 +18,7 @@
 |---|---|---|
 | `/usageAnalysisList` | 24시간 | 책 부가 분석 |
 | `/usageTrend` | 다음 KST 자정까지 | 도서관 상세의 요일별·시간대별 추이 각각 |
-| `/loanItemSrch` | 다음 KST 자정까지 | 도서관 상세의 인기 도서 |
-| `/loanItemSrch` | 6시간 | 도서관 최근 도서·큐레이션 |
+| `/loanItemSrch` | 6시간 | 전국·분야별 인기 큐레이션. 전국 순위이므로 도서관별 순위로 쓰지 않는다 |
 | `/srchBooks` | 15분 | 명시 취득 동시 합치기·정상 빈 결과. 정상 메타데이터는 별도 book_cache의 기존365일 정책 유지 |
 
 오류 응답·application error·잘못된 docs 형식은 성공 캐시로 저장하지 않는다. 정상 빈 배열은 성공 데이터이며 장애의 빈 배열과 구분한다. 만료된 성공 응답은 갱신 실패·quota·다른 프로세스 갱신 중에도 fallback한다. 성공 데이터가 없으면 일시 실패이며, 도서관 API는 이를503으로 응답해 프런트가 ‘자료 없음’과 구별한다. 분석의 실패 fallback에도 `availability: unavailable`을 포함한다.
@@ -28,9 +27,9 @@ API 응답의 `cacheInfo.fetchedAt`은 실제 성공 저장 UTC시각, `cacheInf
 
 DB lease는40초이며 HTTP timeout 상한30초보다 길다. 같은 키는 한 프로세스만 취득한다. 기존 client의 in-flight map도 유지한다. 다른 프로세스는 stale이 있으면 즉시 반환하고, cold miss는 진행 중인 lease를 최대1초 동안 확인한 뒤 503을 반환한다. 일반 TTL 캐시의 실패와 도서관 상세 예약 거절에는 최대30초 재시도 억제를 DB에 기록한다. lease token으로 늦게 끝난 이전 소유자의 저장을 막는다. 취득 도중 프로세스가 죽어도 기존 예약은 환불하지 않는다.
 
-도서관 상세는 도서관마다 인기 도서 1개, 요일별 추이 1개, 시간대별 추이 1개의 공유 키를 쓴다. 인기도서는 고정 200건을 요청하고 API의 `limit`만큼 반환한다. `limit`이 200보다 크면 최대 200건을 반환한다. 신착도서 섹션은 저장된 DB 큐레이션을 읽는다. 상세 키의 공급자 예약과 다음 KST 자정까지의 재호출 억제를 같은 SQL 문에서 기록한다. 공급자 오류나 timeout으로 끝난 키도 해당 KST 일자에 예약을 반복하지 않는다. 동일 KST 일자에 저장된 기존 추이 행도 사용할 수 있다.
+도서관 상세는 도서관마다 요일별 추이 1개, 시간대별 추이 1개의 공유 키를 쓴다. 도서관별 인기 순위는 조회하지도 보여 주지도 않는다. `/loanItemSrch`는 정보나루 문서에 `libCode`가 없는 전국 순위 API다. 신착도서 섹션은 저장된 DB 큐레이션을 읽는다. 상세 키의 공급자 예약과 다음 KST 자정까지의 재호출 억제를 같은 SQL 문에서 기록한다. 공급자 오류나 timeout으로 끝난 키도 해당 KST 일자에 예약을 반복하지 않는다. 동일 KST 일자에 저장된 기존 추이 행도 사용할 수 있다.
 
-상세 캐시 미스는 전체 API 프로세스에서 연속 60초에 최대 3건을 예약한다. 이 제한은 상세에 사용되는 두 endpoint의 일반 갱신 예약도 함께 센다. 상세 전용 설정이 없거나 0이면 KST 하루에 일반 갱신 상한의 절반(내림)까지 상세를 예약하며, 최근 도서·큐레이션의 같은 endpoint 예약도 이 상한에 포함한다. 양수 설정에서는 상세 캐시 미스의 일일 예약을 `library_detail` scope에서 센다. 제한된 상세 요청에 저장된 성공 데이터가 있으면 기존 `stale` 표시를 사용한다. 필요한 데이터가 없으면 API는 기존 503을 반환한다. Web은 인기 도서의 일시 불가 안내를 표시한다. 요일·시간 데이터 중 필요한 응답을 얻지 못하면 추이 카드는 기존 동작대로 숨겨진다.
+상세 캐시 미스는 전체 API 프로세스에서 연속 60초에 최대 3건을 예약한다. 이 제한은 `/usageTrend`와 `/loanItemSrch`의 일반 갱신 예약도 함께 센다. 상세 전용 설정이 없거나 0이면 KST 하루에 일반 갱신 상한의 절반(내림)까지 상세를 예약하며, 큐레이션의 `/loanItemSrch` 예약도 이 상한에 포함한다. 양수 설정에서는 상세 캐시 미스의 일일 예약을 `library_detail` scope에서 센다. 제한된 상세 요청에 저장된 성공 데이터가 있으면 기존 `stale` 표시를 사용한다. 필요한 데이터가 없으면 API는 기존 503을 반환한다. 요일·시간 데이터 중 필요한 응답을 얻지 못하면 추이 카드는 기존 동작대로 숨겨진다.
 
 성공 캐시는 TTL 만료 후에도 자동 삭제하지 않아 장애 시 기존 데이터를 보존한다. 운영자는 데이터 증가량을 관측해 별도 보관 정책을 결정해야 한다. `payload IS NULL`이고 lease가 없고 retry_after가 하루 이상 지난 실패 placeholder와 30일 지난 요청 제한 이력은 유지보수 시 삭제할 수 있다. 이번 변경에는 자동 삭제·운영 SQL 실행이 없다.
 
@@ -47,7 +46,7 @@ DB lease는40초이며 HTTP timeout 상한30초보다 길다. 같은 키는 한 
 | `JEONGBONARU_EXPLICIT_DAILY_LIMIT` | 50 | 로그인 사용자의 명시 메타데이터 취득 하루 예약 상한 |
 | `JEONGBONARU_SSR_DAILY_LIMIT` | 0 | 공개 읽기·SSR·metadata·ISBN 검색의 새 메타데이터 취득 상한. 0 유지를 권고 |
 | `JEONGBONARU_HOLDINGS_DAILY_LIMIT` | 0 | 책 상세·찜 보유 확인(`bookExist`, 사용자 요청) 전용 몫. refresh와 따로 센다. 0이면 기존처럼 일반 갱신 몫을 쓴다. refresh+explicit+ssr+holdings가 실효 LOW 한도를 넘으면 holdings를 남는 여유까지만 배정한다. KST 시각 h시가 끝날 때까지 최대 ceil(값×(h+1)/24)만 쓸 수 있고 남은 몫은 다음 시간으로 이월된다 |
-| `JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT` | 0 | 도서관 상세의 인기 도서·요일 및 시간대 추이 전용 몫. 양수이면 refresh+explicit+ssr+holdings를 배정한 뒤 LOW 한도의 남는 여유까지만 적용한다. 여유가 0이면 상세는 캐시에 저장된 응답을 사용할 수 있다. 미설정 또는 0이면 일반 갱신에서 차감하고 그 상한의 절반을 쓴다 |
+| `JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT` | 0 | 도서관 상세의 요일 및 시간대 추이 전용 몫. 양수이면 refresh+explicit+ssr+holdings를 배정한 뒤 LOW 한도의 남는 여유까지만 적용한다. 여유가 0이면 상세는 캐시에 저장된 응답을 사용할 수 있다. 미설정 또는 0이면 일반 갱신에서 차감하고 그 상한의 절반을 쓴다 |
 | `BOOK_BACKFILL_SITEMAP_URL` | 운영 사이트맵 | 배치가 읽을 사이트맵. 실패하면 저장된 인기와 최근 조회 후보를 사용한다 |
 
 scope 상한은 0~30,000 정수이며, 미취득 채우기와 신착의 전용 몫 합계는 refresh 총량 이하다. 계정 상한을 기본값 500보다 올리거나 상세 전용 설정을 켤 때 refresh+explicit+ssr 합계가 LOW를 초과하면 설정을 거부한다. `/naru/status`와 `/operations/status`에서 `defaultLimit`은 미설정 기본값, `accountLimit`은 코드가 허용하는 최대값, `configuredLimit`은 설정값, `limit`은 실효 HIGH다. `limitClamped`는 설정값이 코드 상한으로 보정됐는지 보여준다.

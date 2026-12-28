@@ -13,23 +13,16 @@ describe('library detail API contract', () => {
 
   beforeEach(() => { getLibraryDetail.mockReset() })
 
-  it('returns the same book fields with a shared upstream query for different limits', async () => {
-    getLibraryDetail.mockResolvedValue({
-      cacheInfo,
-      response: { docs: [
-        { doc: { isbn13: '123', bookname: 'First', authors: 'Author', publisher: 'Publisher', loan_count: '17' } },
-        { doc: { isbn13: '456', bookname: 'Second' } },
-      ] },
-    })
-    const first = await controller.getLibraryPopular(111314, 1)
-    expect(first).toEqual({ data: [{
-      isbn: '123', title: 'First', author: 'Author', publisher: 'Publisher', coverUrl: null, loanCount: 17, cacheInfo,
-    }] })
-    const both = await controller.getLibraryPopular(111314, 20)
-    expect(both.data).toHaveLength(2)
-    expect(getLibraryDetail.mock.calls).toEqual(Array.from({ length: 2 }, () => [
-      '/loanItemSrch', { libCode: 111314, pageNo: 1, pageSize: 200 },
-    ]))
+  it('has no per-library popularity route and never reads the national ranking for a library', async () => {
+    const proto = LibrariesController.prototype as unknown as Record<string, object>
+    const routes = Object.getOwnPropertyNames(proto).map((name) => Reflect.getMetadata('path', proto[name]))
+    expect(routes).toEqual(expect.arrayContaining([':id', ':id/new-arrivals', ':id/trends']))
+    // /loanItemSrch is nationwide, so every library would show the same list under its own name.
+    for (const path of [':id/popular', ':id/regional-popular', ':id/recent']) expect(routes).not.toContain(path)
+
+    getLibraryDetail.mockResolvedValue({ cacheInfo, response: { results: [] } })
+    for (const id of [141029, 124003]) await controller.getLibraryTrends(id)
+    expect(getLibraryDetail.mock.calls.map(([endpoint]) => endpoint)).toEqual(Array(4).fill('/usageTrend'))
   })
 
   it('keeps the two trend series and cache metadata in the existing envelope', async () => {
@@ -51,10 +44,10 @@ describe('library detail API contract', () => {
   })
 
   it('distinguishes an empty success from the existing 503 contract for cold failures', async () => {
-    getLibraryDetail.mockResolvedValueOnce({ response: { docs: [] }, cacheInfo })
+    getLibraryDetail.mockResolvedValueOnce({ response: { results: [] }, cacheInfo })
+      .mockResolvedValueOnce({ response: { results: [] }, cacheInfo })
       .mockRejectedValue(new Error('API_LIMIT_EXCEEDED'))
-    await expect(controller.getLibraryPopular(111314, 20)).resolves.toEqual({ data: [] })
-    await expect(controller.getLibraryPopular(111314, 20)).rejects.toMatchObject({ status: 503 })
+    await expect(controller.getLibraryTrends(111314)).resolves.toMatchObject({ data: { dayOfWeek: [], hours: [] } })
     await expect(controller.getLibraryTrends(111314)).rejects.toMatchObject({ status: 503 })
   })
 })
