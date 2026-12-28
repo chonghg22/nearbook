@@ -17,7 +17,7 @@ export class SearchResultDto {
   exactMatchTotal?: number
   @ApiProperty() page: number
   @ApiProperty() pageSize: number
-  @ApiProperty() source: 'orama' | 'orama+aladdin'
+  @ApiProperty() source: 'orama'
   @ApiProperty() durationMs: number
   @ApiProperty({ required: false }) enrichmentPending?: boolean
   @ApiProperty({ required: false }) enrichmentFailed?: boolean

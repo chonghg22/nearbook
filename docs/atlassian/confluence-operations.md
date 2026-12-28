@@ -10,7 +10,7 @@
 | Next.js 웹 / Vercel | `www.near-book.com`, `near-book.com` | 서버는 절대 upstream,브라우저는 same-origin `/api`,개인 응답 no-store |
 | NestJS API / Oracle VM Docker | `api.near-book.com` | GitHub Actions CD,HTTP 준비 여부는 별도 확인 |
 | Supabase PostgreSQL | 메타데이터·개인 저장·예산 장부 | 원본 데이터. 이번 고도화에서 schema 강제 변경/데이터 삭제 없음 |
-| 정보나루·알라딘 | 외부 도서/보유 정보 | 검색 기본 응답과 외부 보충 분리,한도·실패를 정상0건으로 위장하지 않음 |
+| 정보나루 | 외부 도서/보유 정보 | 알라딘 OpenAPI는 2026-10-30 종료로 호출하지 않음. 검색 기본 응답과 외부 보충 분리,한도·실패를 정상0건으로 위장하지 않음 |
 | Orama / 공유 메모리 캐시 | 현재 API 프로세스 내부 | 검색 인덱스·검색 결과 캐시·도서/보유 캐시의 역할/TTL·revision을 구분 |
 
 ## 응답과 개인정보 정책
