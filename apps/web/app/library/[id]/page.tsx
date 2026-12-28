@@ -19,7 +19,7 @@ import { CacheNote } from '@/components/cache-note'
 import { LibraryBookSearch } from '@/components/library/library-book-search'
 import { RegionalPopularBooks } from '@/components/library/regional-popular-books'
 import { describeVolumes, groupBookVolumes } from '@/lib/book-series'
-import { parseLibraryPopular, parseRegionalPopular } from '@/lib/library-popular'
+import { describePeriod, parseLibraryPopular, parseRegionalPopular, placeNumbers } from '@/lib/library-popular'
 import { buildLibraryMeta } from '@/lib/seo/library-metadata'
 
 export const revalidate = 0 // Keep detail errors out of the persistent page cache.
@@ -95,6 +95,8 @@ export default async function LibraryPage({
   ])
   // 같은 책의 권차(예: 엉덩이 탐정 1~4권)는 가장 순위가 높은 권 하나로 묶는다.
   const popular = groupBookVolumes(ownPopular.books)
+  const places = placeNumbers(popular)
+  const period = describePeriod(ownPopular.period)
   const regional = popular.length === 0
     ? parseRegionalPopular(await fetchOptionalDetail<unknown>(`/libraries/${id}/regional-popular?limit=30`))
     : null
@@ -190,14 +192,19 @@ export default async function LibraryPage({
                   <span className="text-primary text-xl">🏆</span> 인기도서 TOP {popular.length}
                 </h2>
                 <p className="mb-4 mt-1 text-sm leading-6 text-muted-foreground">
-                  정보나루에 모인 {library.name}의 2014년 이후 대출 순위입니다.
+                  정보나루에 모인 {library.name}의 대출 순위입니다.
+                  {period && ` ${period} 빌려 간 책을 셌습니다.`}
+                  {!places ? ' 모두 같은 순위라 번호는 적지 않았습니다.'
+                    : new Set(places).size < places.length && ' 순위가 같은 책은 같은 번호로 적었습니다.'}
                 </p>
                 <ol className="grid grid-cols-1 gap-3">
                   {popular.map((book, i) => (
                     <li key={book.isbn} className="relative">
-                      <span className="absolute -left-2 top-1/2 z-10 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-canvas-muted text-[10px] font-bold text-muted-foreground shadow-sm">
-                        {i + 1}
-                      </span>
+                      {places && (
+                        <span className="absolute -left-2 top-1/2 z-10 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-canvas-muted text-[10px] font-bold text-muted-foreground shadow-sm">
+                          {places[i]}
+                        </span>
+                      )}
                       <BookCard
                         isbn={book.isbn}
                         title={book.title}
@@ -208,7 +215,8 @@ export default async function LibraryPage({
                     </li>
                   ))}
                 </ol>
-                {ownPopular.cacheInfo && <CacheNote info={ownPopular.cacheInfo} />}
+                {/* 7일이 지난 순위는 뒤에서 새로 받으므로 "확인하기 어렵다"는 안내 없이 받은 때만 적는다. */}
+                {ownPopular.cacheInfo?.fetchedAt && <CacheNote info={{ fetchedAt: ownPopular.cacheInfo.fetchedAt }} />}
               </section>
             ) : (
             // 확인된 이 도서관의 순위가 없으면 전국 순위는 링크로만 안내한다.

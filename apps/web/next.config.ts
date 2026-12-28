@@ -25,6 +25,7 @@ const nextConfig: NextConfig = {
       { protocol: 'https', hostname: 'www.aladin.co.kr' },
       { protocol: 'https', hostname: 'cover.nl.go.kr' },
       { protocol: 'https', hostname: 'bookthumb-phinf.pstatic.net' },
+      { protocol: 'https', hostname: 'shopping-phinf.pstatic.net' },
     ],
   },
   async rewrites() {

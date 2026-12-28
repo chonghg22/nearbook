@@ -4,24 +4,34 @@ import { db, sql } from '@nearbook/db'
 
 export type CacheInfo = { fetchedAt: string; stale: boolean }
 export type CachedResponse<T> = T & { cacheInfo?: CacheInfo }
-export type ProviderCacheLease = { key: string; token: string }
+/** `seconds`: how long the lease is held. It must outlast the transport timeout. */
+export type ProviderCacheLease = { key: string; token: string; seconds: number }
 type Row = { payload: unknown; fetched_at: Date | null; fresh: boolean; pending?: boolean }
 /**
  * Seconds, or a number of KST calendar days counted from the day it was fetched (1 = until midnight).
  * `noDataRetryDays`: how long a key that never held data waits after the provider answers "no data" for it.
  */
-type CacheLifetime = number | { kstDays: number; noDataRetryDays?: number }
+type CacheLifetime = number | {
+  kstDays: number
+  noDataRetryDays?: number
+  /** A key that never held data and keeps failing waits longer each time, up to this many days. */
+  failureBackoffDays?: number
+  leaseSeconds?: number
+}
+const LEASE_SECONDS = 40
 /** The provider answered with an application error. Its text is not kept, so the cause stays unknown. */
 export const PROVIDER_APP_ERROR = 'JEONGBONARU_APP_ERROR'
 
 const kstDayStart = () => sql`date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul')`
 const kstMidnightAfter = (days: number) => sql`((${kstDayStart()} + ${days} * interval '1 day') AT TIME ZONE 'Asia/Seoul')`
 const nextKstMidnight = () => kstMidnightAfter(1)
+const freshForKstDays = (days: number) => sql`provider_response_cache.fetched_at >=
+  ((${kstDayStart()} - ${days - 1} * interval '1 day') AT TIME ZONE 'Asia/Seoul')`
 
 // Runs in the same statement as the quota reservation, using the same KST day.
 export function admitLibraryDetail(lease: ProviderCacheLease) {
   return sql`UPDATE nearbook.provider_response_cache AS cache
-    SET retry_after = ${nextKstMidnight()}, lease_until = statement_timestamp() + interval '40 seconds'
+    SET retry_after = ${nextKstMidnight()}, lease_until = statement_timestamp() + ${lease.seconds} * interval '1 second'
     FROM eligible
     WHERE cache.cache_key = ${lease.key} AND cache.lease_token = ${lease.token}
       AND cache.lease_until > statement_timestamp() AND cache.retry_after <= statement_timestamp()
@@ -46,6 +56,12 @@ export class ProviderCacheService {
   async peek<T>(endpoint: string, params: Record<string, unknown>): Promise<CachedResponse<T> | undefined> {
     const row = await this.read(this.key(endpoint, params))
     return row?.payload != null && row.fresh ? this.value<T>(row) : undefined
+  }
+
+  /** Cache-only read of a response kept for KST days, stale ones included. Never claims a lease or calls the provider. */
+  async peekStored<T>(endpoint: string, params: Record<string, unknown>, kstDays: number): Promise<CachedResponse<T> | undefined> {
+    const row = await this.read(this.key(endpoint, params), freshForKstDays(kstDays))
+    return row?.payload != null ? this.value<T>(row) : undefined
   }
 
   /**
@@ -111,18 +127,18 @@ export class ProviderCacheService {
   ): Promise<CachedResponse<T>> {
     const daily = typeof lifetime === 'object'
     const fresh = daily
-      ? sql`provider_response_cache.fetched_at >=
-          ((${kstDayStart()} - ${lifetime.kstDays - 1} * interval '1 day') AT TIME ZONE 'Asia/Seoul')`
+      ? freshForKstDays(lifetime.kstDays)
       : sql`provider_response_cache.expires_at > statement_timestamp()`
     const expiry = daily
       ? kstMidnightAfter(lifetime.kstDays)
       : sql`now() + ${lifetime} * interval '1 second'`
+    const seconds = (daily && lifetime.leaseSeconds) || LEASE_SECONDS
     const key = this.key(endpoint, params)
     let row = await this.read(key, fresh)
     if (row?.payload != null && row.fresh) return this.value<T>(row)
     const token = randomUUID()
     const claimed = await db.execute(sql`INSERT INTO nearbook.provider_response_cache
-      (cache_key, lease_token, lease_until) VALUES (${key}, ${token}, now() + interval '40 seconds')
+      (cache_key, lease_token, lease_until) VALUES (${key}, ${token}, now() + ${seconds} * interval '1 second')
       ON CONFLICT (cache_key) DO UPDATE SET lease_token = EXCLUDED.lease_token, lease_until = EXCLUDED.lease_until
         ${daily ? sql`, retry_after = '-infinity'` : sql``}
       WHERE (provider_response_cache.lease_until IS NULL OR provider_response_cache.lease_until <= now())
@@ -141,7 +157,7 @@ export class ProviderCacheService {
       throw new ServiceUnavailableException('도서 정보를 준비하고 있습니다. 잠시 후 다시 시도해 주세요.')
     }
     try {
-      const payload = await fetch({ key, token })
+      const payload = await fetch({ key, token, seconds })
       const encoded = JSON.stringify(payload)
       if (Buffer.byteLength(encoded) > 2_000_000) throw new Error('PROVIDER_RESPONSE_TOO_LARGE')
       const written = await db.execute(sql`UPDATE nearbook.provider_response_cache
@@ -154,6 +170,15 @@ export class ProviderCacheService {
     } catch (error) {
       // Do not replace successful content or turn transport/quota errors into an empty result.
       const cooldown = sql`statement_timestamp() + interval '30 seconds'`
+      // Tomorrow after the first failure, then as many days as it has been failing: 1, 1, 2, 4, 7 ...
+      // Until a key holds data, expires_at is unused, so it keeps the time of the first failure.
+      const growing = daily && !!lifetime.failureBackoffDays && row?.payload == null
+      const backoff = growing ? sql`((${kstDayStart()} + LEAST(${lifetime.failureBackoffDays!}, GREATEST(1,
+          (${kstDayStart()})::date - (COALESCE(expires_at, statement_timestamp()) AT TIME ZONE 'Asia/Seoul')::date
+        )) * interval '1 day') AT TIME ZONE 'Asia/Seoul')` : sql`retry_after`
+      const firstFailure = growing
+        ? sql`, expires_at = CASE WHEN retry_after = '-infinity' THEN expires_at ELSE COALESCE(expires_at, statement_timestamp()) END`
+        : sql``
       // Asking again tomorrow is pointless for a library without data. The same error could also mean a bad key
       // or a provider limit, which hits every library, so wait longer only while others are being answered.
       const noData = daily && !!lifetime.noDataRetryDays && row?.payload == null &&
@@ -162,12 +187,12 @@ export class ProviderCacheService {
           WHERE provider = 'jeongbonaru' AND acquisition_scope IN ('refresh', 'library_detail')
             AND endpoint = ${endpoint} AND status_code = 200
             AND created_at > (statement_timestamp() AT TIME ZONE 'UTC') - interval '10 minutes')
-        THEN ${kstMidnightAfter(lifetime.noDataRetryDays!)} ELSE retry_after END` : sql`retry_after`
+        THEN ${kstMidnightAfter(lifetime.noDataRetryDays!)} ELSE ${backoff} END` : backoff
       const retryAfter = daily
         ? sql`CASE WHEN retry_after = '-infinity' THEN LEAST(${cooldown}, ${nextKstMidnight()}) ELSE ${attempted} END`
         : cooldown
       await db.execute(sql`UPDATE nearbook.provider_response_cache
-        SET retry_after = ${retryAfter}, lease_token = NULL, lease_until = NULL
+        SET retry_after = ${retryAfter}, lease_token = NULL, lease_until = NULL${firstFailure}
         WHERE cache_key = ${key} AND lease_token = ${token}`).catch(() => {})
       if (row?.payload != null) return this.value<T>(row)
       throw error

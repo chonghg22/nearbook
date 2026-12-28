@@ -1,6 +1,8 @@
 // 정보나루 OpenAPI 응답: 엔드포인트마다 약간씩 다름. 핵심 키만 좁게 타이핑.
 
 export interface JeongbonaruBookDoc {
+  /** /loanItemSrchByLib: books borrowed equally often share a number (1, 2, 2, 4). */
+  ranking?: string
   isbn13?: string
   bookname?: string
   authors?: string
@@ -16,6 +18,8 @@ export interface JeongbonaruDocsResponse {
   response?: {
     /** /loanItemSrchByLib only, and only when the ranking is for one library. */
     libNm?: string
+    /** What the provider actually applied; it may move the dates it was sent. */
+    request?: { libCode?: unknown; startDt?: unknown; endDt?: unknown }
     docs?: Array<{ doc: JeongbonaruBookDoc }>
     numFound?: number
     resultNum?: number
