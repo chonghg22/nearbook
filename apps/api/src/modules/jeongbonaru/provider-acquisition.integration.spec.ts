@@ -20,6 +20,7 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
+import { Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import axios, { AxiosError } from 'axios'
 import { db, sql } from '@nearbook/db'
@@ -124,6 +125,76 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     await expect(detail(2, trend, reserved)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
     await expect(ranking(2)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
     expect((await reserved.getStatus()).budgets.libraryDetail).toMatchObject({ called: 3 })
+  })
+
+  it('serves a stored loan pattern for seven KST days with its real fetch time and keeps the retry rule', async () => {
+    const config = librarySettings(20)
+    const reserved = new QuotaService(config)
+    const get = jest.fn().mockResolvedValue({ data: { response: { results: [] } } })
+    const create = jest.spyOn(axios, 'create').mockReturnValue({ get } as never)
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
+    try {
+      const client = new JeongbonaruClient(config, reserved, cache())
+      client.onModuleInit()
+      const trend = () => client.getLibraryDetail<{ response: object }>('/usageTrend', { libCode: 1, type: 'D' })
+      const age = async (offset: ReturnType<typeof sql>) => {
+        const [row] = await db.execute(sql`UPDATE nearbook.provider_response_cache
+          SET fetched_at = ${midnight} - ${offset} RETURNING fetched_at`)
+        return new Date(row!.fetched_at as string).toISOString()
+      }
+      await trend()
+      const sixDays = await age(sql`interval '6 days'`)
+      await expect(trend()).resolves.toMatchObject({ cacheInfo: { fetchedAt: sixDays, stale: false } })
+      expect(get).toHaveBeenCalledTimes(1)
+
+      // Expired: one attempt, then the old data with its old date until the next KST day.
+      const expired = await age(sql`interval '6 days 1 second'`)
+      get.mockRejectedValueOnce(new AxiosError('fixture timeout', 'ECONNABORTED'))
+      for (let i = 0; i < 2; i++)
+        await expect(trend()).resolves.toMatchObject({ cacheInfo: { fetchedAt: expired, stale: true } })
+      expect(get).toHaveBeenCalledTimes(2)
+      expect(await db.execute(sql`SELECT retry_after = ${midnight} + interval '1 day' AS at_midnight
+        FROM nearbook.provider_response_cache`)).toEqual([{ at_midnight: true }])
+
+      await db.execute(sql`UPDATE nearbook.provider_response_cache SET retry_after = ${midnight}`)
+      const renewed = await trend()
+      expect(renewed.cacheInfo?.stale).toBe(false)
+      expect(Date.parse(renewed.cacheInfo!.fetchedAt)).toBeGreaterThan(Date.parse(expired))
+      expect(get).toHaveBeenCalledTimes(3)
+    } finally {
+      create.mockRestore()
+      warned.mockRestore()
+    }
+  })
+
+  it('leaves the second half of the dedicated detail budget to libraries with nothing stored', async () => {
+    const reserved = new QuotaService(librarySettings(4)) // two calls may refresh stored data
+    const fetch = jest.fn().mockResolvedValue({ response: { results: ['fixture'] } })
+    const spent = (count: number) => db.execute(sql`INSERT INTO nearbook.api_usage
+      (provider, endpoint, status_code, acquisition_scope, created_at)
+      SELECT 'jeongbonaru', '/usageTrend', 200, 'library_detail', ${midnight} AT TIME ZONE 'UTC'
+      FROM generate_series(1, ${count}::int)`)
+    const expire = () => db.execute(sql`UPDATE nearbook.provider_response_cache
+      SET fetched_at = ${midnight} - interval '1 second'`)
+    await detail(1, fetch, reserved)
+    await db.execute(sql`TRUNCATE nearbook.api_usage`)
+    await spent(1)
+    await expire()
+    await expect(detail(1, fetch, reserved)).resolves.toMatchObject({ cacheInfo: { stale: false } })
+    expect(fetch).toHaveBeenCalledTimes(2)
+
+    await expire() // two are spent now, so the stored library waits and the empty one is fetched
+    await expect(detail(1, fetch, reserved)).resolves.toMatchObject({
+      response: { results: ['fixture'] }, cacheInfo: { stale: true },
+    })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await expect(detail(2, fetch, reserved)).resolves.toMatchObject({ cacheInfo: { stale: false } })
+    expect(fetch).toHaveBeenCalledTimes(3)
+    // The refused refresh reserved nothing and may try again after the usual 30 seconds.
+    expect((await reserved.getStatus()).budgets.libraryDetail).toMatchObject({ called: 3, limit: 4 })
+    expect(await db.execute(sql`SELECT retry_after <= statement_timestamp() + interval '30 seconds' AS soon
+      FROM nearbook.provider_response_cache WHERE cache_key = ${cache().key('/usageTrend', { libCode: 1, type: 'D' })}`))
+      .toEqual([{ soon: true }])
   })
 
   it.each([0, 4])('counts library rankings as detail for the daily and per-minute limits (configured %i)', async (configured) => {

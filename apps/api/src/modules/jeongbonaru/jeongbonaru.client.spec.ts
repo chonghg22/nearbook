@@ -102,14 +102,14 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     expect(quota.acquire).toHaveBeenCalledTimes(4)
     expect(quota.acquire).toHaveBeenCalledWith('jeongbonaru', 'LOW', '/bookExist', 'refresh')
   })
-  it('uses the daily cache lease and coalesces identical library detail requests', async () => {
+  it('keeps loan patterns for seven KST days and coalesces identical library detail requests', async () => {
     get.mockResolvedValue({ data: { response: { results: [] } } })
     const params = { libCode: 123, type: 'D' }
     const first = client.getLibraryDetail('/usageTrend', params)
     const second = client.getLibraryDetail('/usageTrend', { type: 'D', libCode: 123 })
     expect(second).toBe(first)
     await Promise.all([first, second])
-    expect(shared.get).toHaveBeenCalledWith('/usageTrend', params, expect.any(Function), { kstDays: 1 })
+    expect(shared.get).toHaveBeenCalledWith('/usageTrend', params, expect.any(Function), { kstDays: 7 })
     expect(quota.acquire).toHaveBeenCalledTimes(1)
     expect(quota.acquire).toHaveBeenCalledWith('jeongbonaru', 'LOW', '/usageTrend', 'refresh', lease)
     expect(get).toHaveBeenCalledTimes(1)

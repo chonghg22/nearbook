@@ -22,6 +22,12 @@ export function admitLibraryDetail(lease: ProviderCacheLease) {
     RETURNING cache.cache_key`
 }
 
+/** True when the leased key already holds a successful response, so this fetch only refreshes it. */
+export function libraryDetailStored(lease: ProviderCacheLease) {
+  return sql`EXISTS (SELECT 1 FROM nearbook.provider_response_cache
+    WHERE cache_key = ${lease.key} AND payload IS NOT NULL)`
+}
+
 /** Shared response cache and bounded lease, separate from the client's process single-flight. */
 @Injectable()
 export class ProviderCacheService {

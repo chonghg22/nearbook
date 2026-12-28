@@ -21,7 +21,7 @@ const national = [
   { isbn: '9788936434120', title: '전국 순위 둘째 책', author: '저자' },
 ]
 
-type Answers = { popular?: unknown; regional?: unknown }
+type Answers = { popular?: unknown; regional?: unknown; trends?: unknown }
 const books = (...titles: string[]) => titles.map((title, i) => ({ isbn: `97911000000${i}0`, title, author: '저자', coverUrl: null }))
 const own = (...titles: string[]) => ({ basis: 'library', books: books(...titles), cacheInfo: { fetchedAt: '2026-12-28T01:00:00.000Z', stale: false } })
 const hidden = { basis: 'library', books: [] }
@@ -42,6 +42,7 @@ function serve(answers: Answers | ((id: string) => Answers)) {
     if (path === `/libraries/${id}`) data = libraries[id]
     else if (path.endsWith('/regional-popular')) data = answer.regional
     else if (path.endsWith('/popular')) data = answer.popular
+    else if (path.endsWith('/trends')) data = answer.trends
     else if (path.endsWith('/new-arrivals') && id === '124003') data = [{ isbn: '9791161571195', title: '무등에 새로 온 책', author: '저자' }]
     return data === undefined ? Response.json({ message: 'Not Found' }, { status: 404 }) : Response.json({ data })
   }))
@@ -129,5 +130,23 @@ describe('library page with verified rankings', () => {
     expect(page.metadata.title).toBe('이천시립도서관 운영시간·휴관일')
     serve({ popular: own('이천에서 많이 읽은 책'), regional })
     expect((await open('141029')).html).not.toContain('이천 지역에서 많이 읽은 책')
+  })
+})
+
+describe('library page loan pattern dates', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows when each stored pattern was really fetched, not when the page was opened', async () => {
+    serve({ trends: {
+      dayOfWeek: [{ dayOfWeek: '월', hour: null, loan: 4, return: 5 }],
+      hours: [{ dayOfWeek: null, hour: '12', loan: 6, return: 7 }],
+      cacheInfo: {
+        days: { fetchedAt: '2026-01-02T15:30:00.000Z', stale: false },
+        hours: { fetchedAt: '2026-01-05T01:00:00.000Z', stale: true },
+      },
+    } })
+    const html = (await open('141029')).html.replace(/<!-- -->/g, '')
+    expect(html).toMatch(/>요일 자료 확인: 2026\. 1\. 3\. 오전 12:30</)
+    expect(html).toMatch(/>최신 정보를 확인하기 어려워 이전에 가져온 내용을 보여드립니다\. 시간대 자료 확인: 2026\. 1\. 5\. 오전 10:00</)
   })
 })

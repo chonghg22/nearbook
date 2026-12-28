@@ -11,8 +11,11 @@ const SHARED_TTL: Record<string, number> = {
   '/srchBooks': 900, '/usageAnalysisList': 86400, '/usageTrend': 21600, '/loanItemSrch': 21600,
   '/loanItemSrchByLib': 21600,
 }
-/** An all-time ranking barely moves in a day; a month keeps the daily detail budget for libraries not read yet. */
-const LIBRARY_DETAIL_KST_DAYS = { '/usageTrend': 1, '/loanItemSrchByLib': 30 } as const
+/**
+ * Neither the 30-day loan pattern nor the all-time ranking moves much in a day. Keeping them longer leaves the
+ * daily detail budget for libraries not read yet. Pages show the date the data was really fetched.
+ */
+const LIBRARY_DETAIL_KST_DAYS = { '/usageTrend': 7, '/loanItemSrchByLib': 30 } as const
 export type LibraryDetailEndpoint = keyof typeof LIBRARY_DETAIL_KST_DAYS
 
 @Injectable()
