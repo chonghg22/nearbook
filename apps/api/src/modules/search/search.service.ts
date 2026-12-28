@@ -65,7 +65,8 @@ export class SearchService {
     }
   }
 
-  async search(query: SearchQueryDto): Promise<SearchResultDto> {
+  /** `userRequest`: a visitor's own browser. Only those may spend the dedicated keyword-search share. */
+  async search(query: SearchQueryDto, { userRequest = false } = {}): Promise<SearchResultDto> {
     const start = Date.now()
     const input = resolveSearchInput(query.q, query.searchType)
     if (!input.q || input.q.length > 200 || input.invalidIsbn) throw new BadRequestException('Enter a valid search query or ISBN')
@@ -98,7 +99,7 @@ export class SearchService {
       // unindexed remote totals or trigger downloads from arbitrary page URLs.
       const enrichmentKey = JSON.stringify([query.searchType, query.q])
       const eligible = query.searchType === 'isbn' ? r.total === 0 : query.q.length >= 2
-      if (eligible) this.enrich(enrichmentKey, query)
+      if (eligible) this.enrich(enrichmentKey, query, userRequest)
       const state = this.enrichmentState.get(enrichmentKey)
       const enrichmentPending = r.total === 0 && eligible &&
         (this.enrichmentInFlight.has(enrichmentKey) || !state)
@@ -143,7 +144,7 @@ export class SearchService {
     }
   }
 
-  private enrich(key: string, query: SearchQueryDto): void {
+  private enrich(key: string, query: SearchQueryDto, userRequest: boolean): void {
     if (this.enrichmentInFlight.has(key) || this.enrichmentState.has(key) || this.enrichmentInFlight.size >= 16) return
     // Reserve the slot before invoking the provider so simultaneous requests coalesce.
     const task = Promise.resolve().then(async () => {
@@ -154,7 +155,7 @@ export class SearchService {
           if (book && book.isbn !== query.q) throw new Error('Invalid ISBN metadata')
           if (book?.isbn === query.q) await this.orama.upsertMany([book])
         } else {
-          const result = await this.jeongbonaru.searchAndCacheBooks(query.q, 1, 60, query.searchType)
+          const result = await this.jeongbonaru.searchAndCacheBooks(query.q, 1, 60, query.searchType, { userRequest })
           if (result.items.length) await this.orama.upsertMany(result.items)
         }
       } catch { failed = true }

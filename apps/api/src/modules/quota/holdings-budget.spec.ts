@@ -25,7 +25,7 @@ describe('holdings budget policy', () => {
     for (const cfg of [config(), config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 0 })]) {
       const b = acquisitionBudgets(cfg)
       expect(b).toEqual({ refresh: 300, backfill: 50, curation_new: 100, regularRefresh: 150, explicit: 50, ssr: 0,
-        holdings: 0, holdingsConfigured: 0, library_detail: 0, libraryDetailConfigured: 0 })
+        holdings: 0, holdingsConfigured: 0, library_detail: 0, libraryDetailConfigured: 0, search: 0, searchConfigured: 0 })
       expect(scopeLimit('refresh', b, 500, kst('12:00'))).toBe(150)
       expect(scopeLimit(undefined, b, 500)).toBe(500)
       expect(scopeLimit('holdings', b, 500, kst('23:59'))).toBe(0)

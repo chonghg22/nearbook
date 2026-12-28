@@ -6,7 +6,7 @@ export const DEFAULT_ACCOUNT_LIMIT = 500
 export const MAX_ACCOUNT_LIMIT = 30_000
 export type Priority = 'HIGH' | 'LOW'
 export type QuotaMode = 'normal' | 'warn' | 'critical' | 'blocked'
-export type AcquisitionScope = 'refresh' | 'backfill' | 'curation_new' | 'explicit' | 'ssr' | 'holdings' | 'library_detail'
+export type AcquisitionScope = 'refresh' | 'backfill' | 'curation_new' | 'explicit' | 'ssr' | 'holdings' | 'library_detail' | 'search'
 /** Scopes that share the refresh envelope (JEONGBONARU_REFRESH_DAILY_LIMIT). */
 export const REFRESH_FAMILY: readonly AcquisitionScope[] = ['refresh', 'backfill', 'curation_new']
 
@@ -23,6 +23,10 @@ export type AcquisitionBudgets = {
   holdingsConfigured: number
   library_detail: number
   libraryDetailConfigured: number
+  /** Effective dedicated visitor keyword-search budget (0 = disabled, legacy refresh path). */
+  search: number
+  /** Raw JEONGBONARU_SEARCH_DAILY_LIMIT before clamping to the LOW headroom. */
+  searchConfigured: number
 }
 
 export function acquisitionBudgets(config: ConfigService): AcquisitionBudgets {
@@ -44,14 +48,17 @@ export function acquisitionBudgets(config: ConfigService): AcquisitionBudgets {
   // bad value cannot take down refresh/explicit acquisition.
   const holdingsConfigured = limit('JEONGBONARU_HOLDINGS_DAILY_LIMIT', 0)
   const libraryDetailConfigured = limit('JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT', 0)
+  const searchConfigured = limit('JEONGBONARU_SEARCH_DAILY_LIMIT', 0)
   const policy = quotaPolicy(config)
-  const baseTotal = dedicatedBudgetTotal({ refresh, explicit, ssr, holdings: 0, library_detail: 0 })
+  const baseTotal = dedicatedBudgetTotal({ refresh, explicit, ssr, holdings: 0, library_detail: 0, search: 0 })
   const lowHeadroom = policy.lowPriorityLimit - baseTotal
   // Enforce the budget sum when opting into a higher limit or a dedicated detail share.
   if (lowHeadroom < 0 && (policy.limit > DEFAULT_ACCOUNT_LIMIT || libraryDetailConfigured > 0))
     throw new QuotaAccountingUnavailableError()
   const holdings = Math.min(holdingsConfigured, Math.max(0, lowHeadroom))
   const library_detail = Math.min(libraryDetailConfigured, Math.max(0, lowHeadroom - holdings))
+  // Allocated last: turning search on can never shrink holdings or library detail.
+  const search = Math.min(searchConfigured, Math.max(0, lowHeadroom - holdings - library_detail))
   return {
     refresh,
     backfill,
@@ -63,14 +70,16 @@ export function acquisitionBudgets(config: ConfigService): AcquisitionBudgets {
     holdingsConfigured,
     library_detail,
     libraryDetailConfigured,
+    search,
+    searchConfigured,
   }
 }
 
 /** Sum of the refresh envelope and every dedicated budget. */
 export function dedicatedBudgetTotal(
-  b: Pick<AcquisitionBudgets, 'refresh' | 'explicit' | 'ssr' | 'holdings' | 'library_detail'>
+  b: Pick<AcquisitionBudgets, 'refresh' | 'explicit' | 'ssr' | 'holdings' | 'library_detail' | 'search'>
 ) {
-  return b.refresh + b.explicit + b.ssr + b.holdings + b.library_detail
+  return b.refresh + b.explicit + b.ssr + b.holdings + b.library_detail + b.search
 }
 
 /** Daily cap for /loanItemSrch + /loanItemSrchByLib + /usageTrend while detail uses the regular refresh share. */
