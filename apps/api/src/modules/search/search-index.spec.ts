@@ -12,7 +12,6 @@ import { CacheModule } from '../../common/cache/cache.module'
 import { CacheService } from '../../common/cache/cache.service'
 import { CacheService as LegacyCacheService } from '../../common/cache.service'
 import { AppModule } from '../../app.module'
-import { AladdinFallbackService } from './aladdin-fallback.service'
 import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
 import * as orama from '@orama/orama'
 
@@ -339,8 +338,6 @@ describe('actual Nest graph: cache singleton, named schedules and aggregate HTTP
       })
       .overrideProvider(SearchIndexRepository)
       .useValue(f.source)
-      .overrideProvider(AladdinFallbackService)
-      .useValue({ searchAndCache: jest.fn().mockResolvedValue([]) })
       .overrideProvider(JeongbonaruService)
       .useValue({ searchAndCacheBooks: jest.fn().mockResolvedValue({ items: [] }) })
       .compile()

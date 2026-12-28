@@ -22,7 +22,6 @@ type Internals = {
 describe('local-first search and bounded enrichment', () => {
   const orama = { query: jest.fn(), upsertMany: jest.fn(), revision: 0 }
   const naru = { searchAndCacheBooks: jest.fn(), getBookByIsbn: jest.fn() }
-  const aladdin = { searchAndCache: jest.fn() }
   let service: SearchService
   let internals: Internals
   const settle = () => Promise.all(internals.enrichmentInFlight.values())
@@ -40,9 +39,8 @@ describe('local-first search and bounded enrichment', () => {
     orama.upsertMany.mockImplementation(async () => { orama.revision++ })
     naru.searchAndCacheBooks.mockResolvedValue({ items: [], total: 10000 })
     naru.getBookByIsbn.mockResolvedValue(null)
-    aladdin.searchAndCache.mockResolvedValue([])
     ;(db.insert as jest.Mock).mockReturnValue({ values: () => Promise.resolve({}) })
-    service = new SearchService(orama as never, aladdin as never, naru as never)
+    service = new SearchService(orama as never, naru as never)
     internals = service as unknown as Internals
   })
   afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks() })
@@ -75,7 +73,6 @@ describe('local-first search and bounded enrichment', () => {
     ])
     expect(naru.searchAndCacheBooks).toHaveBeenCalledTimes(1)
     expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('제목', 1, 60, 'all')
-    expect(aladdin.searchAndCache).toHaveBeenCalledTimes(1)
     remote.resolve({ items: [], total: 1 })
     await settle()
   })
@@ -86,7 +83,6 @@ describe('local-first search and bounded enrichment', () => {
     const results = await Promise.all([service.search({ q: '8936434128' }), service.search({ q: '978-89-364-3412-0' })])
     expect(results.every(r => r.enrichmentPending && r.total === 0)).toBe(true)
     expect(naru.getBookByIsbn).toHaveBeenCalledTimes(1)
-    expect(aladdin.searchAndCache).not.toHaveBeenCalled()
     remote.resolve(book)
     await settle()
     expect(orama.upsertMany).toHaveBeenCalledWith([book])
@@ -187,8 +183,18 @@ describe('local-first search and bounded enrichment', () => {
     await service.search({ q: 'x' })
     expect(internals.enrichmentState.size).toBe(0)
   })
-  it('secondary provider rejection and index-upsert rejection do not become unhandled errors', async () => {
-    aladdin.searchAndCache.mockRejectedValue(new Error('Aladdin failed'))
+  it('a new keyword asks only Jeongbonaru and is settled as soon as it answers', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}))
+    orama.query.mockResolvedValue({ hits: [], total: 0 })
+    naru.searchAndCacheBooks.mockResolvedValue({ items: [book], total: 1 })
+    expect(await service.search({ q: '새 제목' })).toMatchObject({ total: 0, enrichmentPending: true })
+    await settle()
+    orama.query.mockResolvedValue({ hits: [book], total: 1 })
+    expect(await service.search({ q: '새 제목' })).toMatchObject({ items: [book], total: 1, enrichmentPending: false, enrichmentFailed: false })
+    expect(naru.searchAndCacheBooks).toHaveBeenCalledTimes(1)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+  it('index-upsert rejection does not become an unhandled error', async () => {
     naru.searchAndCacheBooks.mockResolvedValue({ items: [book], total: 1 })
     orama.upsertMany.mockRejectedValue(new Error('upsert failed'))
     expect((await service.search({ q: '제목' })).items).toEqual([book])
