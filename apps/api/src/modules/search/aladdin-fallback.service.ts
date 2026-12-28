@@ -3,6 +3,33 @@ import { ConfigService } from '@nestjs/config'
 import { db, bookCache, apiUsage } from '@nearbook/db'
 import type { SearchType } from '@nearbook/shared-types'
 
+/** Carries only a safe description: never the key, the query, the URL or the response text. */
+class AladdinResponseError extends Error {}
+
+/**
+ * Aladdin ended its OpenAPI on 2026-10-30 (https://blog.aladin.co.kr/cscenter/17483675).
+ * It can answer with an XML or HTML body even though JSON was requested, and
+ * a JSON body can be an error object. Neither may pass as "no books found".
+ */
+function parseAladdinBody(status: number, body: string): { item?: unknown } {
+  const text = body.trim()
+  let json: any
+  let format = 'other'
+  try {
+    json = JSON.parse(text)
+    format = 'json'
+  } catch {
+    if (/^<\?xml|^<error[\s>]/i.test(text)) format = 'xml'
+    else if (/^<(!doctype html|html)/i.test(text)) format = 'html'
+  }
+  const code = format === 'json' ? json?.errorCode
+    : format === 'xml' ? /<errorCode>\s*(?:<!\[CDATA\[)?\s*(\d{1,6})\b/i.exec(text)?.[1]
+    : undefined
+  if (status >= 200 && status < 300 && json && typeof json === 'object' && code === undefined) return json
+  const safeCode = /^\d{1,6}$/.test(String(code)) ? String(code) : 'none'
+  throw new AladdinResponseError(`status=${status}, format=${format}, errorCode=${safeCode}`)
+}
+
 @Injectable()
 export class AladdinFallbackService {
   private readonly logger = new Logger(AladdinFallbackService.name)
@@ -49,10 +76,12 @@ export class AladdinFallbackService {
     try {
       const res = await fetch(url.toString(), { signal: AbortSignal.timeout(5000) })
       statusCode = res.status
-      resp = await res.json()
-      this.dailyCount++
+      this.dailyCount++ // An error answer is still a call.
+      resp = parseAladdinBody(res.status, await res.text())
     } catch (e) {
-      this.logger.warn(`Aladdin failed: ${e}`)
+      const reason = e instanceof AladdinResponseError ? e.message
+        : `no response, error=${e instanceof Error ? e.name : 'unknown'}`
+      this.logger.warn(`Aladdin failed: ${reason}`)
       statusCode = 0
       return []
     } finally {
@@ -65,7 +94,7 @@ export class AladdinFallbackService {
       }).catch(() => {})
     }
 
-    const items = (resp?.item ?? []) as any[]
+    const items = (Array.isArray(resp?.item) ? resp.item : []) as any[]
     const normalized = items
       .map(this.normalize)
       .filter(b => b.isbn && /^97[89]\d{10}$/.test(b.isbn))
