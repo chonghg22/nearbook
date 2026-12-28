@@ -1,3 +1,4 @@
+import { currentDistricts, regionDisplay, regionOf } from '@nearbook/shared-types'
 import { REGION_COORDS, REGION_TREE } from './region-coords'
 import { REGION_MAP } from './region-districts'
 
@@ -42,12 +43,17 @@ export function regionLocation(slug: string): RegionLocation | null {
   const coord = REGION_COORDS[slug]!
   const province = REGION_TREE.find((sido) => sido.children.includes(slug))
   if (!province) return null
-  const label = coord.label.endsWith(' 전체') ? province.label : `${province.label} ${coord.label}`
+  const label = regionDisplay(
+    coord.label.endsWith(' 전체') ? province.label : `${province.label} ${coord.label}`
+  )
   return { mode: 'region', regionSlug: slug, lat: coord.lat, lng: coord.lng, label }
 }
 export const DEFAULT_LOCATION: RegionLocation = regionLocation('seoul')!
 
-/** "경기도/이천시". 시·군·구가 없는 세종은 "세종특별자치시/". */
+/**
+ * "경기도/이천시". 시·군·구가 없는 세종은 "세종특별자치시/".
+ * 없어진 구(인천 동구·중구·서구)로 저장된 값은 기준점이 있는 지금의 구로 읽는다.
+ */
 export function districtLocation(
   sido: string,
   sigungu: string,
@@ -55,13 +61,15 @@ export function districtLocation(
 ): RegionLocation | null {
   if (!Object.hasOwn(REGION_MAP, sido) || !validCoordinates(center.lat, center.lng)) return null
   const districts = REGION_MAP[sido]!
-  if (districts.length ? !districts.includes(sigungu) : sigungu !== '') return null
+  const known = regionOf(sido)
+  const district = known ? currentDistricts(known, sigungu, center)[0]! : sigungu
+  if (districts.length ? !districts.includes(district) : district !== '') return null
   return {
     mode: 'region',
-    regionSlug: `${sido}/${sigungu}`,
+    regionSlug: `${sido}/${district}`,
     lat: center.lat,
     lng: center.lng,
-    label: sigungu ? `${sido} ${sigungu}` : sido,
+    label: regionDisplay(district ? `${sido} ${district}` : sido),
   }
 }
 export function districtOf(location: LocationContext): { sido: string; sigungu: string } | null {

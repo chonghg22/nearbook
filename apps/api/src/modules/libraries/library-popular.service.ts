@@ -1,6 +1,7 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { db, libraries } from '@nearbook/db'
+import { regionSpellings } from '@nearbook/shared-types'
 import { CacheService } from '../../common/cache.service'
 import { HomeCurationsService } from '../home-curations/home-curations.service'
 import { JeongbonaruClient } from '../jeongbonaru/jeongbonaru.client'
@@ -131,7 +132,8 @@ export class LibraryPopularService {
     const region = snapshot.libraries.get(libraryId)?.region
     // "경기도 이천시": a 시도-only or malformed region is too broad to call the neighbourhood.
     if (!region || region.split(/\s+/).length < 2) return null
-    const others = [...snapshot.libraries].filter(([id, other]) => id !== libraryId && other.region === region).map(([id]) => id)
+    const sameArea = regionSpellings(region)
+    const others = [...snapshot.libraries].filter(([id, other]) => id !== libraryId && sameArea.includes(other.region)).map(([id]) => id)
     const verified = others.filter((id) => this.judge(id, snapshot) === 'ok')
     if (verified.length < REGIONAL_MIN_LIBRARIES || verified.length < others.length * REGIONAL_MIN_SHARE) return null
     const stored = await this.shared.peekMany<JeongbonaruDocsResponse>(

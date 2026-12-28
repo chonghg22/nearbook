@@ -1,4 +1,5 @@
 export * from './search'
+export * from './region'
 
 export interface Book {
   isbn: string

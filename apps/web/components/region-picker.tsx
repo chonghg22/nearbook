@@ -2,6 +2,7 @@
 
 import useSWR from 'swr'
 import { Loader2 } from 'lucide-react'
+import { regionDisplay } from '@nearbook/shared-types'
 import { REGION_MAP, districtCenter, librariesInDistrict } from '@/lib/region-districts'
 import { requestLibraries, resolveLibraryQuery, type MapLibrary } from '@/lib/map-libraries.mjs'
 
@@ -20,7 +21,7 @@ const hint = 'text-xs font-medium text-gray-500'
 
 async function loadDistrict([, sido, sigungu]: [string, string, string]) {
   const { libraries } = await requestLibraries(resolveLibraryQuery({ sido, sigungu }))
-  return librariesInDistrict(libraries, sigungu)
+  return librariesInDistrict(libraries, sigungu, sido)
 }
 
 /** 시·도 → 시·군·구 → 동네 전체 또는 도서관 한 곳. */
@@ -48,19 +49,21 @@ export function RegionPicker({ step, onStep, onDistrict, onLibrary }: Props) {
               className={chip}
               onClick={() => onStep({ sido: name, sigungu: null })}
             >
-              {name}
+              {regionDisplay(name)}
             </button>
           ))}
         </div>
       </div>
     )
 
-  const place = sigungu || sido
+  const place = sigungu || regionDisplay(sido)
   const center = data ? districtCenter(data) : null
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
-        <p className="font-semibold text-gray-900">{sigungu ? `${sido} ${sigungu}` : sido}</p>
+        <p className="min-w-0 font-semibold text-gray-900 [overflow-wrap:anywhere]">
+          {regionDisplay(sigungu ? `${sido} ${sigungu}` : sido)}
+        </p>
         <button
           type="button"
           className={`${chip} shrink-0`}

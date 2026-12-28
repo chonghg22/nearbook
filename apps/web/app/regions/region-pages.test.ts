@@ -7,6 +7,7 @@ vi.mock('next/navigation', () => ({
     throw new Error('NOT_FOUND')
   },
 }))
+import { buildRegionDirectory } from '@/lib/seo/region-directory'
 import RegionsPage, { generateMetadata as indexMetadata } from './page'
 import RegionPage, { generateMetadata } from '../region/[sido]/page'
 const entry = {
@@ -69,5 +70,25 @@ describe('regional SSR and SEO agree', () => {
     expect(await generateMetadata(props('seoul'))).toMatchObject({
       robots: { index: false, follow: false },
     })
+  })
+  it.each([
+    ['gwangju', '광주광역시 북구', '전남광주통합특별시 북구', '광주(전남광주통합특별시)'],
+    ['jeonnam', '전라남도 목포시', '전남광주통합특별시 목포시', '전남(전남광주통합특별시)'],
+  ])('keeps /region/%s for libraries stored under either name', async (slug, before, after, name) => {
+    for (const regions of [[before, before, before], [after, after, after], [before, after, after]]) {
+      mocks.directory.mockResolvedValue(
+        buildRegionDirectory(
+          regions.map((region, i) => ({ id: i + 1, name: `도서관 ${i}`, address: region, region }))
+        )
+      )
+      const metadata = await generateMetadata(props(slug))
+      expect(metadata.title).toBe(`${name} 공공도서관`)
+      expect(metadata.alternates?.canonical).toBe(`https://www.near-book.com/region/${slug}`)
+      expect(metadata.description).toContain(`${name} ${after.split(' ')[1]} 등의 공공도서관 3곳`)
+      const html = renderToStaticMarkup(await RegionPage(props(slug)))
+      expect(html).toContain(`${name} 공공도서관</h1>`)
+      expect(html).toContain(`"name":"${name} 공공도서관"`)
+      expect(renderToStaticMarkup(await RegionsPage())).toContain(`href="/region/${slug}"`)
+    }
   })
 })
