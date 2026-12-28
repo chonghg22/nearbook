@@ -258,7 +258,7 @@ export default async function LibraryPage({
                             className="object-cover group-hover:scale-105 transition-transform duration-500"
                           />
                         ) : (
-                          <div className="w-full h-full bg-canvas-muted flex items-center justify-center text-subtle-foreground text-xs">
+                          <div className="w-full h-full bg-canvas-muted flex items-center justify-center text-muted-foreground text-xs">
                             표지없음
                           </div>
                         )}

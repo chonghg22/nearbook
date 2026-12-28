@@ -39,7 +39,7 @@ export function WishlistButton({ isbn }: { isbn: string; initialAdded?: boolean 
           className={cn(
             'flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold disabled:opacity-50',
             saved.mode === 'ready' && saved.added
-              ? 'border-red-200 bg-red-50 text-red-500'
+              ? 'border-red-200 bg-red-50 text-red-700'
               : 'bg-white text-muted-foreground'
           )}
         >

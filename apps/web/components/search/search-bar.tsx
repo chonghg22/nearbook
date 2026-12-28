@@ -53,6 +53,8 @@ export function SearchBar({
   const currentQuery = q === debounced && q.trim().length >= 2
   const items = currentQuery && !suggestionError ? (suggestions?.data ?? []) : []
   const expanded = isOpen && items.length > 0
+  const errorVisible = isOpen && currentQuery && Boolean(suggestionError)
+  const consumesEscape = expanded || errorVisible
   const activeIndex = expanded ? items.findIndex((item) => item.isbn === activeIsbn) : -1
   const activeId = activeIndex >= 0 ? `${listId}-${items[activeIndex]!.isbn}` : undefined
 
@@ -128,10 +130,7 @@ export function SearchBar({
           }}
           onKeyDown={(event) => {
             if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
-            if (
-              event.key === 'Escape' &&
-              (expanded || (isOpen && currentQuery && suggestionError))
-            ) {
+            if (event.key === 'Escape' && consumesEscape) {
               event.preventDefault()
               event.stopPropagation()
               closeSuggestions()
@@ -156,13 +155,14 @@ export function SearchBar({
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={expanded}
+          data-search-consumes-escape={consumesEscape}
           aria-controls={expanded ? listId : undefined}
           aria-activedescendant={activeId}
           autoComplete="off"
           enterKeyHint="search"
-          className="w-full h-12 pl-10 pr-36 md:pr-24 text-base rounded-full border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 transition-all shadow-sm"
+          className="w-full h-12 pl-10 pr-36 md:pr-24 text-base rounded-full border border-control bg-gray-50 focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary-550/10 focus:border-primary-550 transition-all shadow-sm"
         />
-        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 group-focus-within:text-primary-500 transition-colors" />
+        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-500 group-focus-within:text-primary-550 transition-colors" />
         {q && (
           <button
             type="button"
@@ -174,7 +174,7 @@ export function SearchBar({
             aria-label="검색어 지우기"
             className="absolute right-[92px] md:right-12 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full hover:bg-gray-200 transition"
           >
-            <X className="w-4 h-4 text-gray-400" />
+            <X className="w-4 h-4 text-gray-500" />
           </button>
         )}
         <Link
@@ -187,13 +187,13 @@ export function SearchBar({
         <button
           type="submit"
           aria-label="검색"
-          className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-primary-500 text-white shadow-sm transition hover:bg-primary-600"
+          className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-primary-550 text-white shadow-sm transition hover:bg-primary-600"
         >
           <Search className="w-5 h-5" />
         </button>
       </form>
 
-      {isOpen && currentQuery && suggestionError && (
+      {errorVisible && (
         <p
           role="status"
           className={cn(
@@ -233,7 +233,7 @@ export function SearchBar({
                   {item.coverUrl ? (
                     <Image src={item.coverUrl} alt="" fill className="object-cover" />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[10px] text-gray-400 text-center">
+                    <div className="w-full h-full flex items-center justify-center text-[10px] text-gray-600 text-center">
                       No Image
                     </div>
                   )}

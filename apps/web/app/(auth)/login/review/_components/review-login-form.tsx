@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import { safeReturnPath } from '@/lib/auth-return-path'
 
 const inputClass =
-  'mt-1 w-full rounded-md border border-gray-300 px-3 py-2 focus:border-primary focus:outline-none'
+  'mt-1 w-full rounded-md border border-control px-3 py-2 focus:border-primary focus:outline-none'
 
 /** The reader is an app store reviewer, so every line carries English too. */
 function failureMessage(status: number | undefined) {

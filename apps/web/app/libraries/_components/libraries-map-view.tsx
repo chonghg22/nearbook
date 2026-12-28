@@ -116,7 +116,7 @@ export function LibrariesMapView() {
             value={sido}
             onChange={(e) => handleSidoChange(e.target.value)}
             aria-label="시도"
-            className="border border-gray-300 rounded-lg px-3 py-2 text-base bg-white focus:outline-none focus:ring-2 focus:ring-primary-500 min-h-11 min-w-[120px] max-w-full"
+            className="border border-control rounded-lg px-3 py-2 text-base bg-white focus:outline-none focus:ring-2 focus:ring-primary-550 min-h-11 min-w-[120px] max-w-full"
           >
             <option value="">전체 시도</option>
             {SIDO_LIST.map((s) => (
@@ -130,7 +130,7 @@ export function LibrariesMapView() {
             onChange={(e) => setSigungu(e.target.value)}
             disabled={!sido || sigunguList.length === 0}
             aria-label="시군구"
-            className="border border-gray-300 rounded-lg px-3 py-2 text-base bg-white focus:outline-none focus:ring-2 focus:ring-primary-500 min-h-11 min-w-[120px] max-w-full disabled:opacity-40 disabled:cursor-not-allowed"
+            className="border border-control rounded-lg px-3 py-2 text-base bg-white focus:outline-none focus:ring-2 focus:ring-primary-550 min-h-11 min-w-[120px] max-w-full disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <option value="">전체 시군구</option>
             {sigunguList.map((s) => (
@@ -179,7 +179,7 @@ export function LibrariesMapView() {
               <div className="p-4 text-center text-gray-500 text-sm" role="status">{loadingMessage}</div>
             ) : error ? (
               <div className="p-4 text-center text-sm" role="alert">
-                <p className="text-red-500">{error}</p>
+                <p className="text-red-600">{error}</p>
                 <button
                   type="button"
                   onClick={retry}
@@ -189,7 +189,7 @@ export function LibrariesMapView() {
                 </button>
               </div>
             ) : isEmpty ? (
-              <div className="p-4 text-center text-gray-400 text-sm">{emptyMessage}</div>
+              <div className="p-4 text-center text-gray-500 text-sm">{emptyMessage}</div>
             ) : (
               <>
                 {limited && (

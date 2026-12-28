@@ -67,8 +67,8 @@ export function RegionSelector({ onChange }: RegionSelectorProps) {
       <select
         value={selectedCity}
         onChange={(e) => handleCityChange(e.target.value)}
-        className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white
-                   focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent
+        className="px-3 py-2 text-sm border border-control rounded-lg bg-white
+                   focus:outline-none focus:ring-2 focus:ring-primary-550 focus:border-transparent
                    min-w-[140px] cursor-pointer"
       >
         <option value="">-- 시/도 선택 --</option>
@@ -84,8 +84,8 @@ export function RegionSelector({ onChange }: RegionSelectorProps) {
         value={selectedDistrict}
         onChange={(e) => handleDistrictChange(e.target.value)}
         disabled={!selectedCity || districts.length === 0}
-        className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white
-                   focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent
+        className="px-3 py-2 text-sm border border-control rounded-lg bg-white
+                   focus:outline-none focus:ring-2 focus:ring-primary-550 focus:border-transparent
                    min-w-[140px] cursor-pointer
                    disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
       >
@@ -104,7 +104,7 @@ export function RegionSelector({ onChange }: RegionSelectorProps) {
             setSelectedCity('')
             setSelectedDistrict('')
           }}
-          className="text-xs text-gray-400 hover:text-gray-600 underline"
+          className="text-xs text-gray-500 hover:text-gray-600 underline"
         >
           초기화
         </button>

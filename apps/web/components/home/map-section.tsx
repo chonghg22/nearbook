@@ -53,7 +53,7 @@ export function MapSection() {
       />
 
       {/* 안내 */}
-      <p className="text-xs text-gray-400 text-center">
+      <p className="text-xs text-gray-500 text-center">
         지도를 드래그하거나 확대·축소하면 해당 위치의 도서관이 자동으로 표시됩니다.
       </p>
     </div>

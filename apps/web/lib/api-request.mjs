@@ -70,22 +70,46 @@ async function boundedRequest(url, options, consume) {
   }
 }
 
+/** Reads at most maxChars and stops the download as soon as the body is too large.
+ * @param {Response} response @param {number} maxChars @returns {Promise<string>}
+ */
+async function limitedText(response, maxChars) {
+  let body = ''
+  if (response.body?.getReader) {
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    for (let done = false; !done && body.length <= maxChars; ) {
+      const part = await reader.read()
+      done = part.done
+      body += done ? decoder.decode() : decoder.decode(part.value, { stream: true })
+    }
+    // Not awaited: a slow or failing cancellation must not delay the error.
+    if (body.length > maxChars) void reader.cancel().catch(() => {})
+  } else {
+    // Minimal fetch adapters without a body stream.
+    body = await response.text()
+  }
+  if (body.length > maxChars) throw new ApiRequestError('invalid-response')
+  return body
+}
+
 /** @param {Response} response @param {number} maxChars */
 async function jsonBody(response, maxChars) {
-  if (Number(response.headers?.get?.('content-length') ?? 0) > maxChars)
+  if (Number(response.headers?.get?.('content-length') ?? 0) > maxChars) {
+    void response.body?.cancel?.().catch(() => {})
     throw new ApiRequestError('invalid-response')
+  }
   /** @type {unknown} */
   let value
-  if (typeof response.text === 'function') {
-    const body = await response.text()
-    if (body.length > maxChars) throw new ApiRequestError('invalid-response')
+  if (response.body?.getReader || typeof response.text === 'function') {
+    const body = await limitedText(response, maxChars)
     try {
       value = JSON.parse(body)
     } catch {
       throw new ApiRequestError('invalid-response')
     }
   } else {
-    // Supports minimal fetch adapters; real Fetch Responses always use text().
+    // Minimal fetch adapters that only offer json().
     try {
       value = await response.json()
     } catch {

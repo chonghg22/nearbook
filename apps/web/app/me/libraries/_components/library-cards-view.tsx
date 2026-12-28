@@ -6,6 +6,7 @@ import {
   parseSavedLibraries,
   personalResponse,
   personalErrorMessage,
+  PersonalApiError,
   type SavedLibraryCard,
 } from '@/lib/personal-data'
 import { usePersonalLoad } from '@/lib/use-personal-load'
@@ -13,33 +14,51 @@ import { PersonalLoadState } from '@/components/me/personal-load-state'
 import { SavedLibrarySearch } from '@/components/me/saved-library-search'
 import { libraryDirectionsUrl } from '@/lib/library-links.mjs'
 
+type AcceptedChange = { kind: 'add' | 'default' | 'remove'; id: number }
+const SUCCESS = {
+  add: '내 도서관에 등록했습니다.',
+  default: '기본 도서관을 저장했습니다.',
+  remove: '내 도서관에서 제거했습니다.',
+}
+
 export function LibraryCardsView() {
   const list = usePersonalLoad('/me/library-cards', parseSavedLibraries)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [needsReload, setNeedsReload] = useState(false)
+  // The last change the server accepted. The reloaded list below decides what to tell the user.
+  const [accepted, setAccepted] = useState<AcceptedChange | null>(null)
   const busy = useRef(false)
   useEffect(() => {
     busy.current = false
     setPending(false)
     setError(null)
-    setNotice(null)
-    setNeedsReload(false)
+    setAccepted(null)
   }, [list.scopeSignal])
-  const defaults = list.data?.items.filter((card) => card.isDefault) ?? []
+  const items = list.data?.items
+  const defaults = items?.filter((card) => card.isDefault) ?? []
+  const confirmed =
+    !!accepted &&
+    !!items &&
+    (accepted.kind === 'add'
+      ? items.some((card) => card.libraryId === accepted.id)
+      : accepted.kind === 'default'
+        ? defaults.length === 1 && defaults[0]?.id === accepted.id
+        : !items.some((card) => card.id === accepted.id))
+  const problem =
+    error ??
+    (accepted && items && !confirmed ? '방금 바꾼 내용이 목록에서 확인되지 않습니다.' : null)
   function reload() {
-    setNeedsReload(false)
     setError(null)
-    setNotice(null)
+    // Keep an unchecked change so the next successful load can confirm it.
+    if (list.data) setAccepted(null)
     list.refresh()
   }
   async function change(kind: 'add' | 'default' | 'remove', id: number, card?: SavedLibraryCard) {
-    if (busy.current || needsReload || !list.data) return
+    if (busy.current || problem || !list.data) return
     busy.current = true
     setPending(true)
     setError(null)
-    setNotice(null)
+    setAccepted(null)
     const signal = list.scopeSignal
     try {
       const response = await personalResponse(
@@ -64,18 +83,11 @@ export function LibraryCardsView() {
           throw new Error('invalid-response')
       }
       if (signal.aborted) return
-      setNotice(
-        kind === 'add'
-          ? '내 도서관에 등록했습니다.'
-          : kind === 'default'
-            ? '기본 도서관을 저장했습니다.'
-            : '내 도서관에서 제거했습니다.'
-      )
+      setAccepted({ kind, id })
       list.refresh()
     } catch (cause) {
       if (!signal.aborted) {
         setError(personalErrorMessage(cause))
-        setNeedsReload(true)
       }
     } finally {
       if (!signal.aborted) {
@@ -84,7 +96,7 @@ export function LibraryCardsView() {
       }
     }
   }
-  const disabled = pending || needsReload || list.loading || !list.data
+  const disabled = pending || !!problem || list.loading || !list.data
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -109,14 +121,14 @@ export function LibraryCardsView() {
       >
         찜한 책 보유 확인하러 가기
       </Link>
-      {notice && (
+      {accepted && confirmed && (
         <p role="status" className="mb-3 text-sm">
-          {notice}
+          {SUCCESS[accepted.kind]}
         </p>
       )}
-      {error && (
+      {problem && (
         <div role="alert" className="mb-4 rounded-xl border p-4">
-          <p>{error} 저장 결과가 불확실할 수 있으니 변경 전에 목록을 다시 확인해 주세요.</p>
+          <p>{problem} 저장 결과가 불확실할 수 있으니 변경 전에 목록을 다시 확인해 주세요.</p>
           <button type="button" onClick={reload} className="mt-2 rounded-full border px-4 py-2">
             상태 다시 불러오기
           </button>
@@ -127,6 +139,15 @@ export function LibraryCardsView() {
           loading={list.loading}
           error={list.error}
           retry={reload}
+          message={
+            accepted
+              ? `변경은 저장됐지만 바뀐 목록을 불러오지 못했습니다. ${
+                  list.error instanceof PersonalApiError && list.error.status === 401
+                    ? '다시 로그인한 뒤 확인해 주세요.'
+                    : '아래 ‘다시 불러오기’를 눌러 확인해 주세요.'
+                }`
+              : undefined
+          }
           next="/me/libraries"
         />
       ) : (
@@ -141,7 +162,7 @@ export function LibraryCardsView() {
                 등록한 도서관이 없습니다. 아래에서 첫 기본 도서관을 선택하세요.
               </p>
             )}
-            {list.data.items.length > 0 && defaults.length !== 1 && (
+            {!problem && list.data.items.length > 0 && defaults.length !== 1 && (
               <p role="alert" className="mb-3 text-sm">
                 기본 도서관을 한 곳 선택해 주세요. 다른 도서관을 자동으로 기본으로 지정하지
                 않습니다.

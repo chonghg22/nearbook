@@ -83,7 +83,7 @@ export default async function CategoryDetailPage({ params }: Props) {
             >
               <span>{cat.label}</span>
               {count > 0 && (
-                <span className={`rounded-full px-2 py-0.5 text-xs ${isCurrent ? 'bg-white/15 text-primary-50' : 'bg-gray-100 text-gray-500'}`}>
+                <span className={`rounded-full px-2 py-0.5 text-xs ${isCurrent ? 'bg-white/15 text-primary-50' : 'bg-gray-100 text-gray-600'}`}>
                   {count}
                 </span>
               )}

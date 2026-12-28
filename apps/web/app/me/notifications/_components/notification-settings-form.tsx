@@ -205,7 +205,7 @@ export function NotificationSettingsForm({
           onClick={() => updatePref({ emailOnAvailable: !enabled })}
           className={`inline-flex min-w-28 items-center justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
             enabled
-              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+              ? 'bg-emerald-700 text-white hover:bg-emerald-800'
               : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
           } disabled:cursor-not-allowed disabled:opacity-60`}
         >

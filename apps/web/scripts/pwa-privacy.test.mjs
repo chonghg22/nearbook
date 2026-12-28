@@ -65,7 +65,7 @@ function harness() {
 
 for (const path of ['/api/me', '/api/me/notification-preferences', '/api/wishlists', '/api/books/123/holdings?lat=37&lng=127',
   '/api/books/search?q=book', '/me/wishlist?_rsc=abc', '/auth/callback?code=private', '/auth-api/logout',
-  '/_next/image?url=avatar', '/avatar.png', 'https://external.example/photo.png']) {
+  '/_next/image?url=avatar', '/avatar.png', '/_next/static/media/font.woff2', 'https://external.example/photo.png']) {
   test(`does not intercept/store/read ${path}`, async () => {
     const h = harness()
     await h.seed(legacy[0], path, 'ACCOUNT_A_SECRET')

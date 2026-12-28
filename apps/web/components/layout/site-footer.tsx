@@ -76,7 +76,7 @@ export function SiteFooter() {
         </div>
 
         {/* 카피라이트 */}
-        <div className="mt-6 flex flex-col items-start justify-between gap-2 border-t border-gray-200 pt-6 text-xs text-gray-400 sm:flex-row sm:items-center">
+        <div className="mt-6 flex flex-col items-start justify-between gap-2 border-t border-gray-200 pt-6 text-xs text-gray-500 sm:flex-row sm:items-center">
           <span>© {year} 우리동네책. All rights reserved.</span>
           <span>한국 공공도서관 통합 책 검색</span>
         </div>
