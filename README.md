@@ -26,7 +26,7 @@
 - 도서관별 신착 도서 탐색
 - 내 도서관 카드 / 위시리스트 관리
 - 피드백 제출
-- 도서 상세에서 알라딘 TTB 기반 제휴 옵션 제공
+- 도서 상세에서 교보문고·알라딘 검색 링크 제공
 
 ## 현재 구현 범위
 
@@ -39,7 +39,7 @@
 - 도서, 검색, 도서관, 위시리스트, 피드백, 공지, 인증 API
 - 정보나루 연동 및 큐레이션 캐시 적재
 - 인기/키워드/신착/카테고리 큐레이션 cron 및 수동 적재 스크립트
-- 알라딘 TTB 기반 제휴 링크 API
+- 교보문고·알라딘 검색 링크 API
 
 ### 최근 반영 작업
 - 알라딘 TTB + 전자책/오디오북 딥링크 기반 제휴 옵션 추가
@@ -76,7 +76,7 @@
 
 ### External Services
 - `도서관 정보나루` API
-- `Aladin TTB`
+- 알라딘 OpenAPI(TTB)는 2026-10-30에 종료돼 쓰지 않음 ([공지](https://blog.aladin.co.kr/cscenter/17483675))
 - `Naver Map` 클라이언트 연동용 환경변수 사용
 
 ## 저장소 구조
@@ -141,7 +141,6 @@ NEXT_PUBLIC_API_BASE_URL=http://localhost:3001
 NEXT_PUBLIC_SITE_URL=https://www.near-book.com
 DATABASE_URL=postgres://...
 JEONGBONARU_API_KEY=...
-ALADIN_TTB_KEY=ttb...
 ```
 
 ### 개발 서버
@@ -207,7 +206,7 @@ pnpm --filter @nearbook/api refresh:curations --scope=categories,libraries
 
 ### Affiliate
 - 책 상세에서 제휴 옵션 노출
-- 알라딘 TTB API로 신간/중고 조회
+- 교보문고·알라딘에서 ISBN으로 검색하는 일반 링크 (알라딘 OpenAPI는 2026-10-30 종료)
 - 전자책/오디오북 서비스는 검색 딥링크 제공
 - 클릭 이벤트는 웹 analytics API에서 수집 가능하도록 구조 마련
 

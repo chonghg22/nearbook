@@ -13,7 +13,7 @@ export class SearchController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: '책 검색 (Orama + 알라딘 TTB fallback)' })
+  @ApiOperation({ summary: '책 검색 (Orama + 정보나루 보충)' })
   async search(@Query() query: SearchQueryDto) {
     return { data: await this.service.search(query) }
   }

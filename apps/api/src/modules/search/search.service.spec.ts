@@ -15,7 +15,7 @@ describe('search failures are not normal empty results', () => {
     jest.clearAllMocks()
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {})
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {})
-    service = new SearchService(orama as never, {} as never, {} as never)
+    service = new SearchService(orama as never, {} as never)
     ;(db.query.searchStats.findFirst as jest.Mock).mockResolvedValue({ remoteTotal: 0 })
     ;(db.execute as jest.Mock).mockResolvedValue([])
     ;(db.insert as jest.Mock).mockReturnValue({ values: () => Promise.resolve({}) })
@@ -50,32 +50,28 @@ describe('search failures are not normal empty results', () => {
 
 describe('normalized search routing', () => {
   const orama = { query: jest.fn(), upsertMany: jest.fn() }
-  const aladdin = { searchAndCache: jest.fn() }
   const naru = { searchAndCacheBooks: jest.fn(), getBookByIsbn: jest.fn() }
   let service: SearchService
   beforeEach(() => {
     jest.resetAllMocks()
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {})
-    service = new SearchService(orama as never, aladdin as never, naru as never)
+    service = new SearchService(orama as never, naru as never)
     orama.query.mockResolvedValue({ hits: [{ isbn: '9788936434120', title: '소년이 온다' }], total: 1 })
-    aladdin.searchAndCache.mockResolvedValue([])
     naru.searchAndCacheBooks.mockResolvedValue({ items: [], total: 1 })
     ;(db.query.searchStats.findFirst as jest.Mock).mockResolvedValue({ remoteTotal: 999 })
     ;(db.insert as jest.Mock).mockReturnValue({ values: () => Promise.resolve({}) })
   })
   afterEach(() => jest.restoreAllMocks())
-  it.each(['all', 'title', 'author', 'publisher'] as const)('propagates %s to both enrichment providers', async searchType => {
+  it.each(['all', 'title', 'author', 'publisher'] as const)('propagates %s to the enrichment provider', async searchType => {
     await service.search({ q: '  한강  ', searchType })
     expect(orama.query).toHaveBeenCalledWith(expect.objectContaining({ q: '한강', searchType }))
     expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('한강', 1, 60, searchType)
-    expect(aladdin.searchAndCache).toHaveBeenCalledWith('한강', searchType)
   })
   it('uses canonical ISBN and exact local total, never remote keyword totals or title enrichment', async () => {
     const result = await service.search({ q: '8936434128' })
     expect(result.total).toBe(1)
     expect(orama.query).toHaveBeenCalledWith(expect.objectContaining({ q: '9788936434120', searchType: 'isbn' }))
     expect(naru.searchAndCacheBooks).not.toHaveBeenCalled()
-    expect(aladdin.searchAndCache).not.toHaveBeenCalled()
   })
   it('normalizes author role syntax before upstream searches', async () => {
     await service.search({ q: '지은이: 한강', searchType: 'author' })
@@ -121,7 +117,6 @@ describe('normalized search routing', () => {
 
 describe('exact-match count passthrough', () => {
   const orama = { query: jest.fn(), upsertMany: jest.fn(), revision: 0 }
-  const aladdin = { searchAndCache: jest.fn().mockResolvedValue([]) }
   const naru = { searchAndCacheBooks: jest.fn().mockResolvedValue({ items: [] }) }
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {})
@@ -134,14 +129,14 @@ describe('exact-match count passthrough', () => {
       total: 312,
       exactMatchTotal: 0,
     })
-    const service = new SearchService(orama as never, aladdin as never, naru as never)
+    const service = new SearchService(orama as never, naru as never)
     const result = await service.search({ q: '베네딕트 비밀클럽' })
     expect(result).toMatchObject({ total: 312, exactMatchTotal: 0 })
     expect(result.items[0]).toMatchObject({ exactMatch: false })
   })
   it('omits the count when the index could not determine it', async () => {
     orama.query.mockResolvedValue({ hits: [], total: 1, exactMatchTotal: undefined })
-    const service = new SearchService(orama as never, aladdin as never, naru as never)
+    const service = new SearchService(orama as never, naru as never)
     expect(await service.search({ q: '고유한 제목', page: 2 })).not.toHaveProperty('exactMatchTotal')
   })
 })
