@@ -110,7 +110,7 @@ describe('nearby holding coverage', () => {
         ? { response: { libs: [] } }
         : { response: { result: { hasBook: params.libCode === String(near[20]!.id) ? 'Y' : 'N', loanAvailable: params.libCode === String(near[20]!.id) ? 'Y' : 'N' } } })
       const real = new JeongbonaruService(...([{ get }, new CacheService()] as unknown as ConstructorParameters<typeof JeongbonaruService>))
-      const shared = new LibrariesService(real, {} as never, {} as never, {} as never)
+      const shared = new LibrariesService(real, {} as never)
       jest.spyOn(shared, 'findNear').mockResolvedValue(near)
       const a = await shared.getNearbyHoldings(37, 127, isbn, 5, { preferredLibraryId: near[20]!.id })
       const b = await shared.getNearbyHoldings(37, 127, isbn, 5, { preferredLibraryId: near[21]!.id })
