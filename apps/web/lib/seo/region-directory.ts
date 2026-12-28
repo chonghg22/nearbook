@@ -1,4 +1,4 @@
-import { REGIONS, currentDistricts, regionOf } from '@nearbook/shared-types'
+import { REGIONS, currentDistricts, districtOfRow, regionOf } from '@nearbook/shared-types'
 import type { FetchJson } from './sitemap-source'
 
 export type DirectoryLibrary = {
@@ -21,22 +21,19 @@ export const MIN_REGION_LIBRARIES = 3
 export function buildRegionDirectory(libraries: DirectoryLibrary[]): RegionDirectoryEntry[] {
   return REGIONS.flatMap((definition) => {
     const rows = libraries
-      .filter((library) => {
-        const parts = library.region.trim().split(/\s+/)
-        // A bare province or polluted administrative name cannot create a landing.
-        // Sejong is a single-tier city and legitimately has no district.
-        return (
+      .filter(
+        (library) =>
+          // A bare province or polluted administrative name cannot create a landing.
+          // Sejong is a single-tier city and legitimately has no district.
           regionOf(library.region) === definition &&
-          ((parts.length > 1 && /^[가-힣]{2,}$/.test(parts[1] ?? '')) ||
-            (parts.length === 1 && definition.slug === 'sejong'))
-        )
-      })
+          (definition.slug === 'sejong' || districtOfRow(library) !== null)
+      )
       .sort((a, b) => a.name.localeCompare(b.name, 'ko') || a.id - b.id)
     if (rows.length < MIN_REGION_LIBRARIES) return []
     const districts = [
       ...new Set(
         rows.flatMap((row) => {
-          const district = row.region.trim().split(/\s+/)[1]
+          const district = districtOfRow(row)
           return district ? currentDistricts(definition, district, row) : []
         })
       ),

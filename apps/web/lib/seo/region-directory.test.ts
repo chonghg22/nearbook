@@ -33,6 +33,16 @@ describe('actual regional content eligibility', () => {
     const entry = buildRegionDirectory([1, 2, 3].map((id) => library(id, '세종특별자치시')))[0]
     expect(entry).toMatchObject({ slug: 'sejong', districts: [] })
   })
+  it('counts every Sejong library; the road after the city is not a district', () => {
+    const roads = ['다솜3로', '노을3로', '대평1길', '세종로', '조치원읍']
+    const entry = buildRegionDirectory(roads.map((road, i) => library(i + 1, `세종특별자치시 ${road}`)))[0]!
+    expect(entry.libraries).toHaveLength(5)
+    expect(regionDescription(entry)).toMatch(/^세종특별자치시의 공공도서관 5곳을/)
+  })
+  it('takes the district from the address when the region column lost it', () => {
+    const rows = [1, 2, 3].map((id) => ({ ...library(id, '경상북도 '), address: '경상북도  포항시 북구 삼호로 1' }))
+    expect(buildRegionDirectory(rows)[0]).toMatchObject({ slug: 'gyeongbuk', districts: ['포항시'], libraries: rows })
+  })
 })
 
 describe('complete library directory collection', () => {

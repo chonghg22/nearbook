@@ -61,6 +61,28 @@ export function regionOf(text: string | null | undefined): Region | null {
 /** 도서관의 시도. region 칸이 비었거나 깨졌으면 주소로 정한다. */
 export const regionOfRow = (row: RegionRow): Region | null => regionOf(row.region) ?? regionOf(row.address)
 
+const hasDistricts = (item: Region) => item.slug !== 'sejong'
+
+/**
+ * 도서관의 시군구. region 칸에 없으면 주소에서 찾는다.
+ * 세종은 시군구가 없어 그 자리에 도로 이름("다솜3로")이 온다. 도로를 시군구로 읽지 않는다.
+ */
+export function districtOfRow(row: RegionRow): string | null {
+  for (const text of [row.region, row.address]) {
+    const item = regionOf(text)
+    const second = words(text)[1]
+    if (item && hasDistricts(item) && second && /^[가-힣]{2,}$/.test(second)) return second
+  }
+  return null
+}
+
+/** 주소가 그 시군구인지 낱말로 맞춘다. "서구"는 강서구·달서구가 아니고, "수원시 장안구"나 "장안구"로도 찾는다. */
+export function addressInDistrict(address: string | null | undefined, sigungu: string): boolean {
+  const wanted = words(sigungu)
+  const found = words(address)
+  return [1, 2].some((start) => wanted.every((word, i) => found[start + i] === word))
+}
+
 /** 인천의 없어진 구 → 이어받은 구. 둘이면 남쪽·동쪽이 먼저다. */
 const INCHEON_SUCCESSORS: ReadonlyMap<string, readonly string[]> = new Map([
   ['동구', ['제물포구']],

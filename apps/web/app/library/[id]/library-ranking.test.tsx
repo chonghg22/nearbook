@@ -15,6 +15,8 @@ const libraries: Record<string, Record<string, unknown>> = {
     phone: '031-000-0000', homepage: 'https://library.example.test/', operatingHours: { text: '08:00 ~ 23:00', closed: '매주 월요일' } },
   '124003': { id: 124003, name: '광주광역시립무등도서관', address: '광주광역시 북구 면앙로 130', region: '광주광역시 북구', lat: 35.17, lng: 126.92,
     phone: '062-000-0000', homepage: 'https://library.example.test/', operatingHours: { text: '09:00~22:00', closed: '둘째주 월요일' } },
+  '150005': { id: 150005, name: '보람동도서관', address: '세종특별자치시 호려울로 42', region: '세종특별자치시 호려울로', lat: 36.47, lng: 127.29,
+    phone: null, homepage: null, operatingHours: null },
 }
 const national = [
   { isbn: '9788972756194', title: '전국 순위 첫째 책', author: '저자' },
@@ -68,6 +70,18 @@ describe('library page and the national ranking', () => {
       expect(html).not.toMatch(/인기도서 TOP|지역 인기도서|도서관 인기도서|많이 빌려/)
       expect(JSON.stringify(metadata)).not.toMatch(/인기|많이 빌려/)
     }
+  })
+
+  it('groups Sejong libraries by the city, not by the road in the address', async () => {
+    const page = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => String(input).includes('/by-region')
+      ? Response.json({ data: [{ id: 150001, name: '도담동도서관', address: '세종특별자치시 보람로 77', lat: 36.5, lng: 127.2 }] })
+      : page(input, init))
+    const { html } = await open('150005')
+    expect(html).toContain('세종특별자치시의 다른 도서관')
+    expect(html).not.toContain('세종특별자치시 호려울로<')
+    const asked = vi.mocked(fetch).mock.calls.map(([input]) => new URL(String(input))).find((url) => url.pathname.endsWith('/by-region'))!
+    expect([asked.searchParams.get('sido'), asked.searchParams.get('sigungu')]).toEqual(['세종특별자치시', null])
   })
 
   it('points to the national ranking only through a clearly labelled link', async () => {

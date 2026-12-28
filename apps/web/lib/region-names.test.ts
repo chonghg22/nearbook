@@ -75,6 +75,17 @@ describe.each([
   })
 })
 
+describe('districts are matched by whole words', () => {
+  const rows = ['대구광역시 서구 1', '대구광역시 달서구 1', '경기도  수원시 장안구 1', '경기도 수원시 팔달구 1', '경기도 양주시 1', '경기도 남양주시 1', '대구광역시 동구 동구청로 1']
+    .map((address) => ({ address }))
+  it.each([['서구', 1], ['달서구', 1], ['동구', 1], ['양주시', 1], ['수원시', 2], ['수원시 장안구', 1], ['장안구', 1], ['중구', 0]])(
+    '%s → %i', (sigungu, expected) => expect(librariesInDistrict(rows, sigungu)).toHaveLength(expected))
+  it('never reads a Sejong road as a district', () => {
+    for (const road of ['다솜3로', '보람로']) expect(splitRegion(`세종특별자치시 ${road}`)).toEqual({ sido: '세종특별자치시', label: '세종특별자치시' })
+    expect(splitRegion('경상북도 ', { address: '경상북도  포항시 북구' })?.sigungu).toBe('포항시')
+  })
+})
+
 describe('names shown and stored', () => {
   it('decides by the first word, so 광주시 in 경기도 is not 광주', () => {
     expect(regionOf('경기도 광주시')?.code).toBe('31')

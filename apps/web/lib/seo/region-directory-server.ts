@@ -18,7 +18,7 @@ const readDirectory = unstable_cache(
     })
     return buildRegionDirectory(libraries)
   },
-  ['regional-library-directory-v2', SERVER_API_BASE_URL],
+  ['regional-library-directory-v3', SERVER_API_BASE_URL],
   { revalidate: 21600 }
 )
 

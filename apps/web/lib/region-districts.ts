@@ -1,4 +1,4 @@
-import { changedRegionScope } from '@nearbook/shared-types'
+import { addressInDistrict, changedRegionScope } from '@nearbook/shared-types'
 
 // 시도 → 시군구 매핑. /libraries 지도와 내 동네 고르기 창이 함께 쓴다.
 // 시도 이름은 저장된 동네와 API 요청에 쓰는 고정 값이므로 바꾸지 않는다. 화면에는 regionDisplay로 보여준다.
@@ -25,8 +25,7 @@ export const REGION_MAP: Record<string, string[]> = {
 type Point = { lat: number; lng: number }
 
 /**
- * by-region은 주소에 글자가 들어 있으면 모두 돌려준다("서구" → 달서구·강서구, "양주시" → 남양주시).
- * 주소의 낱말이 정확히 같은 도서관만 남긴다. 이름이 바뀐 지역은 옛 주소도 함께 남긴다.
+ * 주소의 시군구가 정확히 같은 도서관만 남긴다("서구"에 달서구·강서구를, "양주시"에 남양주시를 섞지 않는다). 이름이 바뀐 지역은 옛 주소도 함께 남긴다.
  */
 export function librariesInDistrict<T extends { address: string; lat?: number; lng?: number }>(
   rows: T[],
@@ -36,7 +35,7 @@ export function librariesInDistrict<T extends { address: string; lat?: number; l
   if (!sigungu) return rows
   const changed = changedRegionScope(sido, sigungu)
   return rows.filter((row) =>
-    changed ? changed.includes(row) : row.address.split(/\s+/).includes(sigungu)
+    changed ? changed.includes(row) : addressInDistrict(row.address, sigungu)
   )
 }
 

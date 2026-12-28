@@ -1,4 +1,4 @@
-import { currentDistricts, regionOf } from '@nearbook/shared-types'
+import { currentDistricts, districtOfRow, regionOf } from '@nearbook/shared-types'
 
 /**
  * 도서관 지역 문자열 파싱.
@@ -15,10 +15,10 @@ export type SplitRegion = {
   sigungu?: string
 }
 
-/** 좌표가 없으면 둘로 나뉜 구(인천 서구·중구)는 옛 이름으로 남는다. */
+/** 좌표가 없으면 둘로 나뉜 구(인천 서구·중구)는 옛 이름으로 남는다. 세종은 sigungu가 없다. */
 export function splitRegion(
   region: unknown,
-  point?: { lat?: number | null; lng?: number | null },
+  row?: { address?: string | null; lat?: number | null; lng?: number | null },
 ): SplitRegion | null {
   if (typeof region !== 'string') return null
 
@@ -34,9 +34,9 @@ export function splitRegion(
     sido: known && !known.names.includes(sido) ? known.name : sido,
     label: known?.label ?? sido,
   }
-  const sigungu = parts[1]
+  const sigungu = known ? districtOfRow({ region, address: row?.address ?? null }) : parts[1]
   if (!sigungu || !/^[가-힣]{2,}$/.test(sigungu)) return names
 
-  const current = known ? currentDistricts(known, sigungu, point) : [sigungu]
+  const current = known ? currentDistricts(known, sigungu, row) : [sigungu]
   return { ...names, sigungu: current.length === 1 ? current[0]! : sigungu }
 }

@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import { db, libraries, sql, eq, and, or, gte, lte, ilike, asc } from '@nearbook/db'
-import { changedRegionScope, regionOfRow } from '@nearbook/shared-types'
+import { addressInDistrict, changedRegionScope, regionOfRow } from '@nearbook/shared-types'
 import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
 import { HomeCurationsService } from '../home-curations/home-curations.service'
 import { featuredNewArrivalsQuery } from './featured-new-arrivals.query'
@@ -261,14 +261,14 @@ export class LibrariesService {
         .where(
           and(
             ilike(libraries.region, `${sido}%`),
-            ilike(libraries.address, `%${sigungu}%`),
+            // 글자로 넉넉히 읽고 아래에서 낱말로 고른다. "서구"는 강서구와 달서구에도 들어 있다.
+            ...sigungu.trim().split(/\s+/).map((word) => ilike(libraries.address, `%${word}%`)),
             sql`${libraries.lat} IS NOT NULL`,
             sql`${libraries.lng} IS NOT NULL`,
           ),
         )
         .orderBy(asc(libraries.name))
-        .limit(200)
-      return { data }
+      return { data: data.filter((row) => addressInDistrict(row.address, sigungu)).slice(0, 200) }
     }
     const data = await db
       .select({
