@@ -65,7 +65,7 @@ describe('normalized search routing', () => {
   it.each(['all', 'title', 'author', 'publisher'] as const)('propagates %s to the enrichment provider', async searchType => {
     await service.search({ q: '  한강  ', searchType })
     expect(orama.query).toHaveBeenCalledWith(expect.objectContaining({ q: '한강', searchType }))
-    expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('한강', 1, 60, searchType)
+    expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('한강', 1, 60, searchType, { userRequest: false })
   })
   it('uses canonical ISBN and exact local total, never remote keyword totals or title enrichment', async () => {
     const result = await service.search({ q: '8936434128' })
@@ -75,7 +75,7 @@ describe('normalized search routing', () => {
   })
   it('normalizes author role syntax before upstream searches', async () => {
     await service.search({ q: '지은이: 한강', searchType: 'author' })
-    expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('한강', 1, 60, 'author')
+    expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('한강', 1, 60, 'author', { userRequest: false })
   })
   it('missed ISBN returns pending, then exact metadata is available on the next query', async () => {
     orama.query.mockResolvedValueOnce({ hits: [], total: 0 })

@@ -58,6 +58,7 @@ describe('operational policy and runtime evidence', () => {
     expect(acquisitionBudgets(new ConfigService())).toEqual({
       refresh: 300, regularRefresh: 250, backfill: 50, curation_new: 0, explicit: 50, ssr: 0,
       holdings: 0, holdingsConfigured: 0, library_detail: 0, libraryDetailConfigured: 0,
+      search: 0, searchConfigured: 0,
     })
     expect(acquisitionBudgets(new ConfigService({
       JEONGBONARU_REFRESH_DAILY_LIMIT: '100', JEONGBONARU_BACKFILL_DAILY_LIMIT: '0',

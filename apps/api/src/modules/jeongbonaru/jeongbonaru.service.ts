@@ -150,7 +150,8 @@ export class JeongbonaruService {
     keyword: string,
     page = 1,
     pageSize = 40,
-    searchType = 'title'
+    searchType = 'title',
+    options: { userRequest?: boolean } = {}
   ): Promise<{ items: BookCacheRow[]; total: number }> {
     try {
       const params: Record<string, any> = { pageNo: page, pageSize }
@@ -159,8 +160,10 @@ export class JeongbonaruService {
       else if (searchType === 'publisher') params.publisher = keyword
       else params.keyword = keyword
 
+      // No fallback to the regular share when the search share is spent: see provider-acquisition-budgets.md.
+      const scope = options.userRequest ? this.dedicatedScope('search') : undefined
       const response = await this.client.get<JeongbonaruDocsResponse>('/srchBooks', params, {
-        priority: 'LOW',
+        priority: 'LOW', ...(scope ? { scope } : {}),
       })
 
       const resp = response.response
@@ -241,7 +244,7 @@ export class JeongbonaruService {
     if (cached) return cached
     if (options.cacheOnly) throw new Error(CACHE_ONLY_MISS)
 
-    const scope = options.userRequest && priority === 'HIGH' ? this.holdingsScope() : undefined
+    const scope = options.userRequest && priority === 'HIGH' ? this.dedicatedScope('holdings') : undefined
     const result = await this.client.get<any>(
       '/bookExist',
       {
@@ -258,10 +261,10 @@ export class JeongbonaruService {
     return snapshot
   }
 
-  /** `holdings` when a dedicated budget is configured; otherwise the legacy default (refresh). */
-  private holdingsScope(): AcquisitionScope | undefined {
+  /** The scope when it has a dedicated budget; otherwise the legacy default (refresh). */
+  private dedicatedScope(scope: 'holdings' | 'search'): AcquisitionScope | undefined {
     try {
-      return acquisitionBudgets(this.config).holdings > 0 ? 'holdings' : undefined
+      return acquisitionBudgets(this.config)[scope] > 0 ? scope : undefined
     } catch {
       return undefined // invalid budget config still fails closed inside QuotaService.acquire
     }

@@ -72,7 +72,7 @@ describe('local-first search and bounded enrichment', () => {
       service.search({ q: '제목', page: 99, pageSize: 50, sort: 'recent' }),
     ])
     expect(naru.searchAndCacheBooks).toHaveBeenCalledTimes(1)
-    expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('제목', 1, 60, 'all')
+    expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('제목', 1, 60, 'all', { userRequest: false })
     remote.resolve({ items: [], total: 1 })
     await settle()
   })

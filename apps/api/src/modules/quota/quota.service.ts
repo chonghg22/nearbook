@@ -25,6 +25,8 @@ export class QuotaService {
         this.logger.warn(`Holdings budget exceeds LOW headroom; capped at ${budgets.holdings}`)
       if (budgets.library_detail < budgets.libraryDetailConfigured)
         this.logger.warn(`Library detail budget exceeds remaining LOW headroom; capped at ${budgets.library_detail}`)
+      if (budgets.search < budgets.searchConfigured)
+        this.logger.warn(`Search budget exceeds remaining LOW headroom; capped at ${budgets.search}`)
     } catch { /* invalid budgets fail closed at reservation time, as before */ }
   }
 
@@ -141,6 +143,7 @@ export class QuotaService {
           count(*) FILTER (WHERE acquisition_scope = 'ssr')::int AS ssr_called,
           count(*) FILTER (WHERE acquisition_scope = 'holdings')::int AS holdings_called,
           count(*) FILTER (WHERE acquisition_scope = 'library_detail')::int AS library_detail_called,
+          count(*) FILTER (WHERE acquisition_scope = 'search')::int AS search_called,
           count(*) FILTER (WHERE acquisition_scope = 'refresh'
             AND endpoint IN ('/loanItemSrch', '/loanItemSrchByLib', '/usageTrend'))::int AS legacy_library_detail_called,
           to_char(statement_timestamp() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS day_key
@@ -161,6 +164,7 @@ export class QuotaService {
         ssr_called?: unknown
         holdings_called?: unknown
         library_detail_called?: unknown
+        search_called?: unknown
         legacy_library_detail_called?: unknown
       }
       const called = Number(row?.called),
@@ -208,6 +212,8 @@ export class QuotaService {
             configured: limits.libraryDetailConfigured,
             scope: dedicatedDetail ? 'library_detail' : 'refresh',
           },
+          // limit 0 = disabled: keyword enrichment then spends regularRefresh (legacy).
+          search: { called: Number(row.search_called ?? 0), limit: limits.search, configured: limits.searchConfigured },
         },
       }
       this.snapshot = status

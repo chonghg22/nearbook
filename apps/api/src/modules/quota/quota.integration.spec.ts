@@ -411,4 +411,63 @@ suite('durable quota: actual isolated PostgreSQL transactions', () => {
       })
     })
   })
+
+  describe('dedicated visitor search budget', () => {
+    const split = {
+      JEONGBONARU_REFRESH_DAILY_LIMIT: 450, JEONGBONARU_BACKFILL_DAILY_LIMIT: 50,
+      JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 100, JEONGBONARU_EXPLICIT_DAILY_LIMIT: 50,
+      JEONGBONARU_HOLDINGS_DAILY_LIMIT: 100, JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: 1200,
+    }
+    const service = (account: number, search?: number) => {
+      const q = new QuotaService(new ConfigService({
+        ...split, JEONGBONARU_DAILY_LIMIT: account, JEONGBONARU_SEARCH_DAILY_LIMIT: search,
+      }))
+      q.clock = () => new Date('2026-12-20T14:30:00Z') // 23:30 KST: the whole holdings share is released
+      return q
+    }
+    const dayStart = sql`(date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul') - interval '9 hours')`
+    const seed = (scope: string, count: number) => db.execute(sql`
+      INSERT INTO nearbook.api_usage(provider, endpoint, status_code, created_at, acquisition_scope)
+      SELECT 'jeongbonaru', '/fixture', 200, ${dayStart}, ${scope} FROM generate_series(1, ${count})`)
+    const blocked = { reason: 'QUOTA_BLOCKED_SCOPE' }
+
+    it('keeps serving searches after regular 300 is spent, and stops at 50 under a race', async () => {
+      const q = service(1960, 50)
+      await seed('refresh', 300)
+      await seed('search', 45)
+      const results = await Promise.allSettled(Array.from({ length: 12 }, () =>
+        q.acquire('jeongbonaru', 'LOW', '/srchBooks', 'search')))
+      expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(5)
+      for (const result of results) if (result.status === 'rejected') expect(result.reason).toMatchObject(blocked)
+      expect(await q.getStatus()).toMatchObject({
+        called: 350, budgets: { regularRefresh: { called: 300, limit: 300 }, search: { called: 50, limit: 50, configured: 50 } },
+      })
+    })
+
+    it('leaves every other share fully usable when search is spent, within LOW 1862', async () => {
+      const q = service(1960, 50)
+      await seed('search', 50)
+      await seed('refresh', 299)
+      await seed('backfill', 49)
+      await seed('curation_new', 99)
+      await seed('explicit', 49)
+      await seed('holdings', 99)
+      await seed('library_detail', 1199)
+      const scopes = ['refresh', 'backfill', 'curation_new', 'explicit', 'holdings', 'library_detail'] as AcquisitionScope[]
+      for (const scope of scopes) await q.acquire('jeongbonaru', 'LOW', '/fixture', scope)
+      for (const scope of [...scopes, 'search' as const])
+        await expect(q.acquire('jeongbonaru', 'LOW', '/fixture', scope)).rejects.toMatchObject(blocked)
+      expect(await q.getStatus()).toMatchObject({ called: 1850, limit: 1960, lowPriorityLimit: 1862 })
+    })
+
+    it('unset: the search scope has no budget and searches keep spending the regular share', async () => {
+      const q = service(1900)
+      await expect(q.acquire('jeongbonaru', 'LOW', '/srchBooks', 'search')).rejects.toMatchObject(blocked)
+      await q.acquire('jeongbonaru', 'LOW', '/srchBooks', 'refresh')
+      expect((await q.getStatus()).budgets).toMatchObject({
+        regularRefresh: { called: 1, limit: 300 }, search: { called: 0, limit: 0, configured: 0 },
+        holdings: { limit: 100 }, libraryDetail: { limit: 1200 },
+      })
+    })
+  })
 })

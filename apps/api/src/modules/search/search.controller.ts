@@ -1,7 +1,8 @@
-import { Controller, Get, Query, ParseIntPipe, DefaultValuePipe } from '@nestjs/common'
+import { Controller, Get, Headers, Query, ParseIntPipe, DefaultValuePipe } from '@nestjs/common'
 import { ApiTags, ApiOperation } from '@nestjs/swagger'
 import { SearchService } from './search.service'
 import { SearchQueryDto } from './dto/search-query.dto'
+import { isBrowserUserAgent } from '../../common/http/crawler'
 import { HomeCurationsService } from '../home-curations/home-curations.service'
 
 @ApiTags('search')
@@ -14,8 +15,8 @@ export class SearchController {
 
   @Get()
   @ApiOperation({ summary: '책 검색 (Orama + 정보나루 보충)' })
-  async search(@Query() query: SearchQueryDto) {
-    return { data: await this.service.search(query) }
+  async search(@Query() query: SearchQueryDto, @Headers('user-agent') userAgent?: string) {
+    return { data: await this.service.search(query, { userRequest: isBrowserUserAgent(userAgent) }) }
   }
 
   @Get('suggest')
