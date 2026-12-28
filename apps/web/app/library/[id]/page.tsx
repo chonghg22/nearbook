@@ -13,7 +13,7 @@ import { parseLibraryList } from '@/lib/map-libraries.mjs'
 import { JsonLd } from '@/components/seo/json-ld'
 import { buildLibraryJsonLd } from '@/lib/seo/json-ld'
 import { buildDetailMetadata, buildPageMetadata } from '@/lib/seo/metadata'
-import { splitRegion } from '@/lib/seo/region'
+import { splitRegion, type SplitRegion } from '@/lib/seo/region'
 import { fetchLibraryDetail, fetchOptionalDetail } from '@/lib/detail-data'
 import { CacheNote } from '@/components/cache-note'
 import { LibraryBookSearch } from '@/components/library/library-book-search'
@@ -26,6 +26,9 @@ export const revalidate = 0 // Keep detail errors out of the persistent page cac
 
 type NearbyLibrary = { id: number; name: string }
 
+/** 시도 전체는 같은 지역이라고 하기에 너무 넓다. 시군구가 없는 세종만 시 전체로 묶는다. */
+const hasNeighbours = (region: SplitRegion) => !!region.sigungu || region.sido === '세종특별자치시'
+
 /**
  * 같은 시군구의 다른 도서관. 도서관 상세끼리 이어주는 내부 링크를 만든다.
  * 실패해도 페이지 렌더링에 영향을 주지 않는다.
@@ -34,10 +37,10 @@ async function fetchNearbyLibraries(
   region: ReturnType<typeof splitRegion>,
   currentId: number,
 ): Promise<NearbyLibrary[]> {
-  if (!region?.sigungu) return []
+  if (!region || !hasNeighbours(region)) return []
 
   try {
-    const query = new URLSearchParams({ sido: region.sido, sigungu: region.sigungu })
+    const query = new URLSearchParams({ sido: region.sido, ...(region.sigungu ? { sigungu: region.sigungu } : {}) })
     const rows = await serverApiJson(`/libraries/by-region?${query}`, parseLibraryList, { timeoutMs: 5000 })
     return (rows ?? []).filter((row) => row.id !== currentId).slice(0, 12)
   } catch {
@@ -279,10 +282,10 @@ export default async function LibraryPage({
             )}
 
             {/* 같은 지역 도서관 */}
-            {nearbyLibraries.length > 0 && region?.sigungu && (
+            {nearbyLibraries.length > 0 && region && (
               <section className="rounded-[1.5rem] border border-border bg-white p-5 shadow-card md:p-6">
                 <h2 className="mb-2 text-lg font-bold text-foreground flex items-center gap-2">
-                  <span className="text-primary text-xl">📍</span> {region.label} {region.sigungu}의 다른 도서관
+                  <span className="text-primary text-xl">📍</span> {[region.label, region.sigungu].filter(Boolean).join(' ')}의 다른 도서관
                 </h2>
                 <p className="mb-4 text-sm text-muted-foreground">
                   {library.name}에 원하는 책이 없다면 같은 지역의 다른 도서관도 확인해 보세요.
