@@ -41,10 +41,21 @@ describe('buildLibraryMeta', () => {
       operatingHours: null,
       hasPopular: false, hasNewArrivals: false,
     })
-    expect(meta.title).toBe('작은도서관 위치·전화번호')
+    expect(meta.title).toBe('작은도서관 위치')
     expect(meta.description.length).toBeLessThanOrEqual(155)
 
     const closedOnly = buildLibraryMeta({ ...base, operatingHours: { text: null, closed: '매주 월요일' }, hasPopular: false, hasNewArrivals: false })
     expect(closedOnly.title).toBe('이천시립도서관 휴관일')
+  })
+
+  it('names only the contact details the library really has', () => {
+    const title = (address: string | null, phone: string | null) => buildLibraryMeta({
+      name: '작은도서관', address, phone, operatingHours: null, hasPopular: false, hasNewArrivals: false,
+    }).title
+    expect(title('서울특별시 중구', '02-000-0000')).toBe('작은도서관 위치·전화번호')
+    expect(title('서울특별시 중구', null)).toBe('작은도서관 위치')
+    expect(title('서울특별시 중구', ' ')).toBe('작은도서관 위치')
+    expect(title(null, '02-000-0000')).toBe('작은도서관 전화번호')
+    expect(title(null, null)).toBe('작은도서관')
   })
 })

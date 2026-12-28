@@ -68,6 +68,7 @@ export async function generateMetadata({
     const meta = buildLibraryMeta({
       name: lib.name,
       address: lib.address,
+      phone: lib.phone,
       operatingHours: lib.operatingHours,
       hasPopular: popular.books.length > 0,
       hasNewArrivals: newArrivals.length > 0,

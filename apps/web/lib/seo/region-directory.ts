@@ -100,5 +100,5 @@ export async function collectRegionLibraries(
 
 export function regionDescription(entry: RegionDirectoryEntry) {
   const area = entry.districts.slice(0, 4).join('·')
-  return `${entry.name}${area ? ` ${area} 등` : ''}의 공공도서관 ${entry.libraries.length}곳을 찾아보세요. 도서관별 주소와 이용 정보, 신착 도서를 확인할 수 있습니다.`
+  return `${entry.name}${area ? ` ${area} 등` : ''}의 공공도서관 ${entry.libraries.length}곳을 찾아보세요. 도서관별 주소와 이용 정보를 확인할 수 있습니다.`
 }

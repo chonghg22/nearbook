@@ -3,6 +3,7 @@ import type { LibraryOperatingHours } from '@nearbook/shared-types'
 export type LibraryMetaInput = {
   name: string
   address?: string | null
+  phone?: string | null
   operatingHours?: LibraryOperatingHours | null
   /** 이 도서관의 것으로 확인된 인기 순위가 1권 이상 있는지. */
   hasPopular: boolean
@@ -28,7 +29,10 @@ export function buildLibraryMeta(input: LibraryMetaInput): { title: string; desc
 
   const topics: string[] = []
   if (hoursText || closed) topics.push(hoursText && closed ? '운영시간·휴관일' : hoursText ? '운영시간' : '휴관일')
-  else topics.push('위치·전화번호')
+  else {
+    if (input.address?.trim()) topics.push('위치')
+    if (input.phone?.trim()) topics.push('전화번호')
+  }
   if (input.hasPopular) topics.push('인기도서')
   if (input.hasNewArrivals) topics.push('신착도서')
 
@@ -48,7 +52,7 @@ export function buildLibraryMeta(input: LibraryMetaInput): { title: string; desc
 
   const lead = `${input.name} ${facts.length ? `${facts.join(', ')}.` : '정보.'}`
   return {
-    title: `${input.name} ${topics.join('·')}`,
+    title: [input.name, topics.join('·')].filter(Boolean).join(' '),
     description: clip(`${lead} ${action}`, MAX_DESCRIPTION),
   }
 }

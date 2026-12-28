@@ -9,7 +9,7 @@ describe('library detail API contract', () => {
   const client = { getLibraryDetail } as never
   const naru = new JeongbonaruService(client, {} as never)
   const controller = new LibrariesController(
-    new LibrariesService(naru, client, {} as never, {} as never), {} as never)
+    new LibrariesService(naru, {} as never), {} as never)
   const cacheInfo = { fetchedAt: '2026-12-01T02:00:00.000Z', stale: true }
 
   beforeEach(() => { getLibraryDetail.mockReset() })

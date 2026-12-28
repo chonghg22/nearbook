@@ -247,7 +247,7 @@ describe('crawler requests are cache-only end to end', () => {
       getLibrariesByBook: jest.fn().mockRejectedValue(new Error('CACHE_ONLY_MISS')),
       getBookOwnership: jest.fn().mockRejectedValue(new Error('CACHE_ONLY_MISS')),
     }
-    const service = new LibrariesService(upstream as never, {} as never, {} as never, {} as never)
+    const service = new LibrariesService(upstream as never, {} as never)
     jest.spyOn(service, 'findNear').mockResolvedValue(
       Array.from({ length: 3 }, (_, i) => ({ id: 111000 + i, name: `도서관${i}`, region: '서울특별시', distanceKm: i })))
     const result = await service.getNearbyHoldings(37, 127, isbn, 5, { cacheOnly: true })

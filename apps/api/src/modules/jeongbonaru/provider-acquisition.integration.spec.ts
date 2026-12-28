@@ -126,6 +126,35 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     expect((await reserved.getStatus()).budgets.libraryDetail).toMatchObject({ called: 3 })
   })
 
+  it.each([0, 4])('counts library rankings as detail for the daily and per-minute limits (configured %i)', async (configured) => {
+    const reserved = new QuotaService(librarySettings(configured))
+    const daily = configured || 75
+    const scope = configured ? 'library_detail' : 'refresh'
+    const fetch = jest.fn(async () => ({ response: { libNm: 'fixture', docs: [] } }))
+    const ranking = (libCode: number) => cache().get('/loanItemSrchByLib', { libCode }, async (lease) => {
+      await reserved.acquire('jeongbonaru', 'LOW', '/loanItemSrchByLib', 'refresh', lease)
+      return fetch()
+    }, { kstDays: 30 })
+    const trend = jest.fn(async () => ({ response: { results: [] } }))
+
+    for (const libCode of [1, 2, 3]) await ranking(libCode)
+    await expect(ranking(4)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' }) // three per minute
+    await expect(detail(4, trend, reserved)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    expect((await reserved.getStatus()).budgets.libraryDetail).toMatchObject({ called: 3, limit: daily, scope })
+
+    // Outside the minute, rankings alone still use up the day's detail budget for trends too.
+    await db.execute(sql`TRUNCATE nearbook.api_usage`)
+    await db.execute(sql`INSERT INTO nearbook.api_usage(provider, endpoint, status_code, acquisition_scope, created_at)
+      SELECT 'jeongbonaru', '/loanItemSrchByLib', 200, ${scope}, ${midnight} AT TIME ZONE 'UTC'
+      FROM generate_series(1, ${daily - 1}::int)`)
+    await ranking(5)
+    await db.execute(sql`UPDATE nearbook.api_usage SET created_at = ${midnight} AT TIME ZONE 'UTC'`)
+    await expect(ranking(6)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    await expect(detail(6, trend, reserved)).rejects.toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+    expect((await reserved.getStatus()).budgets.libraryDetail).toMatchObject({ called: daily, limit: daily, scope })
+    expect(trend).not.toHaveBeenCalled()
+  })
+
   it('reads stored lists in bulk without claiming a lease, and never the old nationwide rows', async () => {
     const doc = (isbn13: string) => ({ doc: { isbn13, bookname: isbn13 } })
     const store = (endpoint: string, libCode: number, payload: object) => cache().get(endpoint, { libCode }, async () => payload, 60)
