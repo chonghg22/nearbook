@@ -23,7 +23,7 @@ export function isCrawlerUserAgent(userAgent: string | string[] | undefined | nu
 
 /**
  * Positive check for budgets reserved for people. Every current browser and in-app browser starts with
- * "Mozilla/"; server-side fetches, scripts and a missing UA do not, and simply keep the shared budget.
+ * "Mozilla/"; server-side fetches, scripts and a missing UA do not, and never spend those budgets.
  */
 export function isBrowserUserAgent(userAgent: string | string[] | undefined | null): boolean {
   const ua = Array.isArray(userAgent) ? userAgent.join(' ') : userAgent

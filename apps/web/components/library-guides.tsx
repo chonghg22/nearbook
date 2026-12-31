@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { DirectSearchForm } from '@/components/search/direct-search-form'
 import { JsonLd } from '@/components/seo/json-ld'
 import { GUIDES_UPDATED_AT, LIBRARY_GUIDES, guideJsonLd, guidePath, type LibraryGuide } from '@/lib/library-guides'
 
@@ -54,14 +55,14 @@ export function LibraryGuideArticle({ guide }: { guide: LibraryGuide }) {
         <section aria-labelledby="guide-search-title" className="my-10 rounded-2xl border border-gray-200 bg-gray-50 p-5 sm:p-6">
           <h2 id="guide-search-title" className="text-xl font-bold">이 책, 가까운 도서관에도 있을까요?</h2>
           <p className="mt-2 text-sm leading-6 text-gray-600">찾아둔 책 제목이나 ISBN을 입력하세요. 검색 결과에서 책을 선택하면 소장 도서관을 확인할 수 있습니다.</p>
-          <form action="/search" method="get" className="mt-5">
+          <DirectSearchForm className="mt-5">
             <input type="hidden" name="source" value={`guide-${guide.slug}`} />
             <label htmlFor="guide-book-query" className="text-sm font-semibold">책 제목 또는 ISBN</label>
             <div className="mt-2 flex flex-col gap-3 sm:flex-row">
               <input id="guide-book-query" name="q" type="search" required maxLength={200} placeholder="책 제목이나 ISBN 입력" className="min-h-12 min-w-0 flex-1 rounded-lg border border-control bg-white px-4 focus:outline-primary" />
               <button type="submit" className="min-h-12 rounded-lg bg-primary px-5 font-semibold text-white hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">소장 도서관 찾기</button>
             </div>
-          </form>
+          </DirectSearchForm>
           <Link href="/libraries" className="mt-4 inline-block text-sm text-primary-700 underline underline-offset-4">지역별 도서관 먼저 살펴보기</Link>
         </section>
         <section aria-labelledby="guide-questions-title">

@@ -49,6 +49,7 @@ describe('search failures are not normal empty results', () => {
 })
 
 describe('normalized search routing', () => {
+  const direct = { direct: true }
   const orama = { query: jest.fn(), upsertMany: jest.fn() }
   const naru = { searchAndCacheBooks: jest.fn(), getBookByIsbn: jest.fn() }
   let service: SearchService
@@ -63,27 +64,27 @@ describe('normalized search routing', () => {
   })
   afterEach(() => jest.restoreAllMocks())
   it.each(['all', 'title', 'author', 'publisher'] as const)('propagates %s to the enrichment provider', async searchType => {
-    await service.search({ q: '  한강  ', searchType })
+    await service.search({ q: '  한강  ', searchType }, direct)
     expect(orama.query).toHaveBeenCalledWith(expect.objectContaining({ q: '한강', searchType }))
-    expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('한강', 1, 60, searchType, { userRequest: false })
+    expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('한강', 1, 60, searchType, { userRequest: true })
   })
   it('uses canonical ISBN and exact local total, never remote keyword totals or title enrichment', async () => {
-    const result = await service.search({ q: '8936434128' })
+    const result = await service.search({ q: '8936434128' }, direct)
     expect(result.total).toBe(1)
     expect(orama.query).toHaveBeenCalledWith(expect.objectContaining({ q: '9788936434120', searchType: 'isbn' }))
     expect(naru.searchAndCacheBooks).not.toHaveBeenCalled()
   })
   it('normalizes author role syntax before upstream searches', async () => {
-    await service.search({ q: '지은이: 한강', searchType: 'author' })
-    expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('한강', 1, 60, 'author', { userRequest: false })
+    await service.search({ q: '지은이: 한강', searchType: 'author' }, direct)
+    expect(naru.searchAndCacheBooks).toHaveBeenCalledWith('한강', 1, 60, 'author', { userRequest: true })
   })
   it('missed ISBN returns pending, then exact metadata is available on the next query', async () => {
     orama.query.mockResolvedValueOnce({ hits: [], total: 0 })
     const book = { isbn: '9788936434120', title: '소년이 온다' }
     naru.getBookByIsbn.mockResolvedValue(book)
-    expect(await service.search({ q: 'ISBN-10: 8936434128' })).toMatchObject({ total: 0, enrichmentPending: true })
+    expect(await service.search({ q: 'ISBN-10: 8936434128' }, direct)).toMatchObject({ total: 0, enrichmentPending: true })
     await Promise.all((service as unknown as { enrichmentInFlight: Map<string, Promise<void>> }).enrichmentInFlight.values())
-    expect((await service.search({ q: 'ISBN-10: 8936434128' })).total).toBe(1)
+    expect((await service.search({ q: 'ISBN-10: 8936434128' }, direct)).total).toBe(1)
     expect(naru.getBookByIsbn).toHaveBeenCalledWith('9788936434120')
     expect(orama.upsertMany).toHaveBeenCalledWith([book])
     expect(naru.searchAndCacheBooks).not.toHaveBeenCalled()
@@ -93,20 +94,20 @@ describe('normalized search routing', () => {
     naru.getBookByIsbn.mockResolvedValue({ isbn: '9791161571195', title: '다른 책' })
     ;(db.execute as jest.Mock).mockResolvedValue([])
     ;(db.select as jest.Mock).mockReturnValue({ from: () => ({ where: () => ({ limit: () => Promise.resolve([]) }) }) })
-    expect((await service.search({ q: '8936434128' })).items).toEqual([])
+    expect((await service.search({ q: '8936434128' }, direct)).items).toEqual([])
     expect(orama.upsertMany).not.toHaveBeenCalled()
   })
   it.each([' ', '9788936434121'])('rejects invalid explicit ISBN/empty query %s as 400 before fetching', async q => {
-    await expect(service.search({ q, searchType: 'isbn' })).rejects.toBeInstanceOf(BadRequestException)
+    await expect(service.search({ q, searchType: 'isbn' }, direct)).rejects.toBeInstanceOf(BadRequestException)
     expect(orama.query).not.toHaveBeenCalled()
   })
   it('sync throttling and cache keys are scoped by the effective search type', async () => {
-    await service.search({ q: '한강', searchType: 'author' })
-    await service.search({ q: '한강', searchType: 'title' })
+    await service.search({ q: '한강', searchType: 'author' }, direct)
+    await service.search({ q: '한강', searchType: 'title' }, direct)
     expect(naru.searchAndCacheBooks).toHaveBeenCalledTimes(2)
     await Promise.all((service as unknown as { enrichmentInFlight: Map<string, Promise<void>> }).enrichmentInFlight.values())
-    await service.search({ q: ' 한강 ', searchType: 'title' })
-    await service.search({ q: '한강', searchType: 'title' })
+    await service.search({ q: ' 한강 ', searchType: 'title' }, direct)
+    await service.search({ q: '한강', searchType: 'title' }, direct)
     expect(orama.query).toHaveBeenCalledTimes(3)
   })
   it('autocomplete shares ISBN detection and normalization', async () => {

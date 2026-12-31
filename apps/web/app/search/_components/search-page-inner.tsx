@@ -14,14 +14,15 @@ import { exactMatchAnalytics, showNoExactNotice } from '@/lib/search-exact'
 import { publicApiJson } from '@/lib/public-api-client'
 import { parseSearchResult } from '@/lib/api-contracts'
 import { trackEvent } from '@/lib/analytics'
-import { resolveSearchInput } from '@nearbook/shared-types'
+import { DIRECT_SEARCH_HEADER, resolveSearchInput } from '@nearbook/shared-types'
 import { markUsefulAction } from '@/lib/pwa-install-eligibility'
 import { requestFailure, searchSubmission } from '@/lib/analytics-events'
 import { SEARCH_LIBRARY_PARAM } from '@/lib/search-library'
+import { markDirectSearch, useDirectSearch } from '@/lib/direct-search'
 
 const PAGE_SIZE = 10
 
-const fetcher = async (path: string) => {
+const fetcher = async ([path, direct]: readonly [string, boolean]) => {
   const params = new URLSearchParams(path.split('?')[1])
   const context = {
     query: params.get('q'), searchType: params.get('searchType') ?? 'all',
@@ -29,7 +30,9 @@ const fetcher = async (path: string) => {
   }
   const started = Date.now()
   try {
-    const result = await publicApiJson(path, parseSearchResult, { timeoutMs: 15000 })
+    const result = await publicApiJson(path, parseSearchResult, {
+      timeoutMs: 15000, ...(direct && { headers: { [DIRECT_SEARCH_HEADER]: '1' } }),
+    })
     trackEvent('search_request_completed', {
       ...context, durationMs: Math.max(0, Date.now() - started),
       outcome: result.data.enrichmentFailed ? 'enrichment_failed'
@@ -74,8 +77,10 @@ export function SearchPageInner() {
   }
 
   const searchUrl = buildSearchUrl()
+  // Part of the key: entering the search on screen again by hand must send a new, marked request.
+  const direct = useDirectSearch(q, requestedSearchType)
   const { data, error, isLoading, isValidating, mutate } = useSWR(
-    searchUrl,
+    searchUrl ? ([searchUrl, direct] as const) : null,
     fetcher,
     { keepPreviousData: false, shouldRetryOnError: false },
   )
@@ -147,6 +152,8 @@ export function SearchPageInner() {
 
     trackEvent('search_submit', searchSubmission(nextQuery, nextType, source))
 
+    markDirectSearch(nextQuery, nextType)
+
     // Automatic ISBN detection is query-specific, not a sticky user-selected mode.
     const next = new URLSearchParams({ q: nextQuery,
       ...(nextType !== 'all' && { searchType: nextType }),
@@ -159,8 +166,16 @@ export function SearchPageInner() {
   const handleFilterChange = useCallback((key: string, value: string | null) => {
     if (value === null) return
     trackEvent('search_filter_change', { query: q, filter: key, value })
+    // Another type is another search; another order shows the same one.
+    if (key === 'searchType') markDirectSearch(q, value)
     pushParams({ [key]: value })
   }, [pushParams, q])
+
+  const handleRetry = () => {
+    setPoll({ key: searchUrl, attempts: 0 })
+    if (direct) void mutate()
+    else markDirectSearch(q, requestedSearchType) // the new key fetches by itself
+  }
 
   const handlePageChange = useCallback((p: number) => {
     trackEvent('search_page_change', { query: q, searchType, sort, page: p })
@@ -207,7 +222,7 @@ export function SearchPageInner() {
           />}
           {!input.invalidIsbn && <p className="mt-3 text-xs text-muted-foreground">큰글자·필사 표기는 책 제목을 기준으로 표시합니다. 표기가 없는 책의 판본을 확정하는 정보는 아니며, 상세 페이지에서 ISBN을 확인해 주세요.</p>}
           {!input.invalidIsbn && <p className="mt-2 text-xs text-muted-foreground">총건수는 현재 검색 가능한 도서 기준입니다. 추가 도서 정보는 다음 검색에 반영될 수 있습니다.</p>}
-          {(resultError || (pending && pollAttempts >= 15)) && <div className="text-center"><button type="button" onClick={() => { setPoll({ key: searchUrl, attempts: 0 }); void mutate() }} className="rounded-full bg-primary px-5 py-2 text-sm text-white" disabled={isValidating}>다시 시도</button></div>}
+          {(resultError || (pending && pollAttempts >= 15)) && <div className="text-center"><button type="button" onClick={handleRetry} className="rounded-full bg-primary px-5 py-2 text-sm text-white" disabled={isValidating}>다시 시도</button></div>}
           {!resultError && !isLoading && !pending && total > PAGE_SIZE && page <= totalPages && (
             <Pagination
               currentPage={page}

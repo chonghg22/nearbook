@@ -35,6 +35,11 @@ export class JeongbonaruService {
     return this.lookupBookMetadata(isbn, acquire ? priority : 'LOW', !acquire ? 'ssr' : priority === 'LOW' ? 'refresh' : 'explicit')
   }
 
+  /** Like the public read, but never asks the provider even when the ssr share is open. */
+  async getStoredBookByIsbn(isbn: string): Promise<BookCacheRow | null> {
+    return this.lookupBookMetadata(isbn, 'LOW', 'ssr', true)
+  }
+
   async backfillBookMetadata(isbn: string): Promise<BookCacheRow | null> {
     return this.lookupBookMetadata(isbn, 'LOW', 'backfill')
   }
@@ -42,7 +47,8 @@ export class JeongbonaruService {
   private async lookupBookMetadata(
     isbn: string,
     priority: Priority,
-    scope: AcquisitionScope
+    scope: AcquisitionScope,
+    storedOnly = false
   ): Promise<BookCacheRow | null> {
     // 1. DB 캐시 우선
     const cached = await db.query.bookCache.findFirst({
@@ -58,7 +64,7 @@ export class JeongbonaruService {
       const limit = Number(this.config.get('JEONGBONARU_SSR_DAILY_LIMIT') ?? 0)
       if (!Number.isSafeInteger(limit) || limit < 0 || limit > 500)
         throw new ServiceUnavailableException('도서 정보를 잠시 불러올 수 없습니다.')
-      if (limit === 0)
+      if (limit === 0 || storedOnly)
         throw new HttpException({ code: 'BOOK_NOT_ACQUIRED', message: '도서 정보를 아직 가져오지 않았습니다.' }, 409)
     }
 

@@ -67,6 +67,14 @@ const server = createServer(async (req, res) => {
   // An incomplete notice makes the page itself throw; the others do not exist.
   if (path === '/notices/500') return send({ data: { id: 500, title: 'fixture-internal-detail' } })
   if (path.startsWith('/notices/')) return send({ error: 'not_found' }, 404)
+  if (path === '/search') {
+    // Same strictness as the API: an unknown query parameter is a 400, so the mark must stay a header.
+    if ([...searchParams.keys()].some((key) => !['q', 'page', 'pageSize', 'searchType', 'sort'].includes(key))) return send({ error: 'bad_request' }, 400)
+    const direct = req.headers['x-nearbook-direct-search'] === '1'
+    state.searches = [...(state.searches ?? []), { q: searchParams.get('q'), searchType: searchParams.get('searchType') ?? 'all', page: searchParams.get('page'), direct }]
+    if (state.searchUnindexed && !direct) return send({ data: { items: [], total: 0, page: 1, pageSize: 10, enrichmentPending: false, enrichmentFailed: true } })
+    if (state.searchTotal) return send({ data: { items: [book], total: state.searchTotal, page: Number(searchParams.get('page')), pageSize: 10 } })
+  }
   if (path === '/search') return send({ data: { items: [book], total: 1, page: 1, pageSize: 10 } }, state.searchStatus)
   if (path === '/search/suggest') return send({ data: [book] })
   if (path === '/books/9788936434120/acquire' && req.method === 'POST') {

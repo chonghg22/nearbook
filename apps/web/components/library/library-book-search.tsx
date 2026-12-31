@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search } from 'lucide-react'
 import { trackEvent } from '@/lib/analytics'
+import { markDirectSearch } from '@/lib/direct-search'
 import { useLocationContext } from '@/lib/use-location-context'
 import { libraryLocation } from '@/lib/location-state'
 import { SEARCH_LIBRARY_PARAM, rememberSearchLibrary } from '@/lib/search-library'
@@ -49,6 +50,7 @@ export function LibraryBookSearch({ library }: Props) {
           action: 'book_search',
           source: 'library_detail',
         })
+        markDirectSearch(query)
         router.push(librarySearchHref(query, base))
       }}
     >

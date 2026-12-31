@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation } from '@nestjs/swagger'
 import { SearchService } from './search.service'
 import { SearchQueryDto } from './dto/search-query.dto'
 import { isBrowserUserAgent } from '../../common/http/crawler'
+import { DIRECT_SEARCH_HEADER } from '@nearbook/shared-types'
 import { HomeCurationsService } from '../home-curations/home-curations.service'
 
 @ApiTags('search')
@@ -15,8 +16,12 @@ export class SearchController {
 
   @Get()
   @ApiOperation({ summary: '책 검색 (Orama + 정보나루 보충)' })
-  async search(@Query() query: SearchQueryDto, @Headers('user-agent') userAgent?: string) {
-    return { data: await this.service.search(query, { userRequest: isBrowserUserAgent(userAgent) }) }
+  async search(
+    @Query() query: SearchQueryDto,
+    @Headers('user-agent') userAgent?: string,
+    @Headers(DIRECT_SEARCH_HEADER) directSearch?: string,
+  ) {
+    return { data: await this.service.search(query, { direct: directSearch === '1' && isBrowserUserAgent(userAgent) }) }
   }
 
   @Get('suggest')

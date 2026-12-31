@@ -45,6 +45,16 @@ describe('book lookup: absent vs unavailable', () => {
     expect(get).toHaveBeenCalledWith('/srchBooks', expect.any(Object), { priority: 'LOW', scope: 'ssr' })
   })
 
+  it('a stored-only read never dispatches, even with the SSR budget open', async () => {
+    const enabled = new JeongbonaruService({ get, peekBook: jest.fn() } as never, {} as never,
+      new ConfigService({ JEONGBONARU_SSR_DAILY_LIMIT: 2 }))
+    lookup.mockResolvedValue(undefined)
+    await expect(enabled.getStoredBookByIsbn('9791161571195')).rejects.toMatchObject({ status: 409 })
+    lookup.mockResolvedValue({ isbn: '9791161571195', title: '저장된 책', expiresAt: new Date(0) })
+    expect(await enabled.getStoredBookByIsbn('9791161571195')).toMatchObject({ title: '저장된 책' })
+    expect(get).not.toHaveBeenCalled()
+  })
+
   it('does not fetch with an invalid SSR budget', async () => {
     const invalid = new JeongbonaruService({ get, peekBook: jest.fn() } as never, {} as never,
       new ConfigService({ JEONGBONARU_SSR_DAILY_LIMIT: 'invalid' }))
