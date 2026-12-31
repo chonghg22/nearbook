@@ -76,3 +76,6 @@ export function searchEditionLabels(title: string): string[] {
     labels.push('필사 표기')
   return labels
 }
+
+/** Sent by the web app with `1` only for a search the visitor entered; an API without support ignores it. */
+export const DIRECT_SEARCH_HEADER = 'x-nearbook-direct-search'

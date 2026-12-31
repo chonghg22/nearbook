@@ -12,6 +12,7 @@ import { publicApiJson } from '@/lib/public-api-client'
 import { parseSuggestions } from '@/lib/api-contracts'
 import { trackEvent } from '@/lib/analytics'
 import { searchSubmission } from '@/lib/analytics-events'
+import { markDirectSearch } from '@/lib/direct-search'
 
 interface Props {
   defaultValue?: string
@@ -97,6 +98,7 @@ export function SearchBar({
     e.preventDefault()
     if (composing.current || !q.trim()) return
     trackEvent('search_submit', searchSubmission(q, 'all', analyticsSource))
+    markDirectSearch(q)
     router.push(`/search?q=${encodeURIComponent(q.trim())}`)
     closeSuggestions()
     onSubmitted?.()

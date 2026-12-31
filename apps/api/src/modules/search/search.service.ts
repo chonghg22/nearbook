@@ -65,8 +65,11 @@ export class SearchService {
     }
   }
 
-  /** `userRequest`: a visitor's own browser. Only those may spend the dedicated keyword-search share. */
-  async search(query: SearchQueryDto, { userRequest = false } = {}): Promise<SearchResultDto> {
+  /**
+   * `direct`: a visitor entered this search in the web app. Only those may ask the provider; a search
+   * opened from a link or an address is answered from the index and spends no share at all.
+   */
+  async search(query: SearchQueryDto, { direct = false } = {}): Promise<SearchResultDto> {
     const start = Date.now()
     const input = resolveSearchInput(query.q, query.searchType)
     if (!input.q || input.q.length > 200 || input.invalidIsbn) throw new BadRequestException('Enter a valid search query or ISBN')
@@ -75,7 +78,8 @@ export class SearchService {
     const page = typeof query.page === 'number' && !isNaN(query.page) ? query.page : 1
     const pageSize = typeof query.pageSize === 'number' && !isNaN(query.pageSize) ? query.pageSize : 10
 
-    const cacheKey = JSON.stringify({ q: query.q, sort: query.sort, category: query.category, searchType: query.searchType, page, pageSize })
+    // `direct` is part of the key: a cached link result must not stop a direct search from asking.
+    const cacheKey = JSON.stringify({ direct, q: query.q, sort: query.sort, category: query.category, searchType: query.searchType, page, pageSize })
     this.cache.purgeStale()
     this.enrichmentState.purgeStale()
     const cached = this.cache.get(cacheKey)
@@ -97,12 +101,17 @@ export class SearchService {
       // Provider pages (60/40 rows) do not correspond to local ten-row pages.
       // Fill one bounded first provider page per query/type; never advertise
       // unindexed remote totals or trigger downloads from arbitrary page URLs.
-      const enrichmentKey = JSON.stringify([query.searchType, query.q])
-      const eligible = query.searchType === 'isbn' ? r.total === 0 : query.q.length >= 2
-      if (eligible) this.enrich(enrichmentKey, query, userRequest)
+      const isbn = query.searchType === 'isbn'
+      // A linked ISBN lookup reads stored data only, so its outcome must not throttle a direct one.
+      const enrichmentKey = JSON.stringify([query.searchType, query.q, ...(isbn && !direct ? ['stored'] : [])])
+      const eligible = isbn ? r.total === 0 : query.q.length >= 2
+      const enriches = eligible && (direct || isbn)
+      if (enriches) this.enrich(enrichmentKey, query, direct)
       const state = this.enrichmentState.get(enrichmentKey)
       const enrichmentPending = r.total === 0 && eligible &&
-        (this.enrichmentInFlight.has(enrichmentKey) || !state)
+        (this.enrichmentInFlight.has(enrichmentKey) || (enriches && !state))
+      // Zero local hits without asking the provider is "not checked", never a verified absence.
+      const unverified = state ? state.failed : eligible && !enriches
       const items = r.hits as unknown as SearchResultDto['items']
 
       const result: SearchResultDto = {
@@ -118,7 +127,7 @@ export class SearchService {
         personalized: false,
         personalizeReason: 'disabled',
         enrichmentPending,
-        enrichmentFailed: r.total === 0 && !enrichmentPending && state?.failed === true,
+        enrichmentFailed: r.total === 0 && !enrichmentPending && unverified,
       }
 
       if (!enrichmentPending && !result.enrichmentFailed) this.logSearch(query, r.total).catch(() => {})
@@ -144,18 +153,20 @@ export class SearchService {
     }
   }
 
-  private enrich(key: string, query: SearchQueryDto, userRequest: boolean): void {
+  private enrich(key: string, query: SearchQueryDto, direct: boolean): void {
     if (this.enrichmentInFlight.has(key) || this.enrichmentState.has(key) || this.enrichmentInFlight.size >= 16) return
     // Reserve the slot before invoking the provider so simultaneous requests coalesce.
     const task = Promise.resolve().then(async () => {
       let failed = false
       try {
         if (query.searchType === 'isbn') {
-          const book = await this.jeongbonaru.getBookByIsbn(query.q)
+          const book = direct
+            ? await this.jeongbonaru.getBookByIsbn(query.q)
+            : await this.jeongbonaru.getStoredBookByIsbn(query.q)
           if (book && book.isbn !== query.q) throw new Error('Invalid ISBN metadata')
           if (book?.isbn === query.q) await this.orama.upsertMany([book])
         } else {
-          const result = await this.jeongbonaru.searchAndCacheBooks(query.q, 1, 60, query.searchType, { userRequest })
+          const result = await this.jeongbonaru.searchAndCacheBooks(query.q, 1, 60, query.searchType, { userRequest: true })
           if (result.items.length) await this.orama.upsertMany(result.items)
         }
       } catch { failed = true }

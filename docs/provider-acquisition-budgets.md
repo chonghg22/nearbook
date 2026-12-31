@@ -47,7 +47,7 @@ DB lease는40초이며 HTTP timeout 상한30초보다 길다. 도서관별 인�
 | `JEONGBONARU_EXPLICIT_DAILY_LIMIT` | 50 | 로그인 사용자의 명시 메타데이터 취득 하루 예약 상한 |
 | `JEONGBONARU_SSR_DAILY_LIMIT` | 0 | 공개 읽기·SSR·metadata·ISBN 검색의 새 메타데이터 취득 상한. 0 유지를 권고 |
 | `JEONGBONARU_HOLDINGS_DAILY_LIMIT` | 0 | 책 상세·찜 보유 확인(`bookExist`, 사용자 요청) 전용 몫. refresh와 따로 센다. 0이면 기존처럼 일반 갱신 몫을 쓴다. refresh+explicit+ssr+holdings가 실효 LOW 한도를 넘으면 holdings를 남는 여유까지만 배정한다. KST 시각 h시가 끝날 때까지 최대 ceil(값×(h+1)/24)만 쓸 수 있고 남은 몫은 다음 시간으로 이월된다 |
-| `JEONGBONARU_SEARCH_DAILY_LIMIT` | 0 | 방문자가 브라우저에서 직접 한 키워드 검색 보충 전용 몫. refresh와 따로 센다. 0이면 기존처럼 일반 갱신 몫을 쓴다. 다른 몫을 모두 배정한 뒤 LOW 한도의 남는 여유까지만 적용한다. 자세한 내용은 [검색 전용 몫](#검색-전용-몫) |
+| `JEONGBONARU_SEARCH_DAILY_LIMIT` | 0 | 방문자가 웹에서 직접 낸 키워드 검색 보충 전용 몫. refresh와 따로 센다. 0이면 직접 낸 검색이 일반 갱신 몫을 쓴다. 링크나 주소로 연 검색은 값과 관계없이 정보나루를 부르지 않는다. 다른 몫을 모두 배정한 뒤 LOW 한도의 남는 여유까지만 적용한다. 자세한 내용은 [검색 전용 몫](#검색-전용-몫) |
 | `JEONGBONARU_LIBRARY_POPULAR_ENABLED` | false | 도서관별 인기 순위. 정확히 `true`일 때만 켜진다. 꺼져 있으면 정보나루 호출과 DB 조회가 없고 화면에 순위가 나오지 않는다 |
 | `JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT` | 0 | 도서관 상세의 요일 및 시간대 추이와 도서관별 인기 순위 전용 몫. 양수이면 refresh+explicit+ssr+holdings를 배정한 뒤 LOW 한도의 남는 여유까지만 적용한다. 여유가 0이면 상세는 캐시에 저장된 응답을 사용할 수 있다. 미설정 또는 0이면 일반 갱신에서 차감하고 그 상한의 절반을 쓴다 |
 | `BOOK_BACKFILL_SITEMAP_URL` | 운영 사이트맵 | 배치가 읽을 사이트맵. 실패하면 저장된 인기와 최근 조회 후보를 사용한다 |
@@ -56,18 +56,30 @@ scope 상한은 0~30,000 정수이며, 미취득 채우기와 신착의 전용 �
 
 `budgets.refresh`는 `budgets.regularRefresh`, `budgets.backfill`, `budgets.newArrivals`의 합계다. `budgets.explicit`과 `budgets.ssr`도 각각 확인할 수 있다. `budgets.holdings`는 `called`, 적용 `limit`, 설정값 `configured`, 현재 시각까지 풀린 `releasedNow`를 보여준다. `budgets.libraryDetail`은 `called`, `limit`, `configured`, 차감할 `scope`를 보여준다. `budgets.search`는 `called`, `limit`, `configured`를 보여준다. 상세가 일반 몫을 쓰는 동안은 `budgets.libraryDetail.called`가 `budgets.regularRefresh.called`에 포함된다. 기존 예약은 최초 scope에 남고 모든 예약은 계정 한도에 포함된다. 하루 단위 비교가 필요하면 KST 일자 경계에 설정을 전환한다.
 
-일반 갱신에는 도서관·분석 갱신, 정기 큐레이션, 검색 보충, 보유 조회가 포함된다. 단 `JEONGBONARU_HOLDINGS_DAILY_LIMIT`가 0보다 크면 책 상세·찜 화면의 사용자 보유 조회는 `holdings` 몫을 쓰고, 찜 알림 cron·대기 조회 배치의 보유 조회와 보유 색인 `/libSrchByBook`은 계속 일반 갱신을 쓴다. `JEONGBONARU_SEARCH_DAILY_LIMIT`가 0보다 크면 방문자의 키워드 검색 보충은 `search` 몫을 쓴다. 기본 몫은 일반 250, 미취득 50이며 서로 차용하지 않는다. 저장된 큐레이션·메타데이터와 성공 shared cache는 계속 읽을 수 있다. scope 예산이 남아 있어도 전체 LOW/HIGH 한도가 우선한다.
+일반 갱신에는 도서관·분석 갱신, 정기 큐레이션, 검색 보충, 보유 조회가 포함된다. 단 `JEONGBONARU_HOLDINGS_DAILY_LIMIT`가 0보다 크면 책 상세·찜 화면의 사용자 보유 조회는 `holdings` 몫을 쓰고, 찜 알림 cron·대기 조회 배치의 보유 조회와 보유 색인 `/libSrchByBook`은 계속 일반 갱신을 쓴다. `JEONGBONARU_SEARCH_DAILY_LIMIT`가 0보다 크면 방문자가 직접 낸 키워드 검색 보충은 `search` 몫을 쓴다. 기본 몫은 일반 250, 미취득 50이며 서로 차용하지 않는다. 저장된 큐레이션·메타데이터와 성공 shared cache는 계속 읽을 수 있다. scope 예산이 남아 있어도 전체 LOW/HIGH 한도가 우선한다.
 
 ## 검색 전용 몫
 
-일반 갱신 몫이 먼저 떨어지면 새 키워드 검색이 정보나루에 묻지 못한다. `JEONGBONARU_SEARCH_DAILY_LIMIT`를 0보다 크게 두면 방문자의 키워드 검색 보충(`/srchBooks`)을 `search` 몫으로 따로 센다. 기본값은 0이고, 이때 동작은 이 설정이 없던 때와 같다.
+일반 갱신 몫이 먼저 떨어지면 새 키워드 검색이 정보나루에 묻지 못한다. `JEONGBONARU_SEARCH_DAILY_LIMIT`를 0보다 크게 두면 방문자가 직접 낸 키워드 검색 보충(`/srchBooks`)을 `search` 몫으로 따로 센다. 기본값은 0이고, 이때는 직접 낸 검색이 일반 갱신 몫을 쓴다.
 
 **쓰는 요청**
 
-- User-Agent가 `Mozilla/`로 시작하고 알려진 크롤러가 아닌 요청의 키워드 검색만 쓴다. 그 밖의 요청(크롤러, 서버 렌더링, 스크립트, User-Agent 없음)은 기존처럼 일반 갱신 몫을 쓴다. 브라우저인 척하는 봇은 구별하지 못한다.
-- 공개 ISBN 검색은 기존 `ssr` 몫, 미취득 채우기는 `backfill` 몫을 그대로 쓴다.
+- 웹이 `X-Nearbook-Direct-Search: 1` 헤더를 붙였고, User-Agent가 `Mozilla/`로 시작하며 알려진 크롤러가 아닌 키워드 검색만 쓴다.
+- 그 밖의 검색은 정보나루를 부르지 않고 색인 결과만 보여 준다. 일반 갱신 몫으로도 넘어가지 않는다. 이 규칙은 검색 몫이 0일 때도 같다.
+- 헤더는 누구나 붙일 수 있다. 링크를 따라다니는 자동 방문을 거르는 용도이며, 일부러 흉내 내는 요청까지 막지는 못한다. 그때도 몫의 상한은 지켜진다.
 
-**몫이 떨어지면** 그날은 일반 갱신 몫으로 넘어가지 않는다. 넘어가면 검색이 몰린 날 다른 화면의 갱신까지 막고, 사용량만 보고 몫이 충분한지 판단할 수 없기 때문이다. 이미 색인된 결과는 그대로 보이고, 결과가 0건이면 다시 시도 안내가 나온다.
+| 직접 낸 검색 | 링크로 보는 검색 |
+|---|---|
+| 첫 화면·머리글·검색 화면의 검색창 | 책 상세의 저자 링크, 다른 판본 찾기 링크 |
+| 도서관 상세의 ‘이 도서관에서 책 찾기’, 이용 가이드의 검색창 | 이달의 키워드 링크 |
+| 검색 화면의 인기 검색어 버튼, ‘제목만으로 다시 검색’, 검색 유형 바꾸기 | 공유받은 주소, 주소창 입력, 외부 검색 엔진 |
+| 검색 화면의 ‘다시 시도’ | |
+
+다음 쪽, 정렬, 새로고침, 뒤로 가기는 처음 검색을 따른다. 웹은 직접 낸 검색을 그 탭의 `sessionStorage`에만 최근 50개까지 기억한다. 주소에는 남기지 않으므로 공유하거나 색인된 주소로 들어온 검색은 링크로 본다. API는 모르는 쿼리 값을 400으로 거절하지만 모르는 헤더는 무시하므로, 웹과 API를 따로 배포해도 오류가 나지 않는다.
+
+공개 ISBN 검색은 직접 냈을 때만 기존 `ssr` 몫을 쓸 수 있고, 링크로 열면 저장된 정보만 읽는다. 미취득 채우기는 `backfill` 몫을 그대로 쓴다.
+
+**몫이 떨어지면** 그날은 일반 갱신 몫으로 넘어가지 않는다. 넘어가면 검색이 몰린 날 다른 화면의 갱신까지 막고, 사용량만 보고 몫이 충분한지 판단할 수 없기 때문이다. 이미 색인된 결과는 그대로 보이고, 결과가 0건이면 다시 시도 안내가 나온다. 링크로 연 검색이 색인에 0건일 때도 정보나루에 확인하지 않았으므로 같은 안내가 나오고, ‘다시 시도’를 누르면 직접 낸 검색이 된다.
 
 **같은 검색의 반복** 검색어와 검색 종류가 같으면 페이지, 정렬, 자동 재확인과 관계없이 한 번만 부른다. 성공은 1시간, 실패는 30초 동안 다시 부르지 않는다. 이 기록은 API를 재시작하면 사라지지만, 성공 응답은 DB 공유 캐시에 15분 남는다.
 
@@ -85,7 +97,7 @@ scope 상한은 0~30,000 정수이며, 미취득 채우기와 신착의 전용 �
 |---|---|---|
 | 검색 몫 사용량 | `/naru/status`의 `budgets.search.called` | 자주 `limit`에 닿으면 몫이나 반복 검색을 살핀다 |
 | 한도로 막힌 검색 | API 로그의 `정보나루 키워드 검색 실패` 가운데 `QuotaBlockedError`. 이 줄에는 검색어가 있으니 밖으로 옮기지 않는다 | 켜기 전보다 줄어야 한다 |
-| 빈 화면으로 끝난 검색 | `search_request_completed` 이벤트의 `outcome = enrichment_failed` | 켜기 전과 비교한다 |
+| 빈 화면으로 끝난 검색 | `search_request_completed` 이벤트의 `outcome = enrichment_failed` | 켜기 전과 비교한다. 색인에 0건인 링크 검색도 여기에 들어간다 |
 | 정보나루의 429 | `api_usage`의 `status_code = 429`(`acquisition_scope`별) | 생기면 끈다 |
 | 다른 몫 | `budgets.regularRefresh`, `holdings`, `libraryDetail` | `limit`이 켜기 전과 같아야 한다 |
 
