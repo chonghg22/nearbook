@@ -297,6 +297,62 @@ suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {
     }
   })
 
+  it('asks a library with a malformed ranking again after seven KST days and never stores the answer', async () => {
+    const config = librarySettings(20)
+    const reserved = new QuotaService(config)
+    const complete = jest.spyOn(reserved, 'complete')
+    const get = jest.fn()
+    const create = jest.spyOn(axios, 'create').mockReturnValue({ get } as never)
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
+    const good = (libCode: number) => ({ data: { response: { request: { libCode }, libNm: 'fixture', docs: [] } } })
+    const malformed = (libCode: number) => ({ data: { response: { request: { libCode }, docs: [] } } })
+    try {
+      const client = new JeongbonaruClient(config, reserved, cache())
+      client.onModuleInit()
+      const ranking = (libCode: number) => client.getLibraryDetail('/loanItemSrchByLib', { libCode })
+      const row = async (libCode: number) => (await db.execute(sql`SELECT payload IS NOT NULL AS stored,
+        round(extract(epoch FROM retry_after - ${midnight}) / 86400)::int AS days FROM nearbook.provider_response_cache
+        WHERE cache_key = ${cache().key('/loanItemSrchByLib', { libCode })}`))[0]
+
+      get.mockResolvedValueOnce(malformed(1))
+      await expect(ranking(1)).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
+      expect(await row(1)).toEqual({ stored: false, days: 7 })
+      await expect(ranking(1)).rejects.toMatchObject({ status: 503 })
+      expect(get).toHaveBeenCalledTimes(1)
+
+      // Server failures keep the next-day retry.
+      get.mockRejectedValueOnce(Object.assign(new AxiosError('fixture 500'), { response: { status: 500 } }))
+      await expect(ranking(2)).rejects.toThrow('fixture 500')
+      expect(await row(2)).toEqual({ stored: false, days: 1 })
+      get.mockRejectedValueOnce(new AxiosError('fixture timeout', 'ECONNABORTED'))
+      await expect(ranking(3)).rejects.toThrow('fixture timeout')
+      expect(await row(3)).toEqual({ stored: false, days: 1 })
+      await Promise.all(complete.mock.results.map(({ value }) => value))
+      expect(await db.execute(sql`SELECT status_code FROM nearbook.api_usage ORDER BY id`))
+        .toEqual([490, 500, 500].map((status_code) => ({ status_code })))
+      expect(await reserved.getStatus()).toMatchObject({ called: 3, failed: 3, unresolved: 0 })
+
+      // A library that failed under the old rules is asked once when its day comes, then waits the week or fills.
+      await db.execute(sql`TRUNCATE nearbook.api_usage`)
+      await db.execute(sql`UPDATE nearbook.provider_response_cache SET retry_after = ${midnight},
+        expires_at = ${midnight} - interval '2 days'`)
+      get.mockResolvedValueOnce(malformed(2)).mockResolvedValueOnce(good(3))
+      await expect(ranking(2)).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
+      expect(await row(2)).toEqual({ stored: false, days: 7 })
+      await expect(ranking(3)).resolves.toMatchObject({ cacheInfo: { stale: false } })
+
+      // A stored ranking stays up, with its old date, when the new answer is malformed.
+      await db.execute(sql`UPDATE nearbook.provider_response_cache SET fetched_at = ${midnight} - interval '8 days'
+        WHERE payload IS NOT NULL`)
+      get.mockResolvedValueOnce(malformed(3))
+      await expect(ranking(3)).resolves.toMatchObject({ response: { libNm: 'fixture' }, cacheInfo: { stale: true } })
+      expect(await row(3)).toEqual({ stored: true, days: 7 })
+    } finally {
+      create.mockRestore()
+      warned.mockRestore()
+    }
+  })
+
   it.each([0, 4])('counts library rankings as detail for the daily and per-minute limits (configured %i)', async (configured) => {
     const reserved = new QuotaService(librarySettings(configured))
     const daily = configured || 75

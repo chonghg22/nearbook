@@ -14,6 +14,8 @@ type Row = { payload: unknown; fetched_at: Date | null; fresh: boolean; pending?
 type CacheLifetime = number | {
   kstDays: number
   noDataRetryDays?: number
+  /** How long a key waits after a MalformedAnswerError, whether or not it holds data. */
+  malformedRetryDays?: number
   /** A key that never held data and keeps failing waits longer each time, up to this many days. */
   failureBackoffDays?: number
   leaseSeconds?: number
@@ -21,6 +23,12 @@ type CacheLifetime = number | {
 const LEASE_SECONDS = 40
 /** The provider answered with an application error. Its text is not kept, so the cause stays unknown. */
 export const PROVIDER_APP_ERROR = 'JEONGBONARU_APP_ERROR'
+/** The provider did answer, but these fields are missing or unusable. Field names only, never their values. */
+export class MalformedAnswerError extends Error {
+  constructor(readonly fields: string[]) {
+    super('INVALID_PROVIDER_RESPONSE')
+  }
+}
 
 const kstDayStart = () => sql`date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul')`
 const kstMidnightAfter = (days: number) => sql`((${kstDayStart()} + ${days} * interval '1 day') AT TIME ZONE 'Asia/Seoul')`
@@ -187,7 +195,9 @@ export class ProviderCacheService {
           WHERE provider = 'jeongbonaru' AND acquisition_scope IN ('refresh', 'library_detail')
             AND endpoint = ${endpoint} AND status_code = 200
             AND created_at > (statement_timestamp() AT TIME ZONE 'UTC') - interval '10 minutes')
-        THEN ${kstMidnightAfter(lifetime.noDataRetryDays!)} ELSE ${backoff} END` : backoff
+        THEN ${kstMidnightAfter(lifetime.noDataRetryDays!)} ELSE ${backoff} END`
+        : daily && lifetime.malformedRetryDays && error instanceof MalformedAnswerError
+          ? kstMidnightAfter(lifetime.malformedRetryDays) : backoff
       const retryAfter = daily
         ? sql`CASE WHEN retry_after = '-infinity' THEN LEAST(${cooldown}, ${nextKstMidnight()}) ELSE ${attempted} END`
         : cooldown
