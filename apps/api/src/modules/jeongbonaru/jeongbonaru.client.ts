@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleInit, ServiceUnavailableException } from '@
 import { ConfigService } from '@nestjs/config'
 import axios, { AxiosInstance, isAxiosError } from 'axios'
 import { AcquisitionScope, QuotaService } from '../quota/quota.service'
-import { PROVIDER_APP_ERROR, ProviderCacheService, type CachedResponse, type ProviderCacheLease } from './provider-cache.service'
+import { MalformedAnswerError, PROVIDER_APP_ERROR, ProviderCacheService, type CachedResponse, type ProviderCacheLease } from './provider-cache.service'
 import { Priority, positiveInteger } from '../quota/quota-policy'
 
 type RequestOptions = { timeoutMs?: number; priority?: Priority; scope?: AcquisitionScope }
@@ -29,6 +29,13 @@ const SLOW_PAUSE_MS = 30 * 60 * 1000
 const FAILURE_BACKOFF_KST_DAYS = 7
 /** Libraries the provider holds no data for answer with an error every day; ask them once a week. */
 const NO_DATA_RETRY_KST_DAYS = 7
+/** A library whose ranking came back without its name or list tends to get the same answer the next day. */
+const MALFORMED_RETRY_KST_DAYS = 7
+/**
+ * Recorded instead of 500 when the provider answered 200 with an unusable library ranking, so that server
+ * failures can be counted on their own. Not a status any server sends.
+ */
+export const MALFORMED_RANKING_STATUS = 490
 export type LibraryDetailEndpoint = keyof typeof LIBRARY_DETAIL_KST_DAYS
 
 @Injectable()
@@ -117,7 +124,8 @@ export class JeongbonaruClient implements OnModuleInit {
       timeoutMs, options.scope ?? 'refresh', lease)
     const lifetime = detailDays ? {
       kstDays: detailDays, noDataRetryDays: NO_DATA_RETRY_KST_DAYS,
-      ...(slow ? { leaseSeconds: SLOW_LEASE_SECONDS, failureBackoffDays: FAILURE_BACKOFF_KST_DAYS } : {}),
+      ...(slow ? { leaseSeconds: SLOW_LEASE_SECONDS, failureBackoffDays: FAILURE_BACKOFF_KST_DAYS,
+        malformedRetryDays: MALFORMED_RETRY_KST_DAYS } : {}),
     } : SHARED_TTL[endpoint]
     const request = lifetime
       ? this.shared.get<T>(endpoint, cacheParams ?? safeParams, detailDays ? dispatch : () => dispatch(), lifetime)
@@ -168,9 +176,13 @@ export class JeongbonaruClient implements OnModuleInit {
       return data
     } catch (error) {
       if (isAxiosError(error)) statusCode = error.response?.status ?? 500
-      this.logger.warn('provider request failed: ' + endpoint + ' status=' + statusCode)
-      // "No data" (422) is an answer about one library. Later calls that fail right after a pause start a new one.
-      if (slow && statusCode !== 422 && ++this.slowFailures >= SLOW_FAILURES) {
+      const malformed = slow && error instanceof MalformedAnswerError
+      if (malformed) statusCode = MALFORMED_RANKING_STATUS
+      this.logger.warn('provider request failed: ' + endpoint + ' status=' + statusCode +
+        (malformed ? ' fields=' + error.fields.join(',') : ''))
+      // "No data" (422) and a malformed ranking are answers about one library, not an outage.
+      // Later calls that fail right after a pause start a new one.
+      if (slow && !malformed && statusCode !== 422 && ++this.slowFailures >= SLOW_FAILURES) {
         this.slowPausedUntil = Date.now() + SLOW_PAUSE_MS
         this.logger.warn('provider endpoint paused: ' + endpoint)
       }
@@ -206,21 +218,25 @@ export class JeongbonaruClient implements OnModuleInit {
   private validateCacheable(endpoint: string, data: unknown, params: Record<string, unknown>) {
     const response = (data as { response?: Record<string, unknown> } | null)?.response
     if (!response || typeof response !== 'object') throw new Error('INVALID_PROVIDER_RESPONSE')
-    if (['/srchBooks', '/loanItemSrch', '/loanItemSrchByLib'].includes(endpoint) && !Array.isArray(response.docs))
+    if (['/srchBooks', '/loanItemSrch'].includes(endpoint) && !Array.isArray(response.docs))
       throw new Error('INVALID_PROVIDER_RESPONSE')
-    // The provider names the library only when it ranked by library, and repeats the code it used. The name
-    // itself may differ from ours: libraries get renamed.
-    if (endpoint === '/loanItemSrchByLib' && params.libCode != null) {
-      const answered = (response.request as { libCode?: unknown } | null | undefined)?.libCode
-      if (typeof response.libNm !== 'string' || !response.libNm.trim() || String(answered ?? '').trim() !== String(params.libCode))
-        throw new Error('INVALID_PROVIDER_RESPONSE')
-    }
     // One odd row must not hide a whole ranking: rows are checked again, one by one, when it is read.
     const titled = (entry: { doc?: { bookname?: unknown } | null } | null) =>
       ['string', 'number'].includes(typeof entry?.doc?.bookname) && !!String(entry!.doc!.bookname).trim()
     if (endpoint === '/loanItemSrchByLib') {
-      const docs = response.docs as Array<{ doc?: { bookname?: unknown } | null } | null>
-      if (docs.length && !docs.some(titled)) throw new Error('INVALID_PROVIDER_RESPONSE')
+      const fields: string[] = []
+      // The provider names the library only when it ranked by library, and repeats the code it used. The name
+      // itself may differ from ours: libraries get renamed.
+      if (params.libCode != null) {
+        const answered = (response.request as { libCode?: unknown } | null | undefined)?.libCode
+        if (typeof response.libNm !== 'string' || !response.libNm.trim()) fields.push('libNm')
+        if (String(answered ?? '').trim() !== String(params.libCode))
+          fields.push(answered == null ? 'request.libCode' : 'request.libCode(mismatch)')
+      }
+      const docs = response.docs
+      if (!Array.isArray(docs)) fields.push('docs')
+      else if (docs.length && !docs.some(titled)) fields.push('docs.doc.bookname')
+      if (fields.length) throw new MalformedAnswerError(fields)
     } else if (Array.isArray(response.docs) && response.docs.some((entry: { doc?: { bookname?: unknown; isbn13?: unknown } }) =>
       typeof entry?.doc?.bookname !== 'string' || !entry.doc.bookname.trim() ||
       (endpoint === '/srchBooks' && params.isbn13 && entry.doc.isbn13 !== params.isbn13)))
