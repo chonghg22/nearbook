@@ -168,7 +168,7 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     get.mockResolvedValue({ data: { response: { request, libNm: '이름이 바뀐 도서관', docs } } })
     await expect(client.getLibraryDetail('/loanItemSrchByLib', params)).resolves.toMatchObject({ response: { docs } })
     expect(shared.get).toHaveBeenCalledWith('/loanItemSrchByLib', params, expect.any(Function),
-      { kstDays: 7, noDataRetryDays: 7, leaseSeconds: 55, failureBackoffDays: 7 })
+      { kstDays: 7, noDataRetryDays: 7, leaseSeconds: 55, failureBackoffDays: 7, malformedRetryDays: 7 })
     expect(get).toHaveBeenCalledWith('/loanItemSrchByLib', expect.objectContaining({
       params: { ...params, authKey: 'test-key-never-log', format: 'json' },
     }))
@@ -222,6 +222,66 @@ describe('provider dispatch: one durable reservation per actual attempt', () => 
     } finally {
       now.mockRestore()
     }
+  })
+  describe('tells a malformed library ranking from a server failure', () => {
+    const ranking = (libCode = 1) => client.getLibraryDetail('/loanItemSrchByLib', { libCode })
+    const answer = (response: unknown) => ({ data: { response } })
+    const good = { request: { libCode: '1' }, libNm: 'secret-name', docs: [{ doc: { bookname: 'secret-title' } }] }
+    let log: jest.SpyInstance
+    beforeEach(() => { log = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {}) })
+    afterEach(() => log.mockRestore())
+
+    it.each([
+      ['libNm', { ...good, libNm: undefined }],
+      ['libNm', { ...good, libNm: ' ' }],
+      ['docs', { ...good, docs: undefined }],
+      ['docs', { ...good, docs: 'secret-title' }],
+      ['docs.doc.bookname', { ...good, docs: [{ doc: { bookname: ' ' } }, null] }],
+      ['request.libCode', { ...good, request: undefined }],
+      ['request.libCode(mismatch)', { ...good, request: { libCode: 'secret-code' } }],
+      ['libNm,request.libCode,docs', {}],
+    ])('records 490 and names only the unusable fields: %s', async (fields, response) => {
+      get.mockResolvedValue(answer(response))
+      await expect(ranking()).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
+      expect(quota.complete).toHaveBeenCalledWith(123, 490, expect.any(Number))
+      expect(log.mock.calls).toEqual([[`provider request failed: /loanItemSrchByLib status=490 fields=${fields}`]])
+    })
+
+    it.each([
+      ['timeout', { isAxiosError: true, code: 'ECONNABORTED' }, 500],
+      ['500', { isAxiosError: true, response: { status: 500 } }, 500],
+      ['503', { isAxiosError: true, response: { status: 503 } }, 503],
+      ['429', { isAxiosError: true, response: { status: 429 } }, 429],
+      ['a page instead of JSON', undefined, 500],
+    ])('still pauses after three times %s, malformed answers in between or not', async (_name, error, status) => {
+      for (const libCode of [1, 2, 3]) {
+        if (error) get.mockRejectedValueOnce(error)
+        else get.mockResolvedValueOnce({ data: '<html>maintenance</html>' })
+        await expect(ranking(libCode)).rejects.toBeDefined()
+        expect(quota.complete).toHaveBeenLastCalledWith(123, status, expect.any(Number))
+        if (libCode === 3) break
+        get.mockResolvedValueOnce(answer({}))
+        await expect(ranking(libCode)).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
+      }
+      expect(JSON.stringify(log.mock.calls)).toContain('endpoint paused')
+      await expect(ranking(4)).rejects.toThrow('PROVIDER_PAUSED')
+    })
+
+    it('never pauses for malformed answers alone, and records a good one as 200', async () => {
+      get.mockResolvedValue(answer({ ...good, libNm: undefined }))
+      for (let i = 0; i < 5; i++) await expect(ranking()).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
+      get.mockResolvedValue(answer(good))
+      await expect(ranking()).resolves.toEqual({ response: good })
+      expect(quota.complete).toHaveBeenLastCalledWith(123, 200, expect.any(Number))
+      expect(JSON.stringify(log.mock.calls)).not.toContain('paused')
+    })
+
+    it('keeps 500 for a malformed answer of any other endpoint', async () => {
+      get.mockResolvedValue(answer({}))
+      await expect(client.getLibraryDetail('/usageTrend', { libCode: 1 })).rejects.toThrow('INVALID_PROVIDER_RESPONSE')
+      expect(quota.complete).toHaveBeenLastCalledWith(123, 500, expect.any(Number))
+      expect(log).toHaveBeenCalledWith('provider request failed: /usageTrend status=500')
+    })
   })
   it('never treats a structured provider error with an empty docs array as genuine absence', async () => {
     get.mockResolvedValue({ data: { response: { docs: [], error: { message: 'provider unavailable' } } } })
