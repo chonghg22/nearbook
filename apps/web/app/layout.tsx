@@ -5,6 +5,7 @@ import { SiteHeader } from '@/components/layout/site-header'
 import { SiteFooter } from '@/components/layout/site-footer'
 import { EmailStatusBannerGate } from '@/components/banner/email-status-banner-gate'
 import { LocationProvider } from '@/lib/use-location-context'
+import { IosAppMode } from '@/components/layout/ios-app-mode'
 import { RegisterSW } from '@/components/pwa/register-sw'
 import { InstallPrompt } from '@/components/pwa/install-prompt'
 import { PwaRouteTracker } from '@/components/pwa/pwa-route-tracker'
@@ -70,8 +71,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const umamiSrc = process.env.NEXT_PUBLIC_UMAMI_SRC ?? "https://analytics.near-book.com/script.js"
 
   return (
-    <html lang="ko">
+    <html lang="ko" suppressHydrationWarning>
       <head>
+        <IosAppMode />
         <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
         <link rel="manifest" href="/manifest.webmanifest" />
         <meta name="apple-mobile-web-app-capable" content="yes" />

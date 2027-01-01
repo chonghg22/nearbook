@@ -1,0 +1,74 @@
+import { devices, expect, test, type Browser } from '@playwright/test'
+
+const api = 'http://127.0.0.1:4101'
+const baseURL = 'http://127.0.0.1:3100'
+const iphone = devices['iPhone 13']
+
+async function open(browser: Browser, userAgent: string, width = 390) {
+  const context = await browser.newContext({ ...iphone, baseURL, userAgent, viewport: { width, height: 800 } })
+  await context.route('**/*', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.hostname === '127.0.0.1' && ['3100', '4101'].includes(url.port)) await route.continue()
+    else await route.abort('blockedbyclient')
+  })
+  return context
+}
+const events = async (page: import('@playwright/test').Page) => (await (await page.request.get(`${api}/__state`)).json()).events
+
+test.beforeEach(({ request }) => request.post(`${api}/__reset`, { data: {} }))
+
+test('the app and the web share one cached page, and only the app hides the site frame', async ({ browser }) => {
+  const app = await open(browser, `${iphone.userAgent} NearBookiOS/1.0.0`)
+  const web = await open(browser, iphone.userAgent)
+  // 앱이 먼저 받은 캐시를 웹이 받아도, 그 반대여도 서로의 화면이 나오면 안 된다.
+  for (const path of ['/', '/terms', '/search']) {
+    for (const [context, shown] of [[app, false], [web, true], [app, false]] as const) {
+      const page = await context.newPage()
+      const errors: string[] = []
+      page.on('console', (message) => { if (/hydrat/i.test(message.text())) errors.push(message.text()) })
+      await page.goto(path)
+      await expect(page.locator('body > header')).toBeVisible({ visible: shown })
+      await expect(page.locator('body > footer')).toBeVisible({ visible: shown })
+      expect(errors).toEqual([])
+      await page.close()
+    }
+  }
+  await app.close()
+  await web.close()
+})
+
+test('the app sends no usage events while the web still does', async ({ browser }) => {
+  for (const [suffix, sends] of [[' NearBookiOS/1.0.0', false], ['', true]] as const) {
+    const context = await open(browser, `${iphone.userAgent}${suffix}`)
+    const page = await context.newPage()
+    await page.goto('/')
+    await page.waitForLoadState('networkidle')
+    expect((await events(page)).length > 0).toBe(sends)
+    await context.close()
+  }
+})
+
+for (const width of [320, 375, 390, 430]) {
+  test(`the home title keeps its words whole at ${width}px`, async ({ browser }) => {
+    const context = await open(browser, iphone.userAgent, width)
+    const page = await context.newPage()
+    await page.goto('/')
+    const heading = page.getByRole('heading', { level: 1 })
+    const broken = await heading.evaluate((element) => {
+      const words: string[] = []
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const match of (node.textContent ?? '').matchAll(/\S+/g)) {
+          const range = document.createRange()
+          range.setStart(node, match.index)
+          range.setEnd(node, match.index + match[0].length)
+          if (new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1) words.push(match[0])
+        }
+      }
+      return words
+    })
+    expect(broken).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await context.close()
+  })
+}

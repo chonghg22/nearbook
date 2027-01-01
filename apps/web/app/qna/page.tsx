@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { SavedPlaceText } from '@/components/layout/saved-place-text'
 import { JsonLd } from '@/components/seo/json-ld'
 import { buildFaqJsonLd } from '@/lib/seo/json-ld'
 import { buildPageMetadata } from '@/lib/seo/metadata'
@@ -73,7 +74,7 @@ export default function QnaPage() {
         {QNA_ITEMS.map((item) => (
           <section key={item.question} className="px-4 py-5">
             <h2 className="font-semibold text-gray-900">Q. {item.question}</h2>
-            <p className="mt-2 text-sm leading-6 text-gray-600">A. {item.answer}</p>
+            <p className="mt-2 text-sm leading-6 text-gray-600">A. <SavedPlaceText>{item.answer}</SavedPlaceText></p>
           </section>
         ))}
       </div>

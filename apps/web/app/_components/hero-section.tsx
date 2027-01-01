@@ -20,7 +20,7 @@ export function HeroSection({ monthlyKeywords }: HeroSectionProps) {
         전국 1,400+ 공공도서관 통합 검색
       </div>
 
-      <h1 className="text-4xl md:text-5xl font-extrabold text-gray-900 leading-tight tracking-tight">
+      <h1 className="break-keep text-4xl md:text-5xl font-extrabold text-gray-900 leading-tight tracking-tight">
         읽고 싶은 책,
         <br className="md:hidden" />
         <span className="text-primary-600"> 우리 동네 도서관</span>에 있나요?

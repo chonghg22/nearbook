@@ -1,4 +1,5 @@
 import { isAndroidApp } from './android-app'
+import { isIosApp } from './ios-app'
 
 const ANONYMOUS_ID_KEY = 'nearbook-anonymous-id'
 const SESSION_ID_KEY = 'nearbook-session-id'
@@ -55,7 +56,8 @@ function getSource() {
 }
 
 export async function trackEvent(type: string, payload: Record<string, unknown> = {}) {
-  if (typeof window === 'undefined') return
+  // iOS 앱은 이용 통계를 모으지 않는다. 식별자도 만들지 않는다.
+  if (typeof window === 'undefined' || isIosApp()) return
 
   try {
     const sessionId = getSessionId()

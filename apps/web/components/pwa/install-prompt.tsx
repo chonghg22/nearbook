@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { trackEvent } from '@/lib/analytics'
 import { isAndroidApp } from '@/lib/android-app'
+import { isIosApp } from '@/lib/ios-app'
 import { hasUsefulAction, PWA_USEFUL_ACTION_EVENT } from '@/lib/pwa-install-eligibility'
 
 type BeforeInstallPromptEvent = Event & {
@@ -24,6 +25,7 @@ export function InstallPrompt() {
   const busy = useRef(false)
 
   useEffect(() => {
+    if (isIosApp()) return
     try {
       if (window.localStorage.getItem(SUPPRESS_KEY)) return
     } catch {
