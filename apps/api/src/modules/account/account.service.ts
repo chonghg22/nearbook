@@ -92,9 +92,12 @@ export class AccountService {
   }
 
   /**
-   * Apple told us that this person ended the connection or deleted the Apple account, so nobody can sign in again
-   * and Apple requires the data to go (TN3194). An account opened after the event is left alone: Apple also sends
-   * this after our own deletion, when the same person may already have signed up again.
+   * Apple told us that this person ended the connection or deleted the Apple account. Apple requires the data to go
+   * after `consent-revoked` (TN3194), and after `account-deleted` nobody can sign in again.
+   *
+   * Only an account whose every Apple sign-in came before the event goes. A later sign-in means the person connected
+   * again, and notices can arrive late or after our own deletion. An equal time counts as later: seconds may be cut
+   * off, and a deletion cannot be undone while a kept account can still be deleted.
    */
   async deleteAfterAppleRevocation(sub: string, eventAt: number): Promise<void> {
     const deleted = await db.transaction(async (tx) => {
@@ -104,13 +107,23 @@ export class AccountService {
         .from(authIdentities)
         .where(and(
           eq(authIdentities.provider, APPLE_PROVIDER),
-          eq(authIdentities.providerUserId, sub),
-          // Compared in the database: created_at has no time zone and was written by its now().
-          sql`${authIdentities.createdAt} <= to_timestamp(${eventAt})::timestamp`
+          eq(authIdentities.providerUserId, sub)
         ))
         .for('update')
       if (!identity) return false
       await tx.select({ id: users.id }).from(users).where(eq(users.id, identity.userId)).for('update')
+      // A session row's created_at is the sign-in itself; refreshing never changes it. Compared in the database,
+      // because the column has no time zone and was written by its now().
+      const [later] = await tx
+        .select({ id: authSessions.id })
+        .from(authSessions)
+        .where(and(
+          eq(authSessions.userId, identity.userId),
+          eq(authSessions.provider, APPLE_PROVIDER),
+          sql`${authSessions.createdAt} >= to_timestamp(${eventAt})::timestamp`
+        ))
+        .limit(1)
+      if (later) return false
       const others = await tx
         .select({ id: authIdentities.id })
         .from(authIdentities)

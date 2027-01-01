@@ -109,6 +109,16 @@ export class AppPushService {
     })
   }
 
+  /**
+   * Ends what other sessions registered for this phone; the token itself is not stored.
+   * Someone who somehow knew a stranger's token could silence that phone, as `register` already allows. The token is
+   * 32 random bytes that we never show, and the phone registers again the next time its app is opened.
+   */
+  async release(auth: AuthUser, token: string) {
+    if (!auth.sessionId) throw new UnauthorizedException()
+    await db.delete(iosDevices).where(and(eq(iosDevices.token, token), ne(iosDevices.sessionId, auth.sessionId)))
+  }
+
   async unregister(auth: AuthUser) {
     if (auth.sessionId) await db.delete(iosDevices).where(eq(iosDevices.sessionId, auth.sessionId))
   }

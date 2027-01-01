@@ -53,8 +53,16 @@ const server = createServer(async (req, res) => {
   if (path === '/__reset' && req.method === 'POST') { state = { ...initialState(), ...JSON.parse(body || '{}') }; return send(state) }
   if (path === '/__state') return send(state)
   if (path === '/analytics/event' && req.method === 'POST') { state.events.push(JSON.parse(body)); return send({ ok: true }, 202) }
-  if (path === '/auth/refresh' && req.method === 'POST') return send({ error: 'session_expired' }, 401)
-  if (path === '/auth/logout' && req.method === 'POST') { res.statusCode = 204; res.end(); return }
+  if (path === '/auth/refresh' && req.method === 'POST') {
+    const { refreshToken } = JSON.parse(body)
+    if (!state.openSession || refreshToken !== state.openSession) return send({ error: 'session_expired' }, 401)
+    return send({ ...reviewSession('last-reader', 'kakao'), refreshToken })
+  }
+  if (path === '/auth/logout' && req.method === 'POST') {
+    if (state.logoutDown) return send({ error: 'unavailable' }, 503)
+    state.endedSessions = [...(state.endedSessions ?? []), JSON.parse(body).refreshToken]
+    res.statusCode = 204; res.end(); return
+  }
   if (path.startsWith('/auth/apple')) {
     if (!state.appleLogin) return send({ error: 'Not Found' }, 404)
     if (req.method === 'GET') return send({ enabled: true })
@@ -63,11 +71,17 @@ const server = createServer(async (req, res) => {
     if (sent.identityToken !== 'e2e-identity-token') return send({ error: 'login_failed' }, 401)
     return send(reviewSession('apple-reader', 'apple', sent.fullName ?? null))
   }
+  if (path === '/me/ios-device/release' && req.method === 'POST') {
+    if (identity(req) === 'anonymous') return send({ error: 'authentication_required' }, 401)
+    if (state.device?.token === JSON.parse(body).token && state.deviceOwner !== identity(req)) state.device = null
+    res.statusCode = 204; res.end(); return
+  }
   if (path === '/me/ios-device') {
     if (!state.iosPush) return send({ error: 'Not Found' }, 404)
     if (identity(req) === 'anonymous') return send({ error: 'authentication_required' }, 401)
     if (req.method === 'GET') return send({ registered: Boolean(state.device), coverage: state.coverage ?? 'shared' })
     state.device = req.method === 'PUT' ? JSON.parse(body) : null
+    state.deviceOwner = identity(req)
     state.deviceWrites = (state.deviceWrites ?? 0) + 1
     res.statusCode = 204; res.end(); return
   }

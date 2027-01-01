@@ -145,7 +145,31 @@ test('the alert setting follows what was changed in the device settings meanwhil
   await comeBackWith('denied')
   await expect(warning).toBeVisible()
   await expect(page.getByRole('button', { name: '앱 알림 켜기' })).toBeVisible()
+  expect((await state(page)).device).toBeNull()
   await comeBackWith('granted')
   await expect(page.getByRole('button', { name: '앱 알림 끄기' })).toBeVisible()
+  expect((await state(page)).device).toMatchObject({ token: 'ab'.repeat(32) })
+  await context.close()
+})
+
+test('signing in over another account ends its session and its alerts on this phone', async ({ browser }) => {
+  const { context, page } = await openApp(browser)
+  const last = 'p'.repeat(43)
+  await reset(page, { appleLogin: true, iosPush: true, logoutDown: true, openSession: last, device: { token: 'ab'.repeat(32), environment: 'production' }, deviceOwner: 'last-reader' })
+  await context.addInitScript(() => {
+    try { localStorage.setItem('fake-permission', 'granted'); localStorage.setItem('nearbook-ios-push', 'last-reader') } catch { /* 첫 빈 화면 */ }
+  })
+  await page.goto('/login?next=/me/notifications')
+  await context.addCookies([{ name: 'nb_rt', value: last, url: 'http://127.0.0.1:3100', httpOnly: true }])
+  await page.getByRole('button', { name: 'Apple로 로그인' }).click()
+  await expect(page.getByRole('button', { name: '앱 알림 켜기' })).toBeVisible()
+  // 앞 세션을 끝내지 못했어도 이 기기의 등록은 사라진다.
+  await expect.poll(async () => (await state(page)).device).toBeNull()
+  expect((await context.cookies()).find((cookie) => cookie.name === 'nb_out')?.value).toBe(last)
+
+  await reset(page, { appleLogin: true, iosPush: true })
+  await page.goto('/')
+  await expect.poll(async () => (await state(page)).endedSessions).toEqual([last])
+  await expect.poll(async () => (await context.cookies()).some((cookie) => cookie.name === 'nb_out')).toBe(false)
   await context.close()
 })

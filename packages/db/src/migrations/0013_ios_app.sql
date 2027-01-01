@@ -6,6 +6,10 @@
 -- user_id 열을 두지 않는다. 기기는 로그인 세션에, Apple 토큰은 로그인 연결에 묶여 함께 지워진다.
 -- ============================================================
 
+-- 외래 키를 만들 때 로그인 표 두 개를 잠깐 잠근다. 오래 열린 쓰기가 있으면 로그인이 함께 밀리므로
+-- 3초만 기다린다. 'lock timeout'으로 멈추면 아무 때나 처음부터 다시 실행한다.
+SET lock_timeout = '3s';
+
 -- 계정 삭제 때 Apple 연결을 끊기 위한 토큰. 암호문만 저장한다.
 CREATE TABLE IF NOT EXISTS nearbook.apple_refresh_tokens (
   identity_id integer PRIMARY KEY REFERENCES nearbook.auth_identities(id) ON DELETE CASCADE,
@@ -65,3 +69,5 @@ BEGIN
     END LOOP;
   END LOOP;
 END $$;
+
+RESET lock_timeout;

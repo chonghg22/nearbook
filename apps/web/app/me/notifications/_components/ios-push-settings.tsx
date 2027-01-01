@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
+import { createClient } from '@/lib/auth/client'
 import { askIosApp, hasIosBridge, IosBridgeError } from '@/lib/ios-bridge'
-import { getIosDevice, turnOffIosPush, turnOnIosPush, type IosDevice } from '@/lib/ios-push'
+import { getIosDevice, syncIosPush, turnOffIosPush, turnOnIosPush, type IosDevice } from '@/lib/ios-push'
 
 /** 서버가 실제로 확인하는 만큼만 약속한다. */
 const COVERAGE = {
@@ -27,11 +28,14 @@ export function IosPushSettings() {
       // 켜고 끄는 중에는 그 결과가 맞다.
       if (busy.current) return
       const turn = ++latest.current
-      const [found, state] = await Promise.all([getIosDevice(), askIosApp('push-status').catch(() => null)])
+      const user = (await createClient().auth.getUser()).data.user
+      // 권한이 바뀌었으면 등록을 먼저 맞추고 그 결과를 읽는다.
+      const state = user && (await syncIosPush(user.id))
+      const found = await getIosDevice()
       // 늦게 온 이전 답은 버린다.
       if (turn !== latest.current) return
       if (state) setDenied(state.permission === 'denied')
-      // 기기 설정에서 권한을 끈 뒤에는 서버에 등록이 남아 있어도 꺼진 것으로 보인다.
+      // 해제 요청이 실패해 서버에 등록이 남아 있어도 권한이 없으면 꺼진 것이다.
       if (found) setDevice({ ...found, registered: found.registered && state?.permission === 'granted' })
     }
     // 기기 설정에서 알림을 바꾸고 돌아오면 다시 묻는다.

@@ -38,8 +38,8 @@ export interface AppleIdentity {
 export interface AppleAccountEvent {
   type: string
   sub: string
-  /** Seconds since the epoch. */
-  at: number
+  /** Seconds since the epoch, or null when Apple did not say. */
+  at: number | null
 }
 
 /** `rejected`: the credential is unusable. `unavailable`: Apple, the network or our own settings failed. */
@@ -103,19 +103,19 @@ export class AppleAuthClient {
 
   /** Server-to-server notice. `events` is a JSON string inside the signed token; an object is accepted too. */
   async verifyNotification(token: string): Promise<AppleAccountEvent> {
-    const claims = await this.verify(token)
+    const claims = await this.verify(token, true)
     try {
       const event = (typeof claims.events === 'string' ? JSON.parse(claims.events) : claims.events) as Record<string, unknown>
-      const time = Number(event.event_time ?? claims.iat)
-      if (typeof event.type !== 'string' || typeof event.sub !== 'string' || !event.sub || !Number.isFinite(time)) throw new Error()
+      if (typeof event.type !== 'string' || typeof event.sub !== 'string' || !event.sub) throw new Error()
+      const time = Number(event.event_time ?? NaN)
       // The documented example is in seconds; milliseconds are recognised by size.
-      return { type: event.type, sub: event.sub, at: time > 1e11 ? time / 1000 : time }
+      return { type: event.type, sub: event.sub, at: time > 0 ? (time > 1e11 ? time / 1000 : time) : null }
     } catch {
       throw new AppleAuthError('rejected')
     }
   }
 
-  private async verify(token: string): Promise<Record<string, unknown>> {
+  private async verify(token: string, notice = false): Promise<Record<string, unknown>> {
     const { clientId } = this.required()
     let header: { kid?: unknown; alg?: unknown }
     try {
@@ -124,6 +124,8 @@ export class AppleAuthClient {
       throw new AppleAuthError('rejected')
     }
     const key = typeof header?.kid === 'string' ? await this.signingKey(header.kid) : undefined
+    // Signed with a key we may not ask for yet. A person can sign in again, but a refused notice may never come back.
+    if (!key && notice && typeof header?.kid === 'string' && Date.now() - this.keysFetchedAt < KEYS_RETRY_MS) throw new AppleAuthError('unavailable')
     // The algorithm comes from Apple's published key, never from the token alone.
     if (!key || key.alg !== header.alg || !['RS256', 'ES256'].includes(key.alg)) throw new AppleAuthError('rejected')
     try {

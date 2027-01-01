@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { openReviewSession } from '@/lib/auth/api'
+import { endSessions } from '@/lib/auth/end-session'
 import { publicOrigin } from '@/lib/auth/origin'
-import { LEGACY_COOKIE, writeSessionCookies } from '@/lib/auth/session-cookies'
+import { LEGACY_COOKIE, REFRESH_COOKIE, writeSessionCookies } from '@/lib/auth/session-cookies'
 
 const reply = (body: object, status: number) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
@@ -38,8 +39,12 @@ export async function POST(request: Request) {
   }
 
   const response = reply({ ok: true }, 200)
-  writeSessionCookies(response.cookies, result.session, origin.startsWith('https:'))
-  for (const legacy of (await cookies()).getAll().filter((cookie) => LEGACY_COOKIE.test(cookie.name)))
+  const secure = origin.startsWith('https:')
+  const store = await cookies()
+  writeSessionCookies(response.cookies, result.session, secure)
+  // The session this browser had before would otherwise stay open, with its phone registered for alerts.
+  await endSessions(store, response.cookies, store.get(REFRESH_COOKIE)?.value, { secure, timeoutMs: 3_000 })
+  for (const legacy of store.getAll().filter((cookie) => LEGACY_COOKIE.test(cookie.name)))
     response.cookies.set(legacy.name, '', { path: '/', maxAge: 0 })
   return response
 }

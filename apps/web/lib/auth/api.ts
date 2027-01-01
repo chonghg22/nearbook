@@ -97,17 +97,19 @@ export function refreshSession(refreshToken: string) {
   return post('/auth/refresh', { refreshToken })
 }
 
-export async function revokeSession(refreshToken: string) {
+/** False when the server may still hold the session, so the caller has to try again later. */
+export async function revokeSession(refreshToken: string, timeoutMs = TIMEOUT_MS): Promise<boolean> {
   try {
-    await fetch(`${apiBase()}/auth/logout`, {
+    const response = await fetch(`${apiBase()}/auth/logout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     })
+    return response.ok
   } catch {
-    /* Cookies are cleared regardless; the server session then expires on its own. */
+    return false
   }
 }
 

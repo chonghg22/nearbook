@@ -313,7 +313,51 @@ suite('iOS app on isolated PostgreSQL', () => {
       await http().post('/webhooks/apple').send({ payload: await providers.token({}) }).expect(400)
       await http().post('/webhooks/apple').send({ payload: 'x' }).expect(400)
       await http().post('/webhooks/apple').send({}).expect(400)
+      await http().post('/webhooks/apple').send({ payload: { a: 1 } }).expect(400)
       await http().get('/auth/me').set(...bearer(mine)).expect(200)
+    })
+
+    it('keeps an account that signed in with Apple again at or after the event, but not one that only stayed signed in', async () => {
+      const at = Math.floor(Date.now() / 1000) - 600
+      const openedEarlier = () => rows(`UPDATE nearbook.auth_sessions SET created_at = now() - interval '1 hour';
+        UPDATE nearbook.auth_identities SET created_at = now() - interval '1 hour'`)
+      await appleSession('apple-1')
+      const idle = await appleSession('apple-2')
+      await openedEarlier()
+      const again = await appleSession('apple-1')
+      await http().post('/auth/refresh').send({ refreshToken: idle.refreshToken }).expect(200)
+      for (const sub of ['apple-1', 'apple-2']) expect((await notice('consent-revoked', sub, at)).status).toBe(200)
+      await http().get('/auth/me').set(...bearer(again)).expect(200)
+      await http().get('/auth/me').set(...bearer(idle)).expect(401)
+
+      // Signing out afterwards does not undo that sign-in.
+      await http().post('/auth/logout').send({ refreshToken: again.refreshToken }).expect(204)
+      await notice('consent-revoked', 'apple-1', at)
+      expect(await count('users')).toBe(1)
+      // The same second counts as later; one second more does not.
+      await rows(`UPDATE nearbook.auth_sessions SET created_at = to_timestamp(${at})::timestamp`)
+      await notice('consent-revoked', 'apple-1', at)
+      expect(await count('users')).toBe(1)
+      await notice('consent-revoked', 'apple-1', at + 1)
+      expect(await count('users')).toBe(0)
+    })
+
+    it('keeps the account when the notice does not say when it happened', async () => {
+      await appleSession('apple-1')
+      const events = JSON.stringify({ type: 'consent-revoked', sub: 'apple-1' })
+      await http().post('/webhooks/apple').send({ payload: await providers.token({ events }) }).expect(200)
+      expect(await count('users')).toBe(1)
+      expect(logs.join()).toContain('no event time')
+      expect(logs.join()).not.toContain('apple-1')
+    })
+
+    it('reads a notice that has other fields too, and asks for it again when the signing key is still unknown', async () => {
+      await appleSession('apple-1')
+      const event = { events: JSON.stringify({ type: 'consent-revoked', sub: 'apple-1', event_time: Date.now() / 1000 }) }
+      await http().post('/webhooks/apple').send({ payload: await providers.token(event, { kid: 'brand-new' }) }).expect(503)
+      expect(await count('users')).toBe(1)
+      await http().post('/webhooks/apple').send({ payload: await providers.token(event), version: 2 }).expect(200)
+      expect(await count('users')).toBe(0)
     })
   })
 
@@ -498,6 +542,40 @@ suite('iOS app on isolated PostgreSQL', () => {
       await digest(5)
       expect(pushes).toHaveLength(2)
       expect(logs.join()).not.toMatch(/01010101/)
+    })
+
+    describe('another account on the same phone', () => {
+      it('gets no alert of the last account once the login ends that session; the last account stays signed in elsewhere', async () => {
+        const first = await reader('1', ['a'])
+        const pad = await app.get(SessionService).signIn('kakao', '1', '독자1')
+        await http().put('/me/ios-device').set(...bearer(pad)).send({ token: TOKEN_B, environment: 'production' }).expect(204)
+        const second = await app.get(SessionService).signIn('kakao', '2', '독자2')
+        // What every web login route does with the cookie the browser still had.
+        await http().post('/auth/logout').send({ refreshToken: first.session.refreshToken }).expect(204)
+        await http().delete('/me/ios-device').set(...bearer(second)).expect(204)
+        await digest()
+        await digest(5)
+        expect(pushes.map(({ token }) => token)).toEqual([TOKEN_B])
+        await http().post('/auth/refresh').send({ refreshToken: pad.refreshToken }).expect(200)
+      })
+
+      it('gets no alert of the last account when its logout never arrived', async () => {
+        const first = await reader('1', ['a'])
+        const second = await app.get(SessionService).signIn('kakao', '2', '독자2')
+        const release = (token: string) => http().post('/me/ios-device/release').set(...bearer(second)).send({ token })
+        await http().post('/me/ios-device/release').send({ token: first.token }).expect(401)
+        await release('not-a-token').expect(400)
+        await release(TOKEN_B).expect(204)
+        expect(await count('ios_devices')).toBe(1)
+        await release(first.token).expect(204)
+        await digest(5)
+        expect(pushes).toEqual([])
+        // Only the phone was let go. Its own registration is never touched by this.
+        await http().post('/auth/refresh').send({ refreshToken: first.session.refreshToken }).expect(200)
+        await http().put('/me/ios-device').set(...bearer(second)).send({ token: first.token, environment: 'production' }).expect(204)
+        await release(first.token).expect(204)
+        expect(await count('ios_devices')).toBe(1)
+      })
     })
 
     it('sends nothing to ended sessions and forgets their phones', async () => {

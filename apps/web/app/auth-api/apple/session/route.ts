@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { openAppleSession } from '@/lib/auth/api'
 import { APPLE_NONCE_COOKIE, APPLE_NONCE_PATH } from '@/lib/auth/apple-nonce'
+import { endSessions } from '@/lib/auth/end-session'
 import { publicOrigin } from '@/lib/auth/origin'
-import { LEGACY_COOKIE, writeSessionCookies } from '@/lib/auth/session-cookies'
+import { LEGACY_COOKIE, REFRESH_COOKIE, writeSessionCookies } from '@/lib/auth/session-cookies'
 
 const text = (value: unknown, max: number) => (typeof value === 'string' && value && value.length <= max ? value : null)
 
@@ -44,7 +45,10 @@ export async function POST(request: Request) {
   }
 
   const response = reply({ ok: true }, 200)
-  writeSessionCookies(response.cookies, result.session, origin.startsWith('https:'))
+  const secure = origin.startsWith('https:')
+  writeSessionCookies(response.cookies, result.session, secure)
+  // The session this browser had before would otherwise stay open, with its phone registered for alerts.
+  await endSessions(store, response.cookies, store.get(REFRESH_COOKIE)?.value, { secure, timeoutMs: 3_000 })
   for (const legacy of store.getAll().filter((cookie) => LEGACY_COOKIE.test(cookie.name)))
     response.cookies.set(legacy.name, '', { path: '/', maxAge: 0 })
   return response

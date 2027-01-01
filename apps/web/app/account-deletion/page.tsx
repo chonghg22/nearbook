@@ -119,8 +119,8 @@ export default function AccountDeletionPage() {
         <section id="kakao">
           <h2 className="text-lg font-semibold text-gray-900">5. 카카오·Apple 연결 끊기</h2>
           <p className="mt-2">
-            계정을 삭제하면 카카오나 Apple에 연결 끊기를 요청합니다. 바로 처리되지 않으면 최대 7일 동안 다시 요청하며, 그동안만 요청에 필요한
-            회원 식별자를 따로 보관합니다. 그 뒤에도 연결된 서비스 목록에 우리동네책이 남아 있으면 아래에서 직접 끊어 주세요.
+            계정을 삭제하면 카카오나 Apple에 연결 끊기를 요청합니다. 바로 처리되지 않으면 약 7일 동안 다시 요청합니다. 이때 요청에 필요한
+            카카오 회원 식별자 또는 Apple 사용자 식별자와 암호화한 Apple 토큰을 따로 보관하며, 처리되거나 7일이 지난 뒤 삭제합니다. 그 뒤에도 연결된 서비스 목록에 우리동네책이 남아 있으면 아래에서 직접 끊어 주세요.
           </p>
           <p className="mt-2 font-medium text-gray-900">
             카카오톡 설정 → 카카오계정 → 연결된 서비스 관리 → 외부 서비스 → 우리동네책 → 연결 끊기
@@ -129,7 +129,7 @@ export default function AccountDeletionPage() {
             iPhone·iPad 설정 → 내 이름 → 로그인 및 보안 → Apple로 로그인 → 우리동네책 → 삭제
           </p>
           <p className="mt-2">
-            메뉴 이름은 버전에 따라 다를 수 있습니다. 카카오에서 연결만 끊으면 우리동네책 계정은 삭제되지 않습니다. Apple에서 연결을 끊으면 Apple이 알려 온 뒤 우리동네책 계정도 삭제됩니다.
+            메뉴 이름은 버전에 따라 다를 수 있습니다. 카카오에서 연결만 끊으면 우리동네책 계정은 삭제되지 않습니다. Apple에서 연결을 끊으면 Apple이 알려 온 뒤 우리동네책 계정도 삭제됩니다. 그 전에 다시 Apple로 로그인하면 계정은 남습니다.
           </p>
         </section>
 
