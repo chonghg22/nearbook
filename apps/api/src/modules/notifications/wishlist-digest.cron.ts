@@ -20,6 +20,7 @@ import { NotificationsService } from './notifications.service'
 import { ResendClient } from './resend.client'
 import { renderWishlistDigestEmail, WishlistDigestHit } from './templates/wishlist-digest'
 import { PushService } from './push.service'
+import { AppPushService, type AppPushHit } from './app-push.service'
 
 interface Candidate extends WishlistDigestHit {
   userId: number
@@ -55,6 +56,7 @@ export class WishlistDigestCron {
     private readonly resend: ResendClient,
     private readonly notify: NotifyService,
     private readonly pushService: PushService,
+    private readonly appPush: AppPushService,
   ) {}
 
   @Cron('0 4 * * *', { timeZone: 'Asia/Seoul' })
@@ -106,6 +108,7 @@ export class WishlistDigestCron {
 
     const daily = await this.runForFrequency('daily', { lookbackDays: 1 }, state)
     const weekly = await this.runForFrequency('weekly', { lookbackDays: 7, onlyDow: kstDayOfWeek }, state)
+    const app = await this.runForAppReaders(kstDayOfWeek === 1, state)
     await this.warnIfIncomplete(state)
 
     return {
@@ -113,6 +116,7 @@ export class WishlistDigestCron {
       skipped: false,
       daily,
       weekly,
+      ...(app && { app }),
       source,
       failedBooks: state.failedBooks,
       uncheckedBooks: state.uncheckedBooks,
@@ -215,6 +219,8 @@ export class WishlistDigestCron {
         } catch {
           this.logger.warn('wishlist digest push failed for one user')
         }
+        if (this.appPush.enabled)
+          await this.appPush.notify(userId, hits, frequency === 'weekly' ? 14 : 7).catch((error: unknown) => this.appPush.warn(error))
 
         if (result.ok) {
           sentUsers += 1
@@ -241,6 +247,51 @@ export class WishlistDigestCron {
     this.logger.log(`wishlist digest ${frequency}: users=${grouped.size}, hits=${candidates.length}, sent=${sentUsers}, failed=${failedUsers}`)
 
     return { users: grouped.size, hits: candidates.length, sentUsers, failedUsers }
+  }
+
+  /**
+   * Readers with the iOS app whom mail does not reach, usually because their account has no address.
+   * They share every answer this run already has. Further lookups happen only within IOS_PUSH_DAILY_LOOKUPS,
+   * this run's 300 books and the daily provider budget. Without APNs settings nothing is even read.
+   */
+  private async runForAppReaders(monday: boolean, state: RunState) {
+    if (!this.appPush.enabled) return null
+    try {
+      await this.appPush.removeEndedDevices()
+      const books = await this.appPush.waitingBooks(monday)
+      const known = ({ isbn, libraryId }: { isbn: string; libraryId: number }) => state.answers.has(`${isbn}:${libraryId}`)
+      const shared = books.filter(known)
+      const extra = books.filter((book) => !known(book))
+        .slice(0, Math.max(0, Math.min(this.appPush.lookupLimit, this.maxCandidates - state.answers.size)))
+
+      const hits = new Map<number, AppPushHit[]>()
+      const checked: typeof books = []
+      for (const book of [...shared, ...extra]) {
+        // A lookup the quota refused never happened: the book keeps its place for tomorrow.
+        const available = state.answers.get(`${book.isbn}:${book.libraryId}`) === 'available' ||
+          (!known(book) && await this.isAvailable(book.isbn, book.libraryId, state))
+        if (known(book)) checked.push(book)
+        if (!available) continue
+        for (const { userId, title } of book.readers)
+          hits.set(userId, [...(hits.get(userId) ?? []), { isbn: book.isbn, title, libraryId: book.libraryId, libraryName: book.libraryName }])
+      }
+      await this.appPush.markChecked(checked)
+
+      let sentUsers = 0
+      for (const [userId, found] of hits) {
+        // waitingBooks already left out what this reader heard about in the last 7 or 14 days.
+        const result = await this.appPush.notify(userId, found, 7).catch((error: unknown) => this.appPush.warn(error))
+        if (result === 'sent') sentUsers += 1
+      }
+      this.logger.log(`wishlist digest app: waiting=${books.length}, shared=${shared.length}, looked=${extra.length}, sent=${sentUsers}`)
+      return { waitingBooks: books.length, sharedBooks: shared.length, extraLookups: extra.length, sentUsers }
+    } catch (error) {
+      // Mail has already gone out; the app part must not turn the run into a failure.
+      this.appPush.warn(error)
+      return null
+    } finally {
+      this.appPush.finish()
+    }
   }
 
   private async collectCandidates(
@@ -302,6 +353,7 @@ export class WishlistDigestCron {
             eq(notificationLogs.isbn, item.isbn),
             eq(notificationLogs.libraryId, library.libraryId),
             eq(notificationLogs.status, 'sent'),
+            eq(notificationLogs.type, 'wishlist_available'),
             sql`${notificationLogs.sentAt} > now() - (${reNotifyWindowDays} || ' days')::interval`,
           ))
           .limit(1)
