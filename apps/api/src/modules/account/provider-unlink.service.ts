@@ -56,11 +56,17 @@ export class ProviderUnlinkService {
 
   @Cron('17 * * * *')
   async retry() {
-    if (!this.kakao.canUnlink && !this.apple.enabled) return
-    await this.run(await db.select().from(providerUnlinkJobs)
-      .where(lte(providerUnlinkJobs.nextAttemptAt, new Date()))
-      .orderBy(asc(providerUnlinkJobs.nextAttemptAt))
-      .limit(BATCH))
+    try {
+      // Also while a provider is switched off: what is left must still go after seven days.
+      await this.run(await db.select().from(providerUnlinkJobs)
+        .where(lte(providerUnlinkJobs.nextAttemptAt, new Date()))
+        .orderBy(asc(providerUnlinkJobs.nextAttemptAt))
+        .limit(BATCH))
+    } catch (error) {
+      // 42P01: the iOS migration has not been applied yet.
+      const code = (error as { code?: unknown })?.code
+      if (code !== '42P01') this.logger.error(`provider unlink retry stopped: code=${String(code ?? 'unknown')}`)
+    }
   }
 
   private async run(jobs: (typeof providerUnlinkJobs.$inferSelect)[]) {

@@ -1,3 +1,4 @@
+import { forgetIosPush } from './ios-push'
 import { LOCATION_STORAGE_KEY } from './location-state'
 import { forgetSearchLibraries } from './search-library'
 
@@ -5,9 +6,9 @@ import { forgetSearchLibraries } from './search-library'
 // Keep in step with OWNED_TABLES in apps/api/src/modules/account/account.service.ts
 // and with forgetDeletedAccountOnThisDevice below.
 export const DELETED_ITEMS = [
-  '회원 정보(닉네임, 이메일이 있으면 이메일)와 카카오 로그인 연결 정보',
+  '회원 정보(닉네임, 이메일이 있으면 이메일)와 카카오·Apple 로그인 연결 정보',
   '위시리스트와 메모, 내 도서관',
-  '알림 설정, 알림 발송 기록, 푸시 알림 구독',
+  '알림 설정, 알림 발송 기록, 푸시 알림 구독과 앱 기기 토큰',
   '계정과 연결된 이용 기록(검색, 본 책 등)',
   '계정과 연결된 오류신고·건의 내용',
   '모든 기기의 로그인 상태',
@@ -22,6 +23,7 @@ const SESSION_ID_KEYS = ['nearbook-session-id', 'nearbook-session-started-at', '
 export async function forgetDeletedAccountOnThisDevice() {
   // My library may have been chosen before signing in, so logging out keeps it; deleting the account does not.
   forgetSearchLibraries()
+  forgetIosPush()
   try {
     window.localStorage.removeItem(LOCATION_STORAGE_KEY)
     for (const key of LOCAL_ID_KEYS) window.localStorage.removeItem(key)

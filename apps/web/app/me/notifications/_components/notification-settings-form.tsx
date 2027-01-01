@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react'
 import { authenticatedApiFetch as apiFetch } from '@/lib/api-client'
 import { urlBase64ToUint8Array } from '@/lib/push'
+import { useIosApp } from '@/lib/use-ios-app'
+import { IosPushSettings } from './ios-push-settings'
 
 interface Props {
   emailOnAvailable: boolean
@@ -27,6 +29,7 @@ export function NotificationSettingsForm({
   softBounceCount: initialSoftBounceCount,
   lastBounceReason,
 }: Props) {
+  const iosApp = useIosApp()
   const [enabled, setEnabled] = useState(initialEnabled)
   const [status, setStatus] = useState(initialStatus)
   const [frequency, setFrequency] = useState(initialFrequency)
@@ -240,6 +243,7 @@ export function NotificationSettingsForm({
         <p>중복 방지: 같은 책·도서관 조합은 7일 내 재발송하지 않습니다.</p>
       </div>
 
+      {iosApp ? <IosPushSettings /> : (
       <div className="mt-6 rounded-xl border p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
@@ -269,6 +273,7 @@ export function NotificationSettingsForm({
           </button>
         </div>
       </div>
+      )}
 
       {enabled && (
         <div className="mt-6 rounded-xl border p-4">

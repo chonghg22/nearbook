@@ -98,6 +98,7 @@ export class KakaoOAuthClient {
 
   /** Ends our app's connection to this Kakao account. Succeeds when there is none left. */
   async unlink(providerUserId: string): Promise<void> {
+    if (!this.canUnlink) throw new Error('not-configured')
     const response = await fetch(UNLINK_URL, {
       method: 'POST',
       headers: {

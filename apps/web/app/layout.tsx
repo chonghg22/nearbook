@@ -7,6 +7,7 @@ import { EmailStatusBannerGate } from '@/components/banner/email-status-banner-g
 import { LocationProvider } from '@/lib/use-location-context'
 import { RegisterSW } from '@/components/pwa/register-sw'
 import { InstallPrompt } from '@/components/pwa/install-prompt'
+import { IosPushSync } from '@/components/pwa/ios-push-sync'
 import { PwaRouteTracker } from '@/components/pwa/pwa-route-tracker'
 import { isProductionDeployment } from '@/lib/seo/deployment-environment'
 import { getSiteOrigin } from '@/lib/seo/site-url'
@@ -88,6 +89,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="antialiased min-h-screen bg-canvas flex flex-col">
         <RegisterSW />
         <PwaRouteTracker />
+        <IosPushSync />
         <LocationProvider>
           <SiteHeader />
           <EmailStatusBannerGate />

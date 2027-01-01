@@ -71,8 +71,8 @@ export default function AccountDeletionPage() {
         <section>
           <h2 className="text-lg font-semibold text-gray-900">1. 직접 삭제하기</h2>
           <ol className="mt-2 list-decimal space-y-1 pl-5">
-            <li>앱이나 웹사이트에서 카카오로 로그인합니다.</li>
-            <li>오른쪽 위 내 계정 단추를 눌러 &lsquo;계정 삭제&rsquo;를 고릅니다.</li>
+            <li>앱이나 웹사이트에서 로그인합니다. iOS 앱에서 Apple로 가입했다면 iOS 앱에서 로그인해 주세요.</li>
+            <li>오른쪽 위 내 계정 단추를 눌러 &lsquo;계정 삭제&rsquo;를 고릅니다. iOS 앱에서는 &lsquo;내 정보&rsquo; 탭에 있습니다.</li>
             <li>삭제되는 내용을 확인하고 &lsquo;계정 삭제&rsquo;를 누르면 바로 삭제됩니다.</li>
           </ol>
           <Link
@@ -89,7 +89,7 @@ export default function AccountDeletionPage() {
           <h2 className="text-lg font-semibold text-gray-900">2. 로그인할 수 없을 때</h2>
           <p className="mt-2">
             <a href={mailto} className="break-all text-primary-700 hover:underline">{CONTACT_EMAIL}</a>로 계정 삭제를 요청해 주세요.
-            앱을 다시 설치하지 않아도 됩니다. 계정을 찾을 수 있도록 카카오 닉네임과 저장한 책이나 도서관을 적어 주세요.
+            앱을 다시 설치하지 않아도 됩니다. 계정을 찾을 수 있도록 로그인 방법과 닉네임, 저장한 책이나 도서관을 적어 주세요.
             비밀번호는 보내지 마세요.
           </p>
         </section>
@@ -100,7 +100,7 @@ export default function AccountDeletionPage() {
             {DELETED_ITEMS.map((item) => <li key={item}>{item}</li>)}
           </ul>
           <p className="mt-2">
-            삭제한 정보는 되돌릴 수 없습니다. 같은 카카오 계정으로 다시 로그인하면 빈 새 계정이 만들어집니다.
+            삭제한 정보는 되돌릴 수 없습니다. 같은 계정으로 다시 로그인하면 빈 새 계정이 만들어집니다.
           </p>
         </section>
 
@@ -117,16 +117,19 @@ export default function AccountDeletionPage() {
         </section>
 
         <section id="kakao">
-          <h2 className="text-lg font-semibold text-gray-900">5. 카카오 연결 끊기</h2>
+          <h2 className="text-lg font-semibold text-gray-900">5. 카카오·Apple 연결 끊기</h2>
           <p className="mt-2">
-            우리동네책이 저장한 카카오 연결 정보는 계정과 함께 삭제됩니다. 다만 카카오 쪽의 &lsquo;연결된 서비스&rsquo; 목록에는
-            남으므로 카카오톡에서 직접 끊어 주세요.
+            계정을 삭제하면 카카오나 Apple에 연결 끊기를 요청합니다. 바로 처리되지 않으면 최대 7일 동안 다시 요청하며, 그동안만 요청에 필요한
+            회원 식별자를 따로 보관합니다. 그 뒤에도 연결된 서비스 목록에 우리동네책이 남아 있으면 아래에서 직접 끊어 주세요.
           </p>
           <p className="mt-2 font-medium text-gray-900">
             카카오톡 설정 → 카카오계정 → 연결된 서비스 관리 → 외부 서비스 → 우리동네책 → 연결 끊기
           </p>
+          <p className="mt-2 font-medium text-gray-900">
+            iPhone 설정 → 내 이름 → 로그인 및 보안 → Apple로 로그인 → 우리동네책 → 삭제
+          </p>
           <p className="mt-2">
-            메뉴 이름은 카카오톡 버전에 따라 다를 수 있습니다. 카카오에서 연결만 끊으면 우리동네책 계정은 삭제되지 않습니다.
+            메뉴 이름은 버전에 따라 다를 수 있습니다. 카카오에서 연결만 끊으면 우리동네책 계정은 삭제되지 않습니다. Apple에서 연결을 끊으면 Apple이 알려 온 뒤 우리동네책 계정도 삭제됩니다.
           </p>
         </section>
 
