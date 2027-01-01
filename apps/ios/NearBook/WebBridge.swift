@@ -53,6 +53,12 @@ final class WebBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     private func signInWithApple(nonce: String, window: UIWindow?) async throws -> [String: String] {
+        #if DEBUG
+        // 시뮬레이터에는 Apple 계정이 없다. 웹의 가짜 API(`apps/web/e2e/server.mjs`)만 받아 주는 값이다.
+        if ProcessInfo.processInfo.environment["NEARBOOK_FAKE_APPLE"] == "1" {
+            return ["identityToken": "e2e-identity-token", "authorizationCode": "e2e-code", "fullName": "홍길동"]
+        }
+        #endif
         guard appleSignIn == nil, let window else { throw Failure.failed }
         let attempt = AppleSignIn(window: window)
         appleSignIn = attempt

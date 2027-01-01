@@ -98,7 +98,7 @@ App Privacy 답안은 [`app-store.md` 4절](store/ios/app-store.md#4-개인정�
 ## 7. 웹·API에서 바꿀 것 (PR #84와 별도 작업)
 
 - Apple 로그인, 계정 삭제 때 Apple 토큰 취소와 카카오 연결 끊기, 찜한 책 알림 발송
-- 앱이면 웹 머리글·바닥글·설치 안내를 빼고 통계를 끄기. 그 뒤 `WebPageScript.swift`를 지운다
+- 앱이면 웹 머리글·바닥글·설치 안내를 빼고 통계를 끄기. 그 뒤 `WebPageScript.swift`의 숨기기는 지워도 되고, `/scan` 가로채기는 남긴다
 - 개인정보처리방침에 iOS 앱, Apple 로그인, 알림 토큰 추가
 - 나중: `apple-app-site-association`(팀 ID가 나온 뒤), 웹 본문의 어두운 모드
 - 실제 기기에서 "카카오톡으로 로그인"이 안 되면: 카카오 SDK 로그인을 세션으로 바꾸는 주소

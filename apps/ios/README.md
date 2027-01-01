@@ -49,3 +49,5 @@ xcodebuild test -project NearBook.xcodeproj -scheme NearBook -destination 'id=<�
 - `NEARBOOK_OFFLINE=1`: 연결이 끊긴 것으로 본다. 시뮬레이터는 Mac의 연결을 그대로 쓰기 때문이다.
 
 화면 모음은 `TEST_RUNNER_NEARBOOK_GALLERY=1 xcodebuild test … -only-testing:NearBookUITests/GalleryTests`로 찍는다. 기본 주소가 운영 웹이므로 필요할 때만 돌린다.
+
+웹의 앱 모드, Apple 단추, 앱 알림 화면까지 이어 보려면 그 화면이 든 웹을 3100번에, `apps/web/e2e/server.mjs`를 4101번에 띄운다. 그다음 시뮬레이터에서 앱을 지우고 `TEST_RUNNER_NEARBOOK_APP_MODE=1 xcodebuild test … -only-testing:NearBookUITests/AppModeTests`를 돌린다. 이 시험은 디버그 빌드에만 있는 `NEARBOOK_FAKE_APPLE=1`로 Apple 창 대신 가짜 서버용 값을 돌려준다.
