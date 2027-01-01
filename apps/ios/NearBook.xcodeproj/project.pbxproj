@@ -1,0 +1,410 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXContainerItemProxy section */
+		CC783452507DE1BB91E5EF60 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3A2FCAB67E512171F4534997;
+			remoteInfo = NearBook;
+		};
+		C67374C338CE710050F5015F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3A2FCAB67E512171F4534997;
+			remoteInfo = NearBook;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1B0B1288ACBA7B618AD84140 /* NearBook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NearBook.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7B176123BD99DC87D600572D /* NearBookTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NearBookTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		2C33FF4CC9011BCC8F84757E /* NearBookUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NearBookUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		D517B2729E14EEE23A5CFABB /* Exceptions for "NearBook" folder in "NearBook" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 3A2FCAB67E512171F4534997 /* NearBook */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		E5F90DDF9ABA788AB856D8E4 /* NearBook */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				D517B2729E14EEE23A5CFABB /* Exceptions for "NearBook" folder in "NearBook" target */,
+			);
+			path = NearBook;
+			sourceTree = "<group>";
+		};
+		280BCFAB905E7C4BFEFB99D5 /* NearBookTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = NearBookTests;
+			sourceTree = "<group>";
+		};
+		2EF888720B1B4F6498DD9DA3 /* NearBookUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = NearBookUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXGroup section */
+		FAD58DE7366495DB4650CFEF = {
+			isa = PBXGroup;
+			children = (
+				E5F90DDF9ABA788AB856D8E4 /* NearBook */,
+				280BCFAB905E7C4BFEFB99D5 /* NearBookTests */,
+				2EF888720B1B4F6498DD9DA3 /* NearBookUITests */,
+				86024CAD1E83101D97359D73 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		86024CAD1E83101D97359D73 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1B0B1288ACBA7B618AD84140 /* NearBook.app */,
+				7B176123BD99DC87D600572D /* NearBookTests.xctest */,
+				2C33FF4CC9011BCC8F84757E /* NearBookUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		3A2FCAB67E512171F4534997 /* NearBook */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 287E99B5748502A25D90CC2C /* Build configuration list for PBXNativeTarget "NearBook" */;
+			buildPhases = (
+				C6799950A46BB6FF6A152FB4 /* Sources */,
+				C06834FB285C8EF820F41472 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E5F90DDF9ABA788AB856D8E4 /* NearBook */,
+			);
+			name = NearBook;
+			productName = NearBook;
+			productReference = 1B0B1288ACBA7B618AD84140 /* NearBook.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F419AC46697C76F20C3A6CE9 /* NearBookTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6879A287805464366E7E0766 /* Build configuration list for PBXNativeTarget "NearBookTests" */;
+			buildPhases = (
+				D8D427AEC8390F6CA31796BB /* Sources */,
+				A4C4604E00C2B6BA02EB435F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A6F6A9A9D6C835FF7718CAD6 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				280BCFAB905E7C4BFEFB99D5 /* NearBookTests */,
+			);
+			name = NearBookTests;
+			productName = NearBookTests;
+			productReference = 7B176123BD99DC87D600572D /* NearBookTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		550CC7DEC7AA14FB82024DE4 /* NearBookUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1FD93D07EC043EF9B7B09ECE /* Build configuration list for PBXNativeTarget "NearBookUITests" */;
+			buildPhases = (
+				541BA6E9CBC51883F74BADC8 /* Sources */,
+				1ADCC6BF81608A4324DB52FD /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B3E4E706971E53A2ABFD8958 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				2EF888720B1B4F6498DD9DA3 /* NearBookUITests */,
+			);
+			name = NearBookUITests;
+			productName = NearBookUITests;
+			productReference = 2C33FF4CC9011BCC8F84757E /* NearBookUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2630;
+				LastUpgradeCheck = 2630;
+				TargetAttributes = {
+					F419AC46697C76F20C3A6CE9 = {
+						TestTargetID = 3A2FCAB67E512171F4534997;
+					};
+					550CC7DEC7AA14FB82024DE4 = {
+						TestTargetID = 3A2FCAB67E512171F4534997;
+					};
+				};
+			};
+			buildConfigurationList = 927FED1AB2217D3B3EC771F8 /* Build configuration list for PBXProject "NearBook" */;
+			developmentRegion = ko;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ko,
+				Base,
+			);
+			mainGroup = FAD58DE7366495DB4650CFEF;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 86024CAD1E83101D97359D73 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				3A2FCAB67E512171F4534997 /* NearBook */,
+				F419AC46697C76F20C3A6CE9 /* NearBookTests */,
+				550CC7DEC7AA14FB82024DE4 /* NearBookUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C06834FB285C8EF820F41472 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A4C4604E00C2B6BA02EB435F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1ADCC6BF81608A4324DB52FD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C6799950A46BB6FF6A152FB4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D8D427AEC8390F6CA31796BB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		541BA6E9CBC51883F74BADC8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A6F6A9A9D6C835FF7718CAD6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3A2FCAB67E512171F4534997 /* NearBook */;
+			targetProxy = CC783452507DE1BB91E5EF60 /* PBXContainerItemProxy */;
+		};
+		B3E4E706971E53A2ABFD8958 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3A2FCAB67E512171F4534997 /* NearBook */;
+			targetProxy = C67374C338CE710050F5015F /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		59233E4D684FB5A1A72525B8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8D5ED1041709BB7FC1DE2B10 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		181070D57CBAC3C4F22D170E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NearBook/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.nearbook.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		9EA8F09A07919817DD0CD3BB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NearBook/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.nearbook.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		CC8301BBF2B1EAA3B0F3480E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nearbook.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NearBook.app/NearBook";
+			};
+			name = Debug;
+		};
+		263E604193576D816AB289E1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nearbook.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NearBook.app/NearBook";
+			};
+			name = Release;
+		};
+		43554AF06654920B87CB7BDA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nearbook.app.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				TEST_TARGET_NAME = NearBook;
+			};
+			name = Debug;
+		};
+		117AB480871B8518C5457B9C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nearbook.app.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				TEST_TARGET_NAME = NearBook;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		927FED1AB2217D3B3EC771F8 /* Build configuration list for PBXProject "NearBook" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				59233E4D684FB5A1A72525B8 /* Debug */,
+				8D5ED1041709BB7FC1DE2B10 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		287E99B5748502A25D90CC2C /* Build configuration list for PBXNativeTarget "NearBook" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				181070D57CBAC3C4F22D170E /* Debug */,
+				9EA8F09A07919817DD0CD3BB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6879A287805464366E7E0766 /* Build configuration list for PBXNativeTarget "NearBookTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CC8301BBF2B1EAA3B0F3480E /* Debug */,
+				263E604193576D816AB289E1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1FD93D07EC043EF9B7B09ECE /* Build configuration list for PBXNativeTarget "NearBookUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				43554AF06654920B87CB7BDA /* Debug */,
+				117AB480871B8518C5457B9C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}

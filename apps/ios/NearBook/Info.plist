@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ko</string>
+	<key>CFBundleDisplayName</key>
+	<string>우리동네책</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ko</string>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>책 뒷면의 ISBN 바코드를 읽어 책을 찾는 데 카메라를 사용합니다. 영상은 저장하거나 보내지 않습니다.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>가까운 도서관을 거리순으로 보여 드리는 데 현재 위치를 사용합니다. 위치는 회원 정보로 저장하지 않습니다.</string>
+	<key>UILaunchScreen</key>
+	<dict/>
+</dict>
+</plist>
