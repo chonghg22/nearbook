@@ -20,6 +20,18 @@ struct BridgeTests {
         }
     }
 
+    @Test func pushEnvironmentComesFromSigningProfile() {
+        func profile(_ value: String) -> Data {
+            Data([0x30, 0x82, 0xFF]) + Data("""
+            <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Entitlements</key>
+            <dict><key>aps-environment</key><string>\(value)</string></dict></dict></plist>
+            """.utf8) + Data([0x00, 0xFE])
+        }
+        #expect(PushNotifications.apsEnvironment(profile: profile("development")) == "development")
+        #expect(PushNotifications.apsEnvironment(profile: profile("production")) == "production")
+        #expect(PushNotifications.apsEnvironment(profile: Data("x".utf8)) == nil)
+    }
+
     @Test func notificationOpensPathOnOwnSite() {
         let url = PushNotifications.destination("/me/wishlist?source=push", base: base)
         #expect(url.absoluteString == "https://www.near-book.com/me/wishlist?source=push")

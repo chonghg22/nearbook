@@ -66,26 +66,10 @@ final class AppModeTests: XCTestCase {
         let registered = try await state()["device"]
         XCTAssertTrue(registered == nil || registered is NSNull)
 
-        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-        let allow = settings.switches["알림 허용"].firstMatch
-        button("설정 열기").tap()
-        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20))
-        let direct = allow.waitForExistence(timeout: 5)
-        print("SETTINGS opened alert page:", direct)
-        shoot("settings")
-        // 시뮬레이터는 설정 첫 화면만 여는 때가 있어 직접 찾아간다.
-        if !direct {
-            for name in ["앱", "우리동네책", "알림"] {
-                let row = settings.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ",")).firstMatch
-                for _ in 0..<5 where !(row.waitForExistence(timeout: 2) && row.isHittable) { settings.collectionViews.firstMatch.swipeUp() }
-                row.tap()
-            }
-        }
-        XCTAssertTrue(allow.waitForExistence(timeout: 10))
-        (allow.switches.firstMatch.exists ? allow.switches.firstMatch : allow).tap()
-        app.activate()
-        try await Task.sleep(for: .seconds(4))
-        print("AFTER-SETTINGS denied text still shown:", text("설정에서 알림이 꺼져 있습니다").exists)
+        // 허용하고 돌아오면 안내가 사라진다. 이 계정은 아직 켜지 않았으므로 꺼진 채로 있다.
+        switchAlertsInSettings()
+        XCTAssertTrue(text("설정에서 알림이 꺼져 있습니다").waitForNonExistence(timeout: 20))
+        XCTAssertTrue(button("앱 알림 켜기").exists)
         shoot("alert-after-settings")
     }
 
@@ -106,6 +90,17 @@ final class AppModeTests: XCTestCase {
         XCTAssertTrue(off is NSNull)
         button("앱 알림 켜기").tap()
         XCTAssertTrue(text("앱 알림을 켰습니다").waitForExistence(timeout: 30))
+
+        // 설정 앱에서 끄고 돌아오면 서버에서도 지워지고, 다시 켜고 돌아오면 저절로 이어진다.
+        switchAlertsInSettings()
+        XCTAssertTrue(text("설정에서 알림이 꺼져 있습니다").waitForExistence(timeout: 20))
+        try await waitForDevice(false)
+        shoot("alert-off-in-settings")
+        switchAlertsInSettings()
+        XCTAssertTrue(button("앱 알림 끄기").waitForExistence(timeout: 20))
+        XCTAssertFalse(text("설정에서 알림이 꺼져 있습니다").exists)
+        try await waitForDevice(true)
+        shoot("alert-on-in-settings")
 
         // 다시 열면 웹이 지금 토큰으로 다시 등록한다.
         let before = try await state()["deviceWrites"] as? Int ?? 0
@@ -161,13 +156,71 @@ final class AppModeTests: XCTestCase {
         XCTAssertEqual(events?.count, 0, "앱에서 이용 통계가 나갔다")
     }
 
+    func test6SwitchingAccountStopsAlertsOfFormerOne() async throws {
+        try await reset()
+        launch(fakeApple: true)
+        signIn()
+        open("알림 설정")
+        if button("앱 알림 켜기").waitForExistence(timeout: 10) { button("앱 알림 켜기").tap() }
+        try await waitForDevice(true)
+
+        // 로그아웃하지 않고 다른 계정으로 로그인한다.
+        launch(start: "/login/review?next=/me/notifications")
+        let name = app.webViews.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 30))
+        name.tap()
+        name.typeText("e2e-reviewer")
+        let password = app.webViews.secureTextFields.firstMatch
+        password.tap()
+        password.typeText("e2e-only-password\n")
+        XCTAssertTrue(button("앱 알림 켜기").waitForExistence(timeout: 30))
+        try await waitForDevice(false)
+        let ended = try await state()["endedSessions"] as? [Any]
+        XCTAssertEqual(ended?.count, 1)
+        shoot("switched-account")
+    }
+
     // MARK: 도우미
 
-    private func launch(fakeApple: Bool = false) {
+    private func launch(fakeApple: Bool = false, start: String? = nil) {
         app = XCUIApplication()
-        app.launchEnvironment["NEARBOOK_BASE_URL"] = "http://127.0.0.1:3100"
+        app.launchEnvironment["NEARBOOK_BASE_URL"] = localWeb
+        app.launchEnvironment["NEARBOOK_START_PATH"] = start
         if fakeApple { app.launchEnvironment["NEARBOOK_FAKE_APPLE"] = "1" }
         app.launch()
+    }
+
+    /// 설정 앱에서 우리 앱의 알림을 반대로 바꾸고 돌아온다.
+    private func switchAlertsInSettings() {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        let allow = settings.switches["알림 허용"].firstMatch
+        if button("설정 열기").exists {
+            // iPhone에서는 탭 막대에 가려 있을 수 있다.
+            if UIDevice.current.userInterfaceIdiom == .phone { app.webViews.firstMatch.swipeUp() }
+            button("설정 열기").tap()
+        } else {
+            settings.activate()
+        }
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20))
+        // 시뮬레이터는 설정 첫 화면만 여는 때가 있어 직접 찾아간다.
+        if !allow.waitForExistence(timeout: 5) {
+            for name in ["앱", "우리동네책", "알림"] {
+                let row = settings.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ",")).firstMatch
+                for _ in 0..<5 where !(row.waitForExistence(timeout: 2) && row.isHittable) { settings.collectionViews.firstMatch.swipeUp() }
+                row.tap()
+            }
+        }
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        (allow.switches.firstMatch.exists ? allow.switches.firstMatch : allow).tap()
+        app.activate()
+    }
+
+    private func waitForDevice(_ registered: Bool, line: UInt = #line) async throws {
+        for _ in 0..<20 {
+            if try await state()["device"] is [String: Any] == registered { return }
+            try await Task.sleep(for: .seconds(1))
+        }
+        XCTFail("기기 등록이 \(registered ? "생기지" : "지워지지") 않았다", line: line)
     }
 
     /// 앞 시험에서 로그인한 채로 끝났으면 그대로 쓴다.
@@ -181,7 +234,7 @@ final class AppModeTests: XCTestCase {
     private func open(_ item: String) {
         let phone = app.tabBars.buttons["내 정보"]
         (phone.waitForExistence(timeout: 10) ? phone : app.buttons["내 정보"].firstMatch).tap()
-        let row = app.staticTexts[item].firstMatch
+        let row = app.buttons[item].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), item)
         row.tap()
         if item == "알림 설정" {
@@ -211,7 +264,7 @@ final class AppModeTests: XCTestCase {
     }
 
     private func reset(coverage: String = "full") async throws {
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:4101/__reset")!)
+        var request = URLRequest(url: URL(string: localAPI + "/__reset")!)
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(
             withJSONObject: ["appleLogin": true, "reviewLogin": true, "iosPush": true, "coverage": coverage])
@@ -219,7 +272,7 @@ final class AppModeTests: XCTestCase {
     }
 
     private func state() async throws -> [String: Any] {
-        let (data, _) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:4101/__state")!)
+        let (data, _) = try await URLSession.shared.data(from: URL(string: localAPI + "/__state")!)
         return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
     }
 }

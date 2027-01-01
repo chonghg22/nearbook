@@ -87,8 +87,9 @@ struct ConnectionErrorView: View {
         } actions: {
             Button("다시 시도", action: retry)
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
             if canDismiss {
-                Button("보던 화면으로", action: dismiss)
+                Button(action: dismiss) { Text("보던 화면으로").tapArea() }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

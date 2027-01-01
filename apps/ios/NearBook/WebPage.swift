@@ -24,13 +24,14 @@ final class WebPage: NSObject {
     @ObservationIgnored let webView: WKWebView
     @ObservationIgnored private let startURL: URL
     @ObservationIgnored private let policy = LinkPolicy(baseURL: AppConfig.baseURL)
-    @ObservationIgnored private let onLink: (LinkPolicy.Decision) -> Void
+    @ObservationIgnored private let onLink: (LinkPolicy.Decision, _ byScript: Bool) -> Void
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored private var hasCommitted = false
     @ObservationIgnored private var failedURL: URL?
+    @ObservationIgnored private var crashedAt: Date?
 
-    init(url: URL, bridge: WebBridge, onLink: @escaping (LinkPolicy.Decision) -> Void) {
+    init(url: URL, bridge: WebBridge, onLink: @escaping (LinkPolicy.Decision, _ byScript: Bool) -> Void) {
         startURL = url
         self.onLink = onLink
         let configuration = WKWebViewConfiguration()
@@ -38,12 +39,14 @@ final class WebPage: NSObject {
         configuration.allowsInlineMediaPlayback = true
         // iPad도 모바일 User-Agent를 써야 웹의 길찾기가 지도 앱을 연다. 화면 폭은 그대로 넓게 잡힌다.
         configuration.defaultWebpagePreferences.preferredContentMode = .mobile
-        configuration.userContentController.addUserScript(WebPageScript.make(host: AppConfig.baseURL.host() ?? ""))
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
 
         configuration.userContentController.add(ScanMessageHandler(self), name: WebPageScript.scanMessage)
         configuration.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: WebBridge.name)
+        addPageScript()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(textSizeChanged), name: UIContentSizeCategory.didChangeNotification, object: nil)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -70,7 +73,8 @@ final class WebPage: NSObject {
     }
 
     func goBack() {
-        webView.goBack()
+        // 열지 못한 화면에서 뒤로 가면 보던 화면이다. 웹뷰는 아직 그 화면에 있다.
+        if failure != nil, hasContent { dismissFailure() } else { webView.goBack() }
     }
 
     func retry() {
@@ -85,6 +89,20 @@ final class WebPage: NSObject {
 
     @objc private func refreshed() {
         if webView.url == nil { webView.load(URLRequest(url: startURL)) } else { webView.reload() }
+    }
+
+    private func addPageScript() {
+        let percent = WebPageScript.textPercent(UIApplication.shared.preferredContentSizeCategory)
+        webView.configuration.userContentController.addUserScript(
+            WebPageScript.make(host: AppConfig.baseURL.host() ?? "", textPercent: percent))
+    }
+
+    @objc private func textSizeChanged() {
+        webView.configuration.userContentController.removeAllUserScripts()
+        addPageScript()
+        guard let url = webView.url, policy.isInternal(url) else { return }
+        let percent = WebPageScript.textPercent(UIApplication.shared.preferredContentSizeCategory)
+        webView.evaluateJavaScript(WebPageScript.textSize(percent))
     }
 
     private func observe() {
@@ -112,12 +130,12 @@ final class WebPage: NSObject {
         // 웹 안에서 주소만 바뀌는 이동은 탐색 승인을 거치지 않는다. 스크립트가 놓친 경우를 여기서 막는다.
         if let newURL, policy.isInternal(newURL), LinkPolicy.isScan(newURL) {
             if webView.canGoBack { webView.goBack() }
-            onLink(.scan)
+            onLink(.scan, true)
         }
     }
 
     fileprivate func openScanner() {
-        onLink(.scan)
+        onLink(.scan, false)
     }
 
     static func displayTitle(_ title: String?) -> String {
@@ -132,7 +150,8 @@ final class WebPage: NSObject {
         if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain", error.code == 102 { return }
         failedURL = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL
-        let offline = [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed]
+        // 서버가 연결을 끊은 것(NetworkConnectionLost)은 기기가 끊긴 것과 다르다.
+        let offline = [NSURLErrorNotConnectedToInternet, NSURLErrorDataNotAllowed]
         failure = error.domain == NSURLErrorDomain && offline.contains(error.code) ? .offline : .unreachable
     }
 }
@@ -144,7 +163,7 @@ extension WebPage: WKNavigationDelegate {
         guard let frame = action.targetFrame else { return .allow }
         let decision = policy.decide(url, isMainFrame: frame.isMainFrame)
         if decision == .allow { return .allow }
-        onLink(decision)
+        onLink(decision, action.navigationType == .other)
         return .cancel
     }
 
@@ -166,7 +185,14 @@ extension WebPage: WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.reload()
+        // 바로 또 죽는 화면을 끝없이 다시 열지 않는다.
+        if let crashedAt, Date.now.timeIntervalSince(crashedAt) < 10 {
+            hasCommitted = false
+            failure = .unreachable
+        } else {
+            webView.reload()
+        }
+        crashedAt = .now
     }
 }
 
@@ -177,7 +203,8 @@ extension WebPage: WKUIDelegate {
     ) -> WKWebView? {
         guard let url = action.request.url else { return nil }
         let decision = policy.decide(url)
-        if decision == .allow { webView.load(action.request) } else { onLink(decision) }
+        if case .openApp = decision, !action.sourceFrame.isMainFrame { return nil }
+        if decision == .allow { webView.load(action.request) } else { onLink(decision, action.navigationType == .other) }
         return nil
     }
 

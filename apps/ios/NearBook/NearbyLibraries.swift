@@ -36,8 +36,23 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
     }
 
     private(set) var state: State = .idle
+    private(set) var isFinding = false
+    /// 목록이 있는데 다시 찾지 못했다. 예전 목록은 그대로 둔다.
+    private(set) var refreshFailed = false
+    private(set) var foundAt: Date?
     @ObservationIgnored private let manager = CLLocationManager()
     @ObservationIgnored private var isWaiting = false
+    /// 한 번 물어도 위치가 여러 번 오거나 위치 바로 뒤에 오류가 오기도 한다. 처음 답만 쓴다.
+    @ObservationIgnored private var needsLocation = false
+    @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// 이만큼 지난 목록은 도서관 탭을 열거나 앱으로 돌아올 때 다시 찾는다.
+    nonisolated static let maxAge: TimeInterval = {
+        #if DEBUG
+        if let value = ProcessInfo.processInfo.environment["NEARBOOK_NEARBY_MAX_AGE"].flatMap(TimeInterval.init) { return value }
+        #endif
+        return 300
+    }()
 
     override init() {
         super.init()
@@ -49,26 +64,59 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
     func startIfAllowed() {
         switch manager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
-            if state == .idle || state == .denied { find() }
+            if state == .idle || state == .denied || Self.isStale(foundAt) { find() }
         case .denied, .restricted:
+            foundAt = nil
             state = .denied
         default:
             break
         }
     }
 
+    nonisolated static func isStale(_ foundAt: Date?, now: Date = .now) -> Bool {
+        foundAt.map { now.timeIntervalSince($0) >= maxAge } ?? false
+    }
+
+    /// 당겨서 새로고침. 끝날 때까지 기다린다.
+    func refresh() async {
+        find()
+        guard isFinding else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
     func find() {
+        guard !isFinding else { return }
         switch manager.authorizationStatus {
         case .notDetermined:
             isWaiting = true
             manager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways:
             isWaiting = false
-            state = .loading
+            isFinding = true
+            needsLocation = true
+            refreshFailed = false
+            // 다시 찾는 동안에는 보던 목록을 남긴다.
+            if foundAt == nil { state = .loading }
             manager.requestLocation()
         default:
+            isWaiting = false
+            foundAt = nil
             state = .denied
         }
+    }
+
+    private func finish(_ libraries: [Library]?) {
+        isFinding = false
+        if let libraries {
+            state = .loaded(libraries)
+            foundAt = .now
+        } else if foundAt != nil {
+            refreshFailed = true
+        } else {
+            state = .failed
+        }
+        waiters.forEach { $0.resume() }
+        waiters = []
     }
 
     private func load(_ coordinate: CLLocationCoordinate2D) async {
@@ -82,9 +130,9 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-            state = .loaded(try Library.decodeList(data))
+            finish(try Library.decodeList(data))
         } catch {
-            state = .failed
+            finish(nil)
         }
     }
 
@@ -97,10 +145,18 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let coordinate = locations.last?.coordinate else { return }
-        MainActor.assumeIsolated { _ = Task { await load(coordinate) } }
+        MainActor.assumeIsolated {
+            guard needsLocation else { return }
+            needsLocation = false
+            Task { await load(coordinate) }
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        MainActor.assumeIsolated { state = .failed }
+        MainActor.assumeIsolated {
+            guard needsLocation else { return }
+            needsLocation = false
+            finish(nil)
+        }
     }
 }

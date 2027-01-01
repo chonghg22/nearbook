@@ -12,7 +12,7 @@ SwiftUI로 만든 앱 화면 안에서 운영 웹(`www.near-book.com`)을 보여
 | --- | --- |
 | `RootView` | 탭 5개. iPad는 위쪽 탭 막대와 사이드바(둘러보기 포함) |
 | `WebPage`, `WebScreen` | 웹뷰 하나와 제목·뒤로·공유·진행·오류 화면 |
-| `WebPageScript` | 웹 머리글·바닥글 숨기기, `/scan` 링크를 앱 스캐너로 보내기 |
+| `WebPageScript` | 웹 머리글·바닥글 숨기기, 웹 글자를 기기 글자 크기에 맞추기, `/scan` 링크를 앱 스캐너로 보내기 |
 | `WebBridge` | 웹이 부르는 앱 기능(Apple 로그인 창, 알림 권한과 기기 토큰). 약속은 `docs/ios-app-api.md` |
 | `PushNotifications` | 알림 권한, 기기 토큰, 눌렀을 때 여는 화면 |
 | `LinkPolicy` | 주소를 웹뷰·Safari 화면·다른 앱 중 어디에서 열지 정하기, 공유할 주소 만들기 |
@@ -46,8 +46,12 @@ xcodebuild test -project NearBook.xcodeproj -scheme NearBook -destination 'id=<�
 디버그 빌드만 읽는 환경변수:
 
 - `NEARBOOK_BASE_URL`: 웹 주소를 바꾼다.
+- `NEARBOOK_NEARBY_MAX_AGE`: 가까운 도서관 목록을 오래됐다고 보는 시간(초). 기본은 300이다.
+- `NEARBOOK_START_PATH`: 홈 탭에서 처음 열 주소
 - `NEARBOOK_OFFLINE=1`: 연결이 끊긴 것으로 본다. 시뮬레이터는 Mac의 연결을 그대로 쓰기 때문이다.
 
 화면 모음은 `TEST_RUNNER_NEARBOOK_GALLERY=1 xcodebuild test … -only-testing:NearBookUITests/GalleryTests`로 찍는다. 기본 주소가 운영 웹이므로 필요할 때만 돌린다.
 
 웹의 앱 모드, Apple 단추, 앱 알림 화면까지 이어 보려면 그 화면이 든 웹을 3100번에, `apps/web/e2e/server.mjs`를 4101번에 띄운다. 그다음 시뮬레이터에서 앱을 지우고 `TEST_RUNNER_NEARBOOK_APP_MODE=1 xcodebuild test … -only-testing:NearBookUITests/AppModeTests`를 돌린다. 이 시험은 디버그 빌드에만 있는 `NEARBOOK_FAKE_APPLE=1`로 Apple 창 대신 가짜 서버용 값을 돌려준다.
+
+두 포트를 다른 일에 쓰고 있으면 시험에 `TEST_RUNNER_NEARBOOK_TEST_WEB`과 `TEST_RUNNER_NEARBOOK_TEST_API`로 주소를 알려 준다.

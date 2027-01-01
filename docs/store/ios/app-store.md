@@ -85,7 +85,7 @@ Apple은 낱말마다 두 글자보다 길고, 앱 이름과 겹치지 않게 �
 ### 스크린샷
 
 - 아이폰은 큰 화면(1320×2868, 1290×2796 또는 1260×2736) 한 벌, 아이패드는 13인치(2064×2752 또는 2048×2732) 한 벌이면 작은 기기에는 줄여서 쓰인다.
-- 지금 화면 사진은 아이폰 17(6.3인치)이라 그대로 쓸 수 없다. 2027년 4월부터 iOS 27.1 SDK로 만든 앱은 iPhone Duo 사진도 필요하다. 웹 앱 모드와 Apple 로그인이 배포된 뒤 큰 기기로 다시 찍는다.
+- 지금 화면 사진은 아이폰 17(6.3인치)이고 시험 자료가 보여 그대로 쓰지 않는다. 필요한 크기는 바뀔 수 있으니 올릴 때 App Store Connect의 [화면 규격](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications)을 다시 확인한다. 2027년 4월부터 iOS 27.1 SDK로 만든 앱은 iPhone Duo 사진도 필요하다. 웹 앱 모드와 Apple 로그인이 배포된 뒤 큰 기기로 다시 찍는다.
 - 책 표지와 네이버 지도를 스토어 그림에 써도 되는지는 확인하지 못했다. 바코드, 가까운 도서관(Apple 지도), 검색 화면을 먼저 쓴다.
 
 ## 3. 심사 메모 (App Review Information)
@@ -99,7 +99,7 @@ No account is needed for search, barcode scan, book and library details, or near
 
 Native features
 - Scan tab: reads the ISBN barcode on the back of a book with the camera. If camera access is declined, type the ISBN instead (for example 9791161571188).
-- Libraries tab: nearby public libraries on a map and in a distance-ordered list, using location only after you tap "가까운 도서관 찾기". The service covers Korea only, so outside Korea please choose "지역별 도서관" (by region) or simulate a location in Seoul (37.5665, 126.9780).
+- Libraries tab: nearby public libraries on a map and in a distance-ordered list, asking for location only after you tap "가까운 도서관 찾기". Once allowed, the tab finds nearby libraries when you open it. The service covers Korea only, so outside Korea please choose "지역별 도서관" (by region) or simulate a location in Seoul (37.5665, 126.9780).
 - iPad: sidebar and two-column layout.
 - Optional push alerts for saved books that can be borrowed. Not every saved book is checked every day, and the app says so. Permission is requested only when the user turns the alert on in 내 정보 > 알림 설정.
 
@@ -126,7 +126,7 @@ The app has no ads, no in-app purchases and no tracking. Book and library data c
 | 기기 ID | 예 | 예 | 알림을 켠 기기의 푸시 토큰. 광고 식별자는 쓰지 않는다 |
 | 기타 사용자 콘텐츠 | 예 | 예 | 찜한 책과 메모, 내 도서관 |
 | 고객 지원 | 예 | 예 | 오류신고·건의사항 |
-| 정확한 위치 | 예 | 아니요 | 허용했을 때 주변 도서관을 찾으려고 보낸다. 회원 정보로 저장하지 않지만 접속 기록에 남을 수 있다 [오너] |
+| 정확한 위치 | 예 | 아니요 | 허용했을 때 주변 도서관을 찾으려고 보낸다. 셋째 자리까지만 보낸다는 말은 웹의 좌표 줄이기가 배포된 뒤에만 쓴다. 회원 정보로 저장하지 않지만 접속 기록에 남을 수 있다 [오너] |
 | 검색 기록 | 예 | 아니요 | 검색어를 회원 번호 없이 저장한다(코드로 확인) |
 
 수집하지 않음: 제품 상호작용과 기타 사용 데이터(통계를 끄므로), 구매, 금융, 건강, 연락처, 사진(카메라 영상은 기기 밖으로 나가지 않는다), 충돌 기록, 광고 데이터.
@@ -157,7 +157,7 @@ Apple의 [등급 기준](https://developer.apple.com/help/app-store-connect/refe
 | 총기 등 무기 | 드물게 |
 | 도박, 모의 도박, 경품 대회, 확률형 상품 | 없음 |
 
-- 예상 결과: 기준표대로면 13+, 대한민국 12+다.
+- 예상 결과: 기준표대로면 13+, 대한민국 등급은 App Store Connect에서 확인한다 [오너]. Apple 등급표에서 13+에 해당하는 한국 등급을 찾지 못했고, 아래처럼 16+로 올리면 한국 등급도 달라질 수 있다.
 - **16+로 올린다.** 이용약관이 만 14세 미만의 이용을 막는데, Apple은 약관의 나이가 계산된 등급보다 높으면 등급을 올리라고 한다. 13+ 다음이 16+다. Android의 대상 연령(16세 이상)과도 맞는다.
 - 어린이용(Made for Kids): 아니요.
 

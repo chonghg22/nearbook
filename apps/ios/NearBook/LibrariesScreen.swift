@@ -25,9 +25,10 @@ struct LibrariesScreen: View {
             List(selection: $selection) {
                 nearbySection
                 Section("직접 찾기") {
-                    Label("지역별 도서관", systemImage: "map").tag(Selection.region)
+                    NavigationLink(value: Selection.region) { Label("지역별 도서관", systemImage: "map") }
                 }
             }
+            .refreshable { await nearby.refresh() }
             .navigationTitle("도서관")
         } detail: {
             // 나란히 보이는 iPad에서는 처음부터 지역별 도서관을 채워 둔다.
@@ -63,13 +64,30 @@ struct LibrariesScreen: View {
             notice("5km 안에서 도서관을 찾지 못했어요.", action: "다시 찾기", perform: nearby.find)
         case .loaded(let libraries):
             Section {
+                if nearby.refreshFailed {
+                    Text("새로 찾지 못해 앞서 찾은 목록을 보여 드려요.").font(.footnote).foregroundStyle(.secondary)
+                }
                 map(libraries)
+                    // 다시 찾으면 지도도 새 자리로 옮긴다.
+                    .id(nearby.foundAt)
                     .listRowInsets(EdgeInsets())
                 ForEach(libraries) { library in
-                    LibraryRow(library: library).tag(Selection.library(library.id))
+                    NavigationLink(value: Selection.library(library.id)) { LibraryRow(library: library) }
                 }
             } header: {
-                Text("가까운 도서관")
+                HStack {
+                    Text("가까운 도서관")
+                    Spacer()
+                    if nearby.isFinding {
+                        ProgressView().accessibilityLabel("가까운 도서관을 찾고 있어요")
+                    } else {
+                        Button(action: nearby.find) {
+                            Label("다시 찾기", systemImage: "location").tapArea()
+                        }
+                        .font(.subheadline)
+                    }
+                }
+                .textCase(nil)
             }
         }
     }
@@ -111,5 +129,12 @@ private struct LibraryRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// 글자만 있는 단추도 손가락으로 누르기 쉬운 크기(44pt)로 만든다.
+    func tapArea() -> some View {
+        frame(minWidth: 44, minHeight: 44).contentShape(.rect)
     }
 }

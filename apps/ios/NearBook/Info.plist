@@ -18,6 +18,11 @@
 	<string>가까운 도서관을 거리순으로 보여 드리는 데 현재 위치를 사용합니다. 위치는 회원 정보로 저장하지 않습니다.</string>
 	<key>NearBookAPSEnvironment</key>
 	<string>$(APS_ENVIRONMENT)</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIUserInterfaceStyle</key>

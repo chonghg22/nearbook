@@ -94,7 +94,7 @@ final class GalleryTests: XCTestCase {
     func testLoginPage() {
         app.launch()
         openTab("내 정보")
-        app.staticTexts["로그인 · 내 책장"].firstMatch.tap()
+        app.buttons["로그인 · 내 책장"].firstMatch.tap()
         let button = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS '카카오로 시작하기'")).firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 30))
         shoot("14-login", settle: 5)

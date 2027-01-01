@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import SwiftUI
 
 struct ScannerScreen: View {
@@ -9,16 +10,17 @@ struct ScannerScreen: View {
     @Environment(\.openURL) private var openURL
     @State private var path: [Book] = []
     @State private var permission = AVCaptureDevice.authorizationStatus(for: .video)
-    @State private var isEntering = false
+    @State private var interruption: String?
 
     var body: some View {
+        @Bindable var model = model
         NavigationStack(path: $path) {
             content
                 .navigationTitle("바코드 스캔")
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: Book.self) { BookPage(isbn: $0.isbn) }
         }
-        .sheet(isPresented: $isEntering) {
+        .sheet(isPresented: $model.isEnteringISBN) {
             ISBNEntryView { open($0) }
         }
         .onChange(of: scenePhase) {
@@ -36,7 +38,7 @@ struct ScannerScreen: View {
         case .notDetermined:
             message("책 뒷면 바코드로 찾기", icon: "barcode.viewfinder",
                     detail: "바코드를 비추면 가까운 도서관에 그 책이 있는지 바로 확인해요. 다음 화면에서 카메라 사용을 물어봐요. 영상은 저장하거나 보내지 않아요.",
-                    action: "계속") {
+                    action: "계속", offersEntry: false) {
                 Task {
                     _ = await AVCaptureDevice.requestAccess(for: .video)
                     permission = AVCaptureDevice.authorizationStatus(for: .video)
@@ -53,8 +55,13 @@ struct ScannerScreen: View {
 
     private var camera: some View {
         // 다른 탭이나 책 화면을 보는 동안에는 카메라를 끈다.
-        BarcodeCamera(isRunning: model.tab == .scan && path.isEmpty && !isEntering && scenePhase == .active) { open($0) }
+        BarcodeCamera(isRunning: model.tab == .scan && path.isEmpty && !model.isEnteringISBN && scenePhase == .active) { open($0) }
             .ignoresSafeArea()
+            .onReceive(Self.notifications(AVCaptureSession.wasInterruptedNotification)) {
+                interruption = Self.interruptionText($0.userInfo)
+            }
+            .onReceive(Self.notifications(AVCaptureSession.interruptionEndedNotification)) { _ in interruption = nil }
+            .onReceive(Self.notifications(AVCaptureSession.didStartRunningNotification)) { _ in interruption = nil }
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
                     .stroke(.white.opacity(0.85), lineWidth: 4)
@@ -65,7 +72,7 @@ struct ScannerScreen: View {
             }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 12) {
-                    Text("책 뒷면 ISBN 바코드를 비춰주세요").font(.headline)
+                    Text(interruption ?? "책 뒷면 ISBN 바코드를 비춰주세요").font(.headline).multilineTextAlignment(.center)
                     entryButton
                 }
                 .padding(20)
@@ -74,9 +81,28 @@ struct ScannerScreen: View {
             }
     }
 
+    /// 카메라 알림은 아무 스레드에서나 온다.
+    private static func notifications(_ name: Notification.Name) -> some Publisher<Notification, Never> {
+        NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main)
+    }
+
+    /// 카메라가 멈춘 까닭. 앱을 벗어나 멈춘 것처럼 안내할 필요가 없으면 `nil`이다.
+    static func interruptionText(_ info: [AnyHashable: Any]?) -> String? {
+        guard let value = info?[AVCaptureSessionInterruptionReasonKey] as? Int else { return nil }
+        return switch AVCaptureSession.InterruptionReason(rawValue: value) {
+        case .videoDeviceNotAvailableWithMultipleForegroundApps:
+            "다른 앱과 나눠 보는 동안에는 카메라를 쓸 수 없어요. 전체 화면에서 열어 주세요."
+        case .videoDeviceInUseByAnotherClient:
+            "다른 앱이 카메라를 쓰고 있어요."
+        case .videoDeviceNotAvailableDueToSystemPressure:
+            "기기가 뜨거워 카메라를 잠시 쓸 수 없어요."
+        default: nil
+        }
+    }
+
     private func message(
         _ title: String, icon: String, detail: String,
-        action: String? = nil, perform: @escaping () -> Void = {}
+        action: String? = nil, offersEntry: Bool = true, perform: @escaping () -> Void = {}
     ) -> some View {
         ContentUnavailableView {
             Label(title, systemImage: icon)
@@ -84,19 +110,19 @@ struct ScannerScreen: View {
             Text(detail)
         } actions: {
             if let action {
-                Button(action, action: perform).buttonStyle(.borderedProminent)
+                Button(action, action: perform).buttonStyle(.borderedProminent).controlSize(.large)
             }
-            entryButton
+            if offersEntry { entryButton }
         }
     }
 
     private var entryButton: some View {
-        Button("ISBN 숫자로 찾기") { isEntering = true }
+        Button { model.isEnteringISBN = true } label: { Text("ISBN 숫자로 찾기").tapArea() }
     }
 
     private func open(_ isbn: String) {
         guard path.isEmpty else { return }
-        isEntering = false
+        model.isEnteringISBN = false
         path = [Book(isbn: isbn)]
     }
 }

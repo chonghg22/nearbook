@@ -1,5 +1,14 @@
+import CoreLocation
 import UIKit
 import XCTest
+
+/// 시험 서버가 다른 스레드에서 받은 주소
+private final class Recorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String] = []
+    var paths: [String] { lock.withLock { values } }
+    func add(_ path: String) { lock.withLock { values.append(path) } }
+}
 
 /// 로컬 시험 서버(`apps/web/e2e`)로 도는 흐름 시험. 실행 방법은 README에 있다.
 @MainActor
@@ -12,8 +21,9 @@ final class NearBookUITests: XCTestCase {
         app = launch()
     }
 
-    private func launch(base: String = "http://127.0.0.1:3100") -> XCUIApplication {
+    private func launch(base: String = localWeb, environment: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment = environment
         app.launchEnvironment["NEARBOOK_BASE_URL"] = base
         app.launch()
         return app
@@ -32,6 +42,26 @@ final class NearBookUITests: XCTestCase {
 
     private func assertShows(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(webText(text).waitForExistence(timeout: 30), text, file: file, line: line)
+    }
+
+    /// 목록의 줄은 iPhone과 iPad에서 모두 단추여야 한다(VoiceOver가 누를 수 있다고 알려 준다).
+    private func row(_ name: String) -> XCUIElement {
+        app.buttons[name].firstMatch
+    }
+
+    private func allow(_ index: Int) {
+        let button = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: index)
+        if button.waitForExistence(timeout: 5) { button.tap() }
+    }
+
+    /// 카메라 안내가 나오면 권한을 정하고 지나간다. 시뮬레이터에는 카메라가 없다.
+    private func passCameraIntro() {
+        let next = app.buttons["계속"].firstMatch
+        if next.waitForExistence(timeout: 3) {
+            next.tap()
+            allow(1)
+        }
+        XCTAssertTrue(app.buttons["ISBN 숫자로 찾기"].firstMatch.waitForExistence(timeout: 10))
     }
 
     private func enterISBN(_ value: String) {
@@ -65,6 +95,7 @@ final class NearBookUITests: XCTestCase {
 
     func testScanByNumberOpensBook() {
         openTab("스캔")
+        passCameraIntro()
         enterISBN("9791161571196")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'ISBN이 맞지 않아요'")).firstMatch.waitForExistence(timeout: 5))
         app.buttons["취소"].tap()
@@ -79,7 +110,97 @@ final class NearBookUITests: XCTestCase {
         let link = app.webViews.links["ISBN 바코드 스캔"]
         XCTAssertTrue(link.waitForExistence(timeout: 30))
         link.tap()
-        XCTAssertTrue(app.buttons["ISBN 숫자로 찾기"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["바코드 스캔"].waitForExistence(timeout: 10))
+    }
+
+    func testCameraIntroHasOneButton() {
+        app.terminate()
+        app.resetAuthorizationStatus(for: .camera)
+        app = launch()
+        openTab("스캔")
+        XCTAssertTrue(app.buttons["계속"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["ISBN 숫자로 찾기"].exists)
+        app.buttons["계속"].firstMatch.tap()
+        allow(0)
+        // 거절한 뒤에는 숫자로 찾을 수 있다.
+        let entry = app.buttons["ISBN 숫자로 찾기"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["설정 열기"].exists)
+        XCTAssertGreaterThanOrEqual(entry.frame.height, 44)
+    }
+
+    func testNearbyLibrariesCanBeFoundAgain() throws {
+        let asked = Recorder()
+        let listener = try serve(port: 3199) { path in
+            guard path.hasPrefix("/api/libraries/near") else { return "<h1>시험</h1>" }
+            asked.add(path)
+            return #"[{"id":1,"name":"시험 도서관","address":null,"lat":37.5665,"lng":126.978,"distanceKm":0.1}]"#
+        }
+        defer { listener.cancel() }
+        func move(_ latitude: Double, _ longitude: Double) {
+            XCUIDevice.shared.location = XCUILocation(location: .init(latitude: latitude, longitude: longitude))
+        }
+        func assertAsked(_ count: Int, _ latitude: String, line: UInt = #line) {
+            let done = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in asked.paths.count >= count }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed, "\(asked.paths)", line: line)
+            XCTAssertTrue(asked.paths.last?.contains("lat=\(latitude)") == true, "\(asked.paths)", line: line)
+        }
+        defer { move(37.57, 126.978) }
+        move(37.57, 126.978)
+        app.terminate()
+        app = launch(base: "http://127.0.0.1:3199", environment: ["NEARBOOK_NEARBY_MAX_AGE": "8"])
+        openTab("도서관")
+        let find = app.buttons["가까운 도서관 찾기"]
+        if find.waitForExistence(timeout: 3) {
+            find.tap()
+            allow(1)
+        }
+        assertAsked(1, "37.570")
+
+        move(35.18, 129.076)
+        let again = app.buttons["다시 찾기"].firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        again.tap()
+        assertAsked(2, "35.180")
+
+        move(33.5, 126.531)
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        // iPad의 좁은 목록은 단추를 잡고 당기면 움직이지 않고, iPhone은 목록 아래에 당길 자리가 모자란다.
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let middle = (isPad ? row("지역별 도서관") : again).coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        let start = middle.withOffset(.init(dx: 0, dy: isPad ? 60 : 0))
+        let end = start.withOffset(.init(dx: 0, dy: isPad ? 500 : 400))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+        assertAsked(3, "33.500")
+
+        // 오래된 목록은 앱으로 돌아올 때 다시 찾는다.
+        move(37.57, 126.978)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 9)
+        app.activate()
+        assertAsked(4, "37.570")
+        XCTAssertTrue(row("시험 도서관, 100m").waitForExistence(timeout: 10))
+    }
+
+    func testBackLeavesFailedPage() throws {
+        let listener = try serve(port: 3199) { path in
+            path == "/dead" ? nil : """
+            <meta name=viewport content="width=device-width"><h1 id=t>처음 화면</h1>
+            <button onclick="history.pushState({}, '', '/inner'); t.textContent = '안쪽 화면'">안으로</button><a href="/dead">끊긴 곳</a>
+            """
+        }
+        defer { listener.cancel() }
+        app.terminate()
+        app = launch(base: "http://127.0.0.1:3199")
+        app.webViews.buttons["안으로"].tap()
+        assertShows("안쪽 화면")
+        app.webViews.links["끊긴 곳"].tap()
+        XCTAssertTrue(app.buttons["다시 시도"].waitForExistence(timeout: 30))
+        // 서버가 끊은 것이지 기기가 끊긴 것이 아니다.
+        XCTAssertTrue(app.staticTexts["화면을 불러오지 못했어요"].exists)
+        app.buttons["뒤로"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["다시 시도"].waitForNonExistence(timeout: 5))
+        assertShows("안쪽 화면")
     }
 
     func testNearbyLibraryOpensDetailAndExternalSite() {
@@ -105,9 +226,7 @@ final class NearBookUITests: XCTestCase {
 
     func testOfflineNoticeKeepsPage() {
         app.terminate()
-        app = XCUIApplication()
-        app.launchEnvironment = ["NEARBOOK_BASE_URL": "http://127.0.0.1:3100", "NEARBOOK_OFFLINE": "1"]
-        app.launch()
+        app = launch(environment: ["NEARBOOK_OFFLINE": "1"])
         assertShows("우리 동네 도서관")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH '인터넷 연결이 끊겼어요'")).firstMatch.exists)
     }
@@ -152,7 +271,7 @@ final class NearBookUITests: XCTestCase {
 
     func testBottomOfPageClearsTabBar() {
         openTab("내 정보")
-        let terms = app.staticTexts["이용약관"].firstMatch
+        let terms = row("이용약관")
         // 작은 화면에서는 목록 아래쪽이 아직 만들어지지 않았다.
         if !terms.waitForExistence(timeout: 2) || !terms.isHittable { app.swipeUp() }
         terms.tap()
@@ -168,10 +287,10 @@ final class NearBookUITests: XCTestCase {
 
     func testMyTabReachesAccountDeletionAndPrivacy() {
         openTab("내 정보")
-        app.staticTexts["계정 삭제"].firstMatch.tap()
+        row("계정 삭제").tap()
         assertShows("직접 삭제하기")
         // 목록이 옆에 남는 iPad에서 다른 항목을 고르면 화면도 바뀌어야 한다.
-        let privacy = app.staticTexts["개인정보처리방침"].firstMatch
+        let privacy = row("개인정보처리방침")
         if UIDevice.current.userInterfaceIdiom == .pad {
             privacy.tap()
             assertShows("처리하는 개인정보 항목")

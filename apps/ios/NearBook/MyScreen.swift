@@ -50,7 +50,7 @@ struct MyScreen: View {
 
     private func rows(_ items: [Item]) -> some View {
         ForEach(items) { item in
-            Label(item.label, systemImage: item.icon).tag(item)
+            NavigationLink(value: item) { Label(item.label, systemImage: item.icon) }
         }
     }
 }

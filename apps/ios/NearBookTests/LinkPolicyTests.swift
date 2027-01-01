@@ -21,7 +21,7 @@ struct LinkPolicyTests {
     @Test(arguments: [
         "https://search.kyobobook.co.kr/search?keyword=1", "https://map.kakao.com/link/to/a,1,2",
         "http://www.near-book.com/", "https://www.near-book.com.example.com/", "https://www.near-book.com@example.com/",
-        "https://www.near-book.com:8443/", "https://api.near-book.com/", "http://kauth.kakao.com/",
+        "https://www.near-book.com:8443/", "https://near-book.com:8443/", "https://api.near-book.com/", "http://kauth.kakao.com/",
     ])
     func opensSafari(_ value: String) {
         #expect(decide(value) == .safari(URL(string: value)!))
@@ -44,6 +44,7 @@ struct LinkPolicyTests {
 
     @Test func framesAreLeftAlone() {
         #expect(decide("https://example.com/", main: false) == .allow)
+        #expect(decide("tel:021234567", main: false) == .block)
     }
 
     @Test func sharesPublicPagesWithoutSource() {

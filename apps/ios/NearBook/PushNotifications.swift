@@ -55,9 +55,21 @@ final class PushNotifications: NSObject {
         }
     }
 
-    /// 빌드 설정 `APS_ENVIRONMENT`가 권한 파일과 Info.plist에 함께 들어간다.
-    private static var environment: String {
-        Bundle.main.infoDictionary?["NearBookAPSEnvironment"] as? String == "development" ? "sandbox" : "production"
+    /// 서명 프로필이 정한다. App Store 설치본과 시뮬레이터에는 프로필 파일이 없어 빌드 설정을 따른다.
+    private static let environment: String = {
+        let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision").flatMap { try? Data(contentsOf: $0) }
+        let value = profile.flatMap(apsEnvironment) ?? Bundle.main.infoDictionary?["NearBookAPSEnvironment"] as? String
+        return value == "development" ? "sandbox" : "production"
+    }()
+
+    /// 프로필은 서명된 묶음 안에 plist가 글자 그대로 들어 있는 파일이다.
+    nonisolated static func apsEnvironment(profile: Data) -> String? {
+        guard let start = profile.range(of: Data("<?xml".utf8)),
+              let end = profile.range(of: Data("</plist>".utf8), in: start.lowerBound..<profile.endIndex),
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: profile[start.lowerBound..<end.upperBound], format: nil) as? [String: Any]
+        else { return nil }
+        return (plist["Entitlements"] as? [String: Any])?["aps-environment"] as? String
     }
 
     /// 우리 웹 안의 주소만 연다. 아니면 홈을 연다.

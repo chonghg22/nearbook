@@ -23,7 +23,8 @@ struct LinkPolicy {
 
     func decide(_ url: URL, isMainFrame: Bool = true) -> Decision {
         let scheme = url.scheme?.lowercased() ?? ""
-        if Self.appSchemes.contains(scheme) { return .openApp(url) }
+        // 페이지 안의 프레임이 다른 앱을 열게 두지 않는다.
+        if Self.appSchemes.contains(scheme) { return isMainFrame ? .openApp(url) : .block }
         guard isMainFrame else { return .allow }
         if scheme == "about" { return .allow }
         guard scheme == "https" || scheme == "http" else { return .block }
@@ -36,7 +37,7 @@ struct LinkPolicy {
         guard let host = url.host()?.lowercased(), let base = baseURL.host()?.lowercased() else { return false }
         if url.scheme?.lowercased() == baseURL.scheme, host == base, url.port == baseURL.port { return true }
         // www가 없는 주소는 서버가 www로 옮긴다.
-        return url.scheme?.lowercased() == "https" && "www.\(host)" == base
+        return url.scheme?.lowercased() == "https" && url.port == nil && "www.\(host)" == base
     }
 
     static func isScan(_ url: URL) -> Bool {
