@@ -38,6 +38,13 @@ export function validCoordinates(lat: unknown, lng: unknown): boolean {
     Math.abs(lng) <= 180
   )
 }
+/**
+ * 기기가 알려 준 위치는 소수점 셋째 자리(약 100m)까지만 쓴다. 가까운 도서관을 찾는 데는 충분하다.
+ * 고른 지역이나 도서관의 좌표는 사용자의 위치가 아니므로 줄이지 않는다.
+ */
+export function coarseCoordinates(lat: number, lng: number): { lat: number; lng: number } {
+  return { lat: Math.round(lat * 1000) / 1000, lng: Math.round(lng * 1000) / 1000 }
+}
 export function regionLocation(slug: string): RegionLocation | null {
   if (!Object.hasOwn(REGION_COORDS, slug)) return null
   const coord = REGION_COORDS[slug]!
@@ -131,7 +138,12 @@ export function restoreChoice(saved: string | null): LocationContext | null {
         lng: row.lng,
       })
     if (row.mode === 'gps' && validCoordinates(row.lat, row.lng))
-      return { mode: 'gps', lat: row.lat, lng: row.lng, label: '저장된 GPS 위치', isSaved: true }
+      return {
+        mode: 'gps',
+        ...coarseCoordinates(row.lat, row.lng),
+        label: '저장된 GPS 위치',
+        isSaved: true,
+      }
   } catch {
     /* invalid JSON/storage is the normal first-visit fallback */
   }

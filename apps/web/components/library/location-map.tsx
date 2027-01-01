@@ -42,7 +42,7 @@ export function LocationMap({ library }: Props) {
           regionCenter={{ lat, lng, zoom: 16 }}
         />
       </div>
-      <div className="border-t border-border bg-white p-4">
+      <div className="rounded-b-[1.5rem] border-t border-border bg-white p-4">
         <p className="text-xs font-semibold text-foreground">{name}</p>
         <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{address}</p>
         <div className="mt-3">

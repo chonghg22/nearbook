@@ -26,6 +26,12 @@ it('successful explicit GPS returns only validated coordinates', async () => {
     requestBrowserLocation({ getCurrentPosition: (ok) => ok(position) })
   ).resolves.toEqual({ lat: 37.5, lng: 127 })
 })
+it('hands out the position only to three decimals', async () => {
+  const at = (latitude: number, longitude: number) =>
+    requestBrowserLocation({ getCurrentPosition: (ok) => ok({ coords: { latitude, longitude } } as GeolocationPosition) })
+  await expect(at(37.56654321, 126.97796543)).resolves.toEqual({ lat: 37.567, lng: 126.978 })
+  await expect(at(-33.86749, -151.20699)).resolves.toEqual({ lat: -33.867, lng: -151.207 })
+})
 it('invalid GPS coordinates cannot replace a manual region', async () => {
   await expect(
     requestBrowserLocation({
