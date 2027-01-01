@@ -72,3 +72,24 @@ for (const width of [320, 375, 390, 430]) {
     await context.close()
   })
 }
+
+test('the app has its own way to log out, because the site menu is hidden', async ({ browser }) => {
+  for (const [suffix, shown] of [[' NearBookiOS/1.0.0', true], ['', false]] as const) {
+    const context = await open(browser, `${iphone.userAgent}${suffix}`)
+    const page = await context.newPage()
+    await page.request.post(`${api}/__reset`, { data: { reviewLogin: true } })
+    await page.goto('/login/review?next=/me')
+    await page.getByLabel('아이디 (Username)').fill('e2e-reviewer')
+    await page.getByLabel('비밀번호 (Password)').fill('e2e-only-password')
+    await page.getByRole('button', { name: '로그인 (Sign in)' }).click()
+    await expect(page).toHaveURL(/\/me$/)
+    const logOut = page.getByRole('main').getByRole('button', { name: '로그아웃' })
+    await expect(logOut).toHaveCount(shown ? 1 : 0)
+    if (shown) {
+      await logOut.click()
+      await expect(page).toHaveURL(/:3100\/$/)
+      expect((await context.cookies()).some((cookie) => /^nb_(at|rt)$/.test(cookie.name))).toBe(false)
+    }
+    await context.close()
+  }
+})
