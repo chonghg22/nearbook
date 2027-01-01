@@ -6,7 +6,7 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var model = model
-        TabView(selection: $model.tab) {
+        TabView(selection: Binding { model.tab } set: { model.select($0) }) {
             Tab("홈", systemImage: "house", value: AppTab.home) {
                 NavigationStack {
                     WebScreen(page: model.homePage)

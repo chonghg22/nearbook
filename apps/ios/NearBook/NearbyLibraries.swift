@@ -44,6 +44,9 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var isWaiting = false
     /// 한 번 물어도 위치가 여러 번 오거나 위치 바로 뒤에 오류가 오기도 한다. 처음 답만 쓴다.
     @ObservationIgnored private var needsLocation = false
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private let authorization: (() -> CLAuthorizationStatus)?
+    @ObservationIgnored private let fetch: (URLRequest) async throws -> (Data, URLResponse)
     @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
 
     /// 이만큼 지난 목록은 도서관 탭을 열거나 앱으로 돌아올 때 다시 찾는다.
@@ -54,20 +57,27 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
         return 300
     }()
 
-    override init() {
+    /// 시험에서만 권한과 서버 답을 바꿔 넣는다.
+    init(
+        authorization: (() -> CLAuthorizationStatus)? = nil,
+        fetch: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession.shared.data(for: $0) }
+    ) {
+        self.authorization = authorization
+        self.fetch = fetch
         super.init()
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.delegate = self
     }
 
+    private var permission: CLAuthorizationStatus { authorization?() ?? manager.authorizationStatus }
+
     /// 이미 허용한 사람에게만 바로 보여 준다. 권한은 사용자가 단추를 눌렀을 때만 묻는다.
     func startIfAllowed() {
-        switch manager.authorizationStatus {
+        switch permission {
         case .authorizedWhenInUse, .authorizedAlways:
             if state == .idle || state == .denied || Self.isStale(foundAt) { find() }
         case .denied, .restricted:
-            foundAt = nil
-            state = .denied
+            deny()
         default:
             break
         }
@@ -86,7 +96,7 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
 
     func find() {
         guard !isFinding else { return }
-        switch manager.authorizationStatus {
+        switch permission {
         case .notDetermined:
             isWaiting = true
             manager.requestWhenInUseAuthorization()
@@ -99,10 +109,19 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
             if foundAt == nil { state = .loading }
             manager.requestLocation()
         default:
-            isWaiting = false
-            foundAt = nil
-            state = .denied
+            deny()
         }
+    }
+
+    /// 찾던 것도 그만둔다. 늦게 온 답이 안내를 덮지 않는다.
+    private func deny() {
+        loading?.cancel()
+        isWaiting = false
+        needsLocation = false
+        isFinding = false
+        foundAt = nil
+        state = .denied
+        resumeWaiters()
     }
 
     private func finish(_ libraries: [Library]?) {
@@ -115,6 +134,10 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
         } else {
             state = .failed
         }
+        resumeWaiters()
+    }
+
+    private func resumeWaiters() {
         waiters.forEach { $0.resume() }
         waiters = []
     }
@@ -128,10 +151,12 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
         ]
         let request = URLRequest(url: AppConfig.url("/api/libraries/near").appending(queryItems: query), timeoutInterval: 15)
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await fetch(request)
+            guard !Task.isCancelled else { return }
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             finish(try Library.decodeList(data))
         } catch {
+            guard !Task.isCancelled else { return }
             finish(nil)
         }
     }
@@ -148,7 +173,7 @@ final class NearbyLibraries: NSObject, CLLocationManagerDelegate {
         MainActor.assumeIsolated {
             guard needsLocation else { return }
             needsLocation = false
-            Task { await load(coordinate) }
+            loading = Task { await load(coordinate) }
         }
     }
 

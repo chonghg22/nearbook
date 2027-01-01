@@ -24,6 +24,7 @@ struct MyScreen: View {
     ]
 
     @State private var selection: Item?
+    @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
@@ -45,6 +46,9 @@ struct MyScreen: View {
             } else {
                 ContentUnavailableView("왼쪽에서 항목을 고르세요", systemImage: "person.crop.circle")
             }
+        }
+        .onChange(of: model.reselections[.my]) {
+            if sizeClass == .compact { selection = nil }
         }
     }
 

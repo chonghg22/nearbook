@@ -77,6 +77,13 @@ final class WebPage: NSObject {
         if failure != nil, hasContent { dismissFailure() } else { webView.goBack() }
     }
 
+    /// 이 탭에서 처음 연 화면으로 돌아간다.
+    func goToStart() {
+        guard hasContent else { return }
+        if failure != nil { dismissFailure() }
+        if let first = webView.backForwardList.backList.first { webView.go(to: first) }
+    }
+
     func retry() {
         guard failure != nil else { return }
         webView.load(URLRequest(url: failedURL ?? webView.url ?? startURL))

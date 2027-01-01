@@ -3,7 +3,7 @@ import XCTest
 
 /// 웹의 앱 모드, Apple 단추, 앱 알림 화면과 앱을 이어서 본다.
 /// 그 화면이 들어 있는 웹과 `apps/web/e2e/server.mjs`가 떠 있고 `TEST_RUNNER_NEARBOOK_APP_MODE=1`일 때만 돈다.
-/// 시작 전에 앱을 지우고, 이름 순서대로 모두 돌린다.
+/// test3은 알림 권한을 아직 묻지 않은 상태가 필요하므로 시작 전에 앱을 지운다.
 @MainActor
 final class AppModeTests: XCTestCase {
     private var app: XCUIApplication!
@@ -67,18 +67,15 @@ final class AppModeTests: XCTestCase {
         XCTAssertTrue(registered == nil || registered is NSNull)
 
         // 허용하고 돌아오면 안내가 사라진다. 이 계정은 아직 켜지 않았으므로 꺼진 채로 있다.
-        switchAlertsInSettings()
+        setAlertsInSettings(true)
         XCTAssertTrue(text("설정에서 알림이 꺼져 있습니다").waitForNonExistence(timeout: 20))
         XCTAssertTrue(button("앱 알림 켜기").exists)
         shoot("alert-after-settings")
     }
 
     func test4AlertsOnOffAndLogOut() async throws {
-        launch()
-        open("알림 설정")
-        XCTAssertTrue(button("앱 알림 켜기").waitForExistence(timeout: 30))
-        button("앱 알림 켜기").tap()
-        XCTAssertTrue(text("앱 알림을 켰습니다").waitForExistence(timeout: 30))
+        try await reset()
+        try await turnAlertsOn()
         shoot("alert-on")
         let device = try await state()["device"] as? [String: Any]
         XCTAssertEqual(device?["environment"] as? String, "sandbox")
@@ -92,11 +89,11 @@ final class AppModeTests: XCTestCase {
         XCTAssertTrue(text("앱 알림을 켰습니다").waitForExistence(timeout: 30))
 
         // 설정 앱에서 끄고 돌아오면 서버에서도 지워지고, 다시 켜고 돌아오면 저절로 이어진다.
-        switchAlertsInSettings()
+        setAlertsInSettings(false)
         XCTAssertTrue(text("설정에서 알림이 꺼져 있습니다").waitForExistence(timeout: 20))
         try await waitForDevice(false)
         shoot("alert-off-in-settings")
-        switchAlertsInSettings()
+        setAlertsInSettings(true)
         XCTAssertTrue(button("앱 알림 끄기").waitForExistence(timeout: 20))
         XCTAssertFalse(text("설정에서 알림이 꺼져 있습니다").exists)
         try await waitForDevice(true)
@@ -158,11 +155,7 @@ final class AppModeTests: XCTestCase {
 
     func test6SwitchingAccountStopsAlertsOfFormerOne() async throws {
         try await reset()
-        launch(fakeApple: true)
-        signIn()
-        open("알림 설정")
-        if button("앱 알림 켜기").waitForExistence(timeout: 10) { button("앱 알림 켜기").tap() }
-        try await waitForDevice(true)
+        try await turnAlertsOn()
 
         // 로그아웃하지 않고 다른 계정으로 로그인한다.
         launch(start: "/login/review?next=/me/notifications")
@@ -190,8 +183,8 @@ final class AppModeTests: XCTestCase {
         app.launch()
     }
 
-    /// 설정 앱에서 우리 앱의 알림을 반대로 바꾸고 돌아온다.
-    private func switchAlertsInSettings() {
+    /// 설정 앱에서 우리 앱의 알림을 켜거나 끄고 돌아온다.
+    private func setAlertsInSettings(_ on: Bool) {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         let allow = settings.switches["알림 허용"].firstMatch
         if button("설정 열기").exists {
@@ -204,15 +197,60 @@ final class AppModeTests: XCTestCase {
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20))
         // 시뮬레이터는 설정 첫 화면만 여는 때가 있어 직접 찾아간다.
         if !allow.waitForExistence(timeout: 5) {
-            for name in ["앱", "우리동네책", "알림"] {
+            // 전에 보던 화면에서 열리기도 하므로 그다음 줄부터 찾는다.
+            let steps = ["앱", "우리동네책", "알림"]
+            let passed = steps.lastIndex { settings.navigationBars[$0].exists }
+            for name in steps[(passed.map { $0 + 1 } ?? 0)...] {
                 let row = settings.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ",")).firstMatch
-                for _ in 0..<5 where !(row.waitForExistence(timeout: 2) && row.isHittable) { settings.collectionViews.firstMatch.swipeUp() }
+                scroll(settings, to: row)
                 row.tap()
             }
         }
         XCTAssertTrue(allow.waitForExistence(timeout: 10))
-        (allow.switches.firstMatch.exists ? allow.switches.firstMatch : allow).tap()
+        let value = on ? "1" : "0"
+        if allow.value as? String != value {
+            (allow.switches.firstMatch.exists ? allow.switches.firstMatch : allow).tap()
+        }
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: allow)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed, "설정 앱의 알림 허용이 바뀌지 않았다")
         app.activate()
+    }
+
+    /// 내려가며 찾고, 지나쳤으면 올라오며 찾는다. 위아래 막대에 가린 줄은 누를 수 없다.
+    private func scroll(_ settings: XCUIApplication, to row: XCUIElement) {
+        let list = settings.collectionViews.firstMatch
+        func isReady() -> Bool {
+            guard row.exists, row.isHittable else { return false }
+            let top = settings.navigationBars.allElementsBoundByIndex.map(\.frame.maxY).max() ?? 0
+            return row.frame.minY >= top && row.frame.maxY <= settings.frame.maxY - 90
+        }
+        _ = row.waitForExistence(timeout: 3)
+        for step in 0..<20 where !isReady() {
+            if step < 8 { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
+        }
+        XCTAssertTrue(isReady(), "설정 앱에서 줄을 찾지 못했다: \(row)")
+    }
+
+    /// Apple 계정으로 로그인하고 앱 알림을 켠다. 앞 시험이 권한이나 로그인을 어떻게 남겼든 같은 상태에서 시작한다.
+    private func turnAlertsOn() async throws {
+        launch(fakeApple: true)
+        signIn()
+        launch()
+        open("알림 설정")
+        let on = button("앱 알림 켜기"), off = button("앱 알림 끄기")
+        XCTAssertTrue(text("앱 알림 받기").waitForExistence(timeout: 30))
+        if text("설정에서 알림이 꺼져 있습니다").waitForExistence(timeout: 3) { setAlertsInSettings(true) }
+        // 전에 켠 기록이 있으면 저절로 켜진다. 껐다가 직접 켠다.
+        if off.waitForExistence(timeout: 5) {
+            off.tap()
+            XCTAssertTrue(text("앱 알림을 껐습니다").waitForExistence(timeout: 20))
+        }
+        XCTAssertTrue(on.waitForExistence(timeout: 20))
+        on.tap()
+        let permission = springboard.alerts.firstMatch
+        if permission.waitForExistence(timeout: 3) { permission.buttons.element(boundBy: 1).tap() }
+        XCTAssertTrue(text("앱 알림을 켰습니다").waitForExistence(timeout: 30))
+        try await waitForDevice(true)
     }
 
     private func waitForDevice(_ registered: Bool, line: UInt = #line) async throws {
@@ -227,7 +265,14 @@ final class AppModeTests: XCTestCase {
     private func signIn() {
         open("로그인 · 내 책장")
         let apple = button("Apple로 로그인")
-        if apple.waitForExistence(timeout: 10) { apple.tap() }
+        if !apple.waitForExistence(timeout: 10), !text("홍길동").exists {
+            button("로그아웃").tap()
+            XCTAssertTrue(text("우리 동네 도서관").waitForExistence(timeout: 30))
+            launch(fakeApple: true)
+            open("로그인 · 내 책장")
+            XCTAssertTrue(apple.waitForExistence(timeout: 30))
+        }
+        if apple.exists { apple.tap() }
         XCTAssertTrue(text("홍길동").waitForExistence(timeout: 30))
     }
 

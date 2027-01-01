@@ -43,13 +43,15 @@ final class AppModel {
     var tab: AppTab = .home
     var externalPage: ExternalPage?
     var isEnteringISBN = false
+    /// 선택된 탭을 다시 누른 횟수. 앱이 그린 화면은 이 값이 바뀌면 처음으로 돌아간다.
+    private(set) var reselections: [AppTab: Int] = [:]
     let network = NetworkMonitor()
     let push = PushNotifications()
 
     /// 탭마다 웹뷰를 하나씩 계속 쓴다. 탭을 옮겨도 보던 자리가 남는다.
     @ObservationIgnored private var tabPages: [AppTab: WebPage] = [:]
     @ObservationIgnored private lazy var bridge = WebBridge(push: push)
-    @ObservationIgnored private let mapHandoff = MapHandoff()
+    @ObservationIgnored let mapHandoff = MapHandoff()
 
     init() {
         push.onOpen = { [weak self] in self?.openNotification($0) }
@@ -64,11 +66,19 @@ final class AppModel {
         return "/?source=ios-app"
     }()
 
+    /// 탭 막대에서 누른 탭. iOS 26은 다시 누르면 스스로 처음으로 돌아가지만 18은 그러지 않고, 웹 화면은 둘 다 그대로다.
+    func select(_ tapped: AppTab) {
+        guard tapped == tab else { return tab = tapped }
+        tabPages[tapped]?.goToStart()
+        reselections[tapped, default: 0] += 1
+    }
+
     private func openNotification(_ url: URL) {
         // 떠 있는 화면이 알림으로 연 화면을 가리지 않게 모두 닫는다.
         externalPage = nil
         isEnteringISBN = false
         Self.closeShareSheet()
+        mapHandoff.cancel()
         tab = .home
         homePage.open(url)
     }
@@ -120,8 +130,8 @@ final class MapHandoff {
     private enum State {
         case none
         case asking(webMap: URL?)
-        /// 앱이 열리면 웹의 타이머가 멈췄다가 돌아왔을 때 이어질 수 있어, 시간이 아니라 횟수로 막는다.
-        case opened
+        /// 다음 웹 지도를 한 번 막는다. 앱이 열리면 웹의 타이머가 멈췄다가 돌아왔을 때 이어질 수 있어, 시간이 아니라 횟수로 막는다.
+        case blockingNext
     }
 
     private static let appSchemes: Set<String> = ["nmap", "kakaomap"]
@@ -143,16 +153,21 @@ final class MapHandoff {
         switch state {
         case .none: return false
         case .asking: state = .asking(webMap: url)
-        case .opened: state = .none
+        case .blockingNext: state = .none
         }
         return true
+    }
+
+    /// 다른 화면으로 옮겼다. 기다리던 웹 지도를 버리고, 아직 오지 않았으면 와도 막는다.
+    func cancel() {
+        if case .asking(let webMap) = state { state = webMap == nil ? .blockingNext : .none }
     }
 
     /// 지도 앱이 열리지 않아 지금 열어야 하는 웹 지도
     func finish(_ attempt: Int?, opened: Bool) -> URL? {
         guard let attempt, attempt == self.attempt, case .asking(let webMap) = state else { return nil }
         // 이미 웹 지도를 부른 뒤라면 더 막을 것이 없다.
-        state = opened && webMap == nil ? .opened : .none
+        state = opened && webMap == nil ? .blockingNext : .none
         return opened ? nil : webMap
     }
 }

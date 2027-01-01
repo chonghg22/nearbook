@@ -15,6 +15,7 @@ struct LibrariesScreen: View {
     }
 
     @State private var nearby = NearbyLibraries()
+    @Environment(AppModel.self) private var model
     @State private var selection: Selection?
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.openURL) private var openURL
@@ -37,6 +38,10 @@ struct LibrariesScreen: View {
             }
         }
         .onAppear(perform: nearby.startIfAllowed)
+        .onChange(of: model.reselections[.libraries]) {
+            // 나란히 보이는 iPad에는 돌아갈 목록이 이미 보인다.
+            if sizeClass == .compact { selection = nil }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { nearby.startIfAllowed() }
         }

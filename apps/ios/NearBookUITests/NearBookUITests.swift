@@ -182,6 +182,56 @@ final class NearBookUITests: XCTestCase {
         XCTAssertTrue(row("시험 도서관, 100m").waitForExistence(timeout: 10))
     }
 
+    /// 선택된 탭을 다시 누르면 처음 화면으로, 다른 탭에 다녀오면 보던 자리로 돌아온다.
+    func testTappingSelectedTabReturnsToStart() throws {
+        let listener = try serve(port: 3199) { path in
+            """
+            <meta name=viewport content="width=device-width"><h1>주소 \(path.components(separatedBy: "?")[0])</h1><a href="/next">다음</a>
+            """
+        }
+        defer { listener.cancel() }
+        app.terminate()
+        app = launch(base: "http://127.0.0.1:3199")
+        for (tab, start) in [("홈", "주소 /"), ("검색", "주소 /search")] {
+            openTab(tab)
+            let next = app.webViews.links["다음"].firstMatch
+            assertShows(start)
+            next.tap()
+            assertShows("주소 /next")
+            openTab("스캔")
+            openTab(tab)
+            assertShows("주소 /next")
+            openTab(tab)
+            XCTAssertTrue(app.webViews.staticTexts[start].waitForExistence(timeout: 10), tab)
+            XCTAssertFalse(app.buttons["뒤로"].exists, tab)
+        }
+
+        openTab("스캔")
+        passCameraIntro()
+        enterISBN(isbn)
+        assertShows("주소 /book/\(isbn)")
+        openTab("홈")
+        openTab("스캔")
+        assertShows("주소 /book/\(isbn)")
+        openTab("스캔")
+        XCTAssertTrue(app.buttons["ISBN 숫자로 찾기"].firstMatch.waitForExistence(timeout: 10))
+
+        // iPad는 목록이 늘 옆에 있으므로 고른 화면을 그대로 둔다.
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        for (tab, item, page) in [("도서관", "지역별 도서관", "주소 /libraries"), ("내 정보", "공지사항", "주소 /notices")] {
+            openTab(tab)
+            if !row(item).waitForExistence(timeout: 5) || !row(item).isHittable { app.swipeUp() }
+            row(item).tap()
+            assertShows(page)
+            openTab("홈")
+            openTab(tab)
+            assertShows(page)
+            openTab(tab)
+            XCTAssertTrue(row(item).waitForExistence(timeout: 10), tab)
+            XCTAssertEqual(webText(page).exists, isPad, tab)
+        }
+    }
+
     func testBackLeavesFailedPage() throws {
         let listener = try serve(port: 3199) { path in
             path == "/dead" ? nil : """

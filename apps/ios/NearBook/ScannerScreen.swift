@@ -20,6 +20,7 @@ struct ScannerScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: Book.self) { BookPage(isbn: $0.isbn) }
         }
+        .onChange(of: model.reselections[.scan]) { path = [] }
         .sheet(isPresented: $model.isEnteringISBN) {
             ISBNEntryView { open($0) }
         }

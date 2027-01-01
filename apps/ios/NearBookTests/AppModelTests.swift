@@ -35,6 +35,30 @@ struct AppModelTests {
         #expect(!handoff.takes(web))
     }
 
+    /// 지도 앱을 묻는 중에 알림으로 다른 화면을 열었다.
+    @Test func notificationDropsWaitingWebMap() {
+        for webMapCameFirst in [true, false] {
+            let model = AppModel()
+            let attempt = model.mapHandoff.begin(app)
+            if webMapCameFirst { #expect(model.mapHandoff.takes(web)) }
+            model.push.onOpen(URL(string: "about:blank")!)
+            #expect(model.mapHandoff.finish(attempt, opened: false) == nil)
+            // 뒤늦게 온 웹 지도도 알림 화면을 덮지 않는다.
+            if !webMapCameFirst { #expect(model.mapHandoff.takes(web)) }
+            #expect(!model.mapHandoff.takes(web))
+        }
+    }
+
+    @Test func onlyTappingSelectedTabAgainReturnsToStart() {
+        let model = AppModel()
+        model.select(.my)
+        #expect(model.tab == .my && model.reselections.isEmpty)
+        model.select(.my)
+        #expect(model.tab == .my && model.reselections == [.my: 1])
+        model.select(.scan)
+        #expect(model.tab == .scan && model.reselections == [.my: 1])
+    }
+
     @Test func otherAppsAndPagesAreNotHeld() {
         let handoff = MapHandoff()
         #expect(handoff.begin(URL(string: "tel:021234567")!) == nil)
