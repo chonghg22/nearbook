@@ -78,10 +78,12 @@ it('a logout that does not reach the API signs out here and is finished by a lat
   expect(first.status).toBe(200)
   expect(cookie(first, 'nb_rt')).toMatch(/Max-Age=0/i)
   expect(cookie(first, 'nb_out')).toContain(OLD)
+  expect(cookie(first, 'nb_out')).toMatch(/Max-Age=86400;/i)
 
   jar.delete('nb_rt')
   jar.set('nb_out', OLD)
-  expect(cookie(await readSession(new Request(`${ORIGIN}/auth-api/session`)), 'nb_out')).toContain(OLD)
+  // 실패한 재시도는 하루를 새로 시작하지 않는다.
+  expect(cookie(await readSession(new Request(`${ORIGIN}/auth-api/session`)), 'nb_out')).toBeUndefined()
   logoutStatus = 204
   expect(cookie(await readSession(new Request(`${ORIGIN}/auth-api/session`)), 'nb_out')).toMatch(/^nb_out=;.*Max-Age=0/i)
   expect(ended()).toEqual([OLD, OLD, OLD])

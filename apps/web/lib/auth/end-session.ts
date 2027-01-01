@@ -7,8 +7,11 @@ import { revokeSession } from './api'
 export const ENDING_COOKIE = 'nb_out'
 const TOKEN = /^[A-Za-z0-9_-]{43}$/
 const MAX_TOKENS = 3
-/** 세션이 쓰이지 않고 남을 수 있는 가장 긴 시간. 그 뒤에는 서버에서 스스로 끝난다. */
-const MAX_AGE_SECONDS = 30 * 24 * 60 * 60
+/**
+ * 아직 살아 있는 로그인 토큰이라 공용 기기에 오래 두지 않는다. 하루 안에 끝내지 못한 세션은
+ * 만료될 때까지(마지막 사용부터 최대 30일) 서버에 남는다.
+ */
+const MAX_AGE_SECONDS = 24 * 60 * 60
 
 interface CookieReader {
   get(name: string): { value: string } | undefined
@@ -26,7 +29,8 @@ export async function endSessions(store: CookieReader, response: CookieWriter, t
   if (!tokens.length) return
   const ended = await Promise.all(tokens.map((value) => revokeSession(value, options.timeoutMs)))
   const left = tokens.filter((_, i) => !ended[i])
-  if (left.length || before.length)
+  // 그대로 남았으면 다시 쓰지 않는다. 쓰면 실패할 때마다 하루가 새로 시작된다.
+  if (left.join('.') !== before.join('.'))
     response.set(ENDING_COOKIE, left.join('.'), {
       httpOnly: true, sameSite: 'lax', path: '/', secure: options.secure, maxAge: left.length ? MAX_AGE_SECONDS : 0,
     })
