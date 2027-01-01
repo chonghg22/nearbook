@@ -8,6 +8,7 @@ import { POST } from '@/app/api/analytics/event/route'
 import { HeroSection } from '@/app/_components/hero-section'
 import { IOS_APP_MODE_SCRIPT } from '@/components/layout/ios-app-mode'
 import { SavedPlaceText } from '@/components/layout/saved-place-text'
+import { umamiLoader } from '@/components/layout/umami-script'
 import { LocationBar } from '@/components/location-bar'
 import { InstallPrompt } from '@/components/pwa/install-prompt'
 import { PwaRouteTracker } from '@/components/pwa/pwa-route-tracker'
@@ -46,24 +47,31 @@ it('recognises only the iOS app', () => {
   for (const other of [IPHONE, ANDROID, '', null, undefined, 'FakeNearBookiOS/1']) expect(isIosAppUserAgent(other)).toBe(false)
 })
 
-it('marks the page and switches Umami off in the app, and touches nothing elsewhere', () => {
-  for (const agent of [IPHONE, ANDROID]) {
+it('marks the page only in the app, and the styles hide the site frame there', () => {
+  for (const [agent, mark] of [[IPHONE, undefined], [ANDROID, undefined], [APP, 'ios']] as const) {
     setAgent(agent)
     runHeadScript()
-    expect(document.documentElement.dataset.app).toBeUndefined()
-    expect(localStorage.length).toBe(0)
+    expect(document.documentElement.dataset.app).toBe(mark)
   }
-  setAgent(APP)
-  runHeadScript()
-  expect(document.documentElement.dataset.app).toBe('ios')
-  expect(localStorage.getItem('umami.disabled')).toBe('1')
+  expect(readFileSync('app/globals.css', 'utf8')).toContain("html[data-app='ios'] body > :is(header, footer) { display: none; }")
 })
 
-it('puts the mark before the analytics script and has a rule for it', () => {
-  const layout = readFileSync('app/layout.tsx', 'utf8')
-  expect(layout.indexOf('<IosAppMode />')).toBeGreaterThan(0)
-  expect(layout.indexOf('<IosAppMode />')).toBeLessThan(layout.indexOf('key="umami"'))
-  expect(readFileSync('app/globals.css', 'utf8')).toContain("html[data-app='ios'] body > :is(header, footer) { display: none; }")
+it('adds the Umami script everywhere but in the app, with the same address and site id', () => {
+  const source = 'https://stats.example/script.js?a=</script>'
+  const added = () => [...document.head.querySelectorAll<HTMLScriptElement>('script[data-website-id]')]
+  const load = umamiLoader(source, 'site-1')
+  expect(load).not.toContain('</script>')
+  setAgent(APP)
+  new Function(load)()
+  expect(added()).toEqual([])
+  for (const agent of [IPHONE, ANDROID]) {
+    setAgent(agent)
+    new Function(load)()
+    const [script, ...more] = added()
+    expect(more).toEqual([])
+    expect([script!.getAttribute('src'), script!.dataset.websiteId]).toEqual([source, 'site-1'])
+    script!.remove()
+  }
 })
 
 it('sends no analytics from the app and creates no identifier', async () => {

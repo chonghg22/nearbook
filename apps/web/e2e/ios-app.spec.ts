@@ -37,13 +37,28 @@ test('the app and the web share one cached page, and only the app hides the site
   await web.close()
 })
 
-test('the app sends no usage events while the web still does', async ({ browser }) => {
+test('the app never contacts either statistics server while the web still does', async ({ browser }) => {
   for (const [suffix, sends] of [[' NearBookiOS/1.0.0', false], ['', true]] as const) {
     const context = await open(browser, `${iphone.userAgent}${suffix}`)
     const page = await context.newPage()
-    await page.goto('/')
-    await page.waitForLoadState('networkidle')
-    expect((await events(page)).length > 0).toBe(sends)
+    const statistics: string[] = []
+    const seen: string[][] = []
+    page.on('request', (request) => { if (/umami/.test(request.url())) statistics.push(new URL(request.url()).pathname) })
+    await page.request.post(`${api}/__reset`, { data: {} })
+    for (const path of ['/', '/terms', '/search']) {
+      await page.goto(path)
+      // 웹은 기록이 도착할 때까지, 앱은 늦게라도 나가는 요청이 없는지 잠깐 기다린다.
+      if (sends) await expect.poll(() => statistics.at(-1)).toBe('/umami-send')
+      else await page.waitForTimeout(1000)
+      seen.push(statistics.splice(0))
+    }
+    await expect.poll(async () => (await events(page)).length > 0).toBe(sends)
+    // 앱은 통계 서버에 접속하지 않고, 웹은 화면을 새로 열 때마다 한 번 받고 한 번 보낸다.
+    expect(seen).toEqual(Array(3).fill(sends ? ['/umami.js', '/umami-send'] : []))
+    await expect.poll(async () => {
+      const { umamiLoads, umamiSites } = await (await page.request.get(`${api}/__state`)).json()
+      return [umamiLoads, umamiSites]
+    }).toEqual(sends ? [3, Array(3).fill('e2e-site')] : [undefined, undefined])
     await context.close()
   }
 })

@@ -6,6 +6,7 @@ import { SiteFooter } from '@/components/layout/site-footer'
 import { EmailStatusBannerGate } from '@/components/banner/email-status-banner-gate'
 import { LocationProvider } from '@/lib/use-location-context'
 import { IosAppMode } from '@/components/layout/ios-app-mode'
+import { UmamiScript } from '@/components/layout/umami-script'
 import { RegisterSW } from '@/components/pwa/register-sw'
 import { InstallPrompt } from '@/components/pwa/install-prompt'
 import { PwaRouteTracker } from '@/components/pwa/pwa-route-tracker'
@@ -79,12 +80,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
         {umamiWebsiteId && (
-          <script
-            key="umami"
-            defer
-            src={umamiSrc}
-            data-website-id={umamiWebsiteId}
-          />
+          <UmamiScript src={umamiSrc} websiteId={umamiWebsiteId} />
         )}
       </head>
       <body className="antialiased min-h-screen bg-canvas flex flex-col">
