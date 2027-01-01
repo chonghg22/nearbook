@@ -109,3 +109,18 @@ test('turns app alerts on and off, says what is really checked, and registers ag
   expect(after.deviceWrites).toBe(writes)
   await context.close()
 })
+
+test('a signed-out reader comes back to the page they opened', async ({ browser }) => {
+  const { context, page } = await openApp(browser)
+  await reset(page, { appleLogin: true })
+  for (const path of ['/me', '/me/wishlist?source=push', '/me/libraries?source=push', '/me/notifications', '/me/delete-account']) {
+    await context.clearCookies()
+    await page.setExtraHTTPHeaders({ 'x-nearbook-return-path': '/me/not-this' })
+    await page.goto(path)
+    await expect.poll(() => new URL(page.url()).searchParams.get('next')).toBe(path)
+    await page.setExtraHTTPHeaders({})
+    await page.getByRole('button', { name: 'Apple로 로그인' }).click()
+    await expect(page).toHaveURL(`http://127.0.0.1:3100${path}`)
+  }
+  await context.close()
+})

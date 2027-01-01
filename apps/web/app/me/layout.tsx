@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { redirect } from 'next/navigation'
+import { redirectToLogin } from '@/lib/auth/login-redirect'
 import { getServerSession } from '@/lib/auth/server'
 import { MeNav } from '@/components/me/me-nav'
 
@@ -17,7 +17,7 @@ export default async function MeLayout({
   const session = await getServerSession()
 
   if (!session) {
-    redirect('/login?next=/me')
+    return redirectToLogin()
   }
 
   return (

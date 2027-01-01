@@ -1,3 +1,6 @@
+/** 미들웨어가 지금 연 주소로 항상 덮어쓴다. 레이아웃은 주소를 직접 알 수 없다. */
+export const RETURN_PATH_HEADER = 'x-nearbook-return-path'
+
 export function safeReturnPath(value: string | null | undefined): string {
   if (
     !value ||

@@ -1,4 +1,4 @@
-import { redirect } from 'next/navigation'
+import { redirectToLogin } from '@/lib/auth/login-redirect'
 import { getServerSession } from '@/lib/auth/server'
 import { NotificationSettingsForm } from './_components/notification-settings-form'
 import { SERVER_API_BASE_URL } from '@/lib/server-api'
@@ -11,7 +11,7 @@ export default async function NotificationsPage() {
   const session = await getServerSession()
 
   if (!session) {
-    redirect('/login?next=/me/notifications')
+    return redirectToLogin()
   }
 
   const res = await fetch(`${API_URL}/me/notification-preferences`, {
