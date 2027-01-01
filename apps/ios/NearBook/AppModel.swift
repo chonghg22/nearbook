@@ -43,10 +43,24 @@ final class AppModel {
     var tab: AppTab = .home
     var externalPage: ExternalPage?
     let network = NetworkMonitor()
+    let push = PushNotifications()
 
     /// 탭마다 웹뷰를 하나씩 계속 쓴다. 탭을 옮겨도 보던 자리가 남는다.
     @ObservationIgnored private var tabPages: [AppTab: WebPage] = [:]
+    @ObservationIgnored private lazy var bridge = WebBridge(push: push)
     @ObservationIgnored private var openedAppAt: Date?
+
+    init() {
+        push.onOpen = { [weak self] in self?.openNotification($0) }
+    }
+
+    var homePage: WebPage { page(for: .home, path: "/?source=ios-app") }
+
+    private func openNotification(_ url: URL) {
+        externalPage = nil
+        tab = .home
+        homePage.open(url)
+    }
 
     func page(for tab: AppTab, path: String) -> WebPage {
         if let page = tabPages[tab] { return page }
@@ -56,7 +70,7 @@ final class AppModel {
     }
 
     func makePage(_ path: String) -> WebPage {
-        WebPage(url: AppConfig.url(path)) { [weak self] in self?.handle($0) }
+        WebPage(url: AppConfig.url(path), bridge: bridge) { [weak self] in self?.handle($0) }
     }
 
     private func handle(_ decision: LinkPolicy.Decision) {

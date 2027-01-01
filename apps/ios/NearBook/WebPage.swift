@@ -30,7 +30,7 @@ final class WebPage: NSObject {
     @ObservationIgnored private var hasCommitted = false
     @ObservationIgnored private var failedURL: URL?
 
-    init(url: URL, onLink: @escaping (LinkPolicy.Decision) -> Void) {
+    init(url: URL, bridge: WebBridge, onLink: @escaping (LinkPolicy.Decision) -> Void) {
         startURL = url
         self.onLink = onLink
         let configuration = WKWebViewConfiguration()
@@ -43,6 +43,7 @@ final class WebPage: NSObject {
         super.init()
 
         configuration.userContentController.add(ScanMessageHandler(self), name: WebPageScript.scanMessage)
+        configuration.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: WebBridge.name)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -61,6 +62,11 @@ final class WebPage: NSObject {
         guard !hasStarted else { return }
         hasStarted = true
         webView.load(URLRequest(url: startURL))
+    }
+
+    func open(_ url: URL) {
+        hasStarted = true
+        webView.load(URLRequest(url: url))
     }
 
     func goBack() {

@@ -2,17 +2,14 @@ import UIKit
 import XCTest
 
 /// 화면 모음용 사진. `TEST_RUNNER_NEARBOOK_GALLERY=1`일 때만 돈다.
-/// 밝은 모드와 어두운 모드는 `xcrun simctl ui <기기 ID> appearance dark`로 바꿔 두 번 돌린다.
 @MainActor
 final class GalleryTests: XCTestCase {
     private var app: XCUIApplication!
-    private var appearance = ""
 
     override func setUp() async throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["NEARBOOK_GALLERY"] == "1", "화면 모음을 찍을 때만 실행")
         continueAfterFailure = true
-        appearance = environment["NEARBOOK_APPEARANCE"] ?? "light"
         app = XCUIApplication()
         if let base = environment["NEARBOOK_BASE_URL"] { app.launchEnvironment["NEARBOOK_BASE_URL"] = base }
     }
@@ -20,7 +17,7 @@ final class GalleryTests: XCTestCase {
     private func shoot(_ name: String, settle: TimeInterval = 3) {
         Thread.sleep(forTimeInterval: settle)
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = "\(name)-\(appearance)"
+        attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
     }
@@ -94,16 +91,64 @@ final class GalleryTests: XCTestCase {
     }
 
     /// 카카오 화면이 웹뷰 안에서 열리는지만 본다. 로그인하지 않는다.
-    func testKakaoLoginPage() {
+    func testLoginPage() {
         app.launch()
         openTab("내 정보")
         app.staticTexts["로그인 · 내 책장"].firstMatch.tap()
         let button = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS '카카오로 시작하기'")).firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 30))
-        shoot("14-login", settle: 1)
+        shoot("14-login", settle: 5)
         button.tap()
         XCTAssertTrue(app.webViews.secureTextFields.firstMatch.waitForExistence(timeout: 30))
         shoot("15-kakao")
+    }
+
+    /// iOS가 띄우는 창만 본다. 단추는 웹이 그린다. 앱을 새로 깐 상태에서 시작한다.
+    func testSystemPrompts() throws {
+        let listener = try serve(bridgePage, port: 3199)
+        defer { listener.cancel() }
+        app.launchEnvironment["NEARBOOK_BASE_URL"] = "http://127.0.0.1:3199"
+        app.launch()
+        let enable = app.webViews.buttons["enable"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 20))
+        enable.tap()
+        shoot("18-push-permission", settle: 2)
+        answerAlert(1)
+        let result = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'enable='")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 20))
+        print("RESULT", result.label)
+        XCTAssertTrue(result.label.contains("granted"))
+        app.webViews.buttons["apple"].tap()
+        shoot("19-apple-sign-in", settle: 5)
+        // 시뮬레이터에 Apple 계정이 없으면 여기까지다. 닫은 것이 웹에 실패로 전해져야 한다.
+        answerAlert(0)
+        let apple = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'apple='")).firstMatch
+        XCTAssertTrue(apple.waitForExistence(timeout: 20))
+        print("RESULT", apple.label)
+        XCTAssertTrue(["apple=canceled", "apple=failed"].contains(apple.label))
+    }
+
+    /// README의 `simctl push`를 밖에서 되풀이해 보내는 동안 돌린다. `testSystemPrompts`로 알림을 먼저 허용한다.
+    func testNotificationTap() throws {
+        let listener = try serve(bridgePage, port: 3199)
+        defer { listener.cancel() }
+        let banner = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            .descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '찜한 책을 빌릴 수 있어요'")).firstMatch
+        app.launchEnvironment["NEARBOOK_BASE_URL"] = "http://127.0.0.1:3199"
+        app.launch()
+        XCTAssertTrue(app.webViews.buttons["status"].waitForExistence(timeout: 20))
+        // 앱을 보고 있을 때
+        XCTAssertTrue(banner.waitForExistence(timeout: 30))
+        shoot("20-push-banner", settle: 0)
+        banner.tap()
+        XCTAssertTrue(app.webViews.staticTexts["path=/me/wishlist?source=push"].waitForExistence(timeout: 20))
+        // 앱이 꺼져 있을 때. 환경변수 없이 켜지므로 운영 웹의 로그인 화면이 열린다.
+        app.terminate()
+        XCTAssertTrue(banner.waitForExistence(timeout: 30))
+        banner.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        XCTAssertTrue(app.webViews.staticTexts["로그인"].firstMatch.waitForExistence(timeout: 30))
+        shoot("21-push-cold-start")
     }
 
     func testOffline() {

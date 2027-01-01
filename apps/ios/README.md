@@ -13,6 +13,8 @@ SwiftUI로 만든 앱 화면 안에서 운영 웹(`www.near-book.com`)을 보여
 | `RootView` | 탭 5개. iPad는 위쪽 탭 막대와 사이드바(둘러보기 포함) |
 | `WebPage`, `WebScreen` | 웹뷰 하나와 제목·뒤로·공유·진행·오류 화면 |
 | `WebPageScript` | 웹 머리글·바닥글 숨기기, `/scan` 링크를 앱 스캐너로 보내기 |
+| `WebBridge` | 웹이 부르는 앱 기능(Apple 로그인 창, 알림 권한과 기기 토큰). 약속은 `docs/ios-app-api.md` |
+| `PushNotifications` | 알림 권한, 기기 토큰, 눌렀을 때 여는 화면 |
 | `LinkPolicy` | 주소를 웹뷰·Safari 화면·다른 앱 중 어디에서 열지 정하기, 공유할 주소 만들기 |
 | `ScannerScreen`, `BarcodeCamera`, `ISBN` | 바코드 스캔, 카메라 권한 안내, ISBN 숫자 입력 |
 | `LibrariesScreen`, `NearbyLibraries` | 위치로 가까운 도서관 찾기(Apple 지도와 목록) |
@@ -20,7 +22,15 @@ SwiftUI로 만든 앱 화면 안에서 운영 웹(`www.near-book.com`)을 보여
 
 ## 실행과 시험
 
-Xcode에서 `NearBook.xcodeproj`를 열고 시뮬레이터를 골라 실행한다. 서명은 필요 없다.
+Xcode에서 `NearBook.xcodeproj`를 열고 시뮬레이터를 골라 실행한다. 서명은 필요 없다. 앱은 밝은 모드로 고정되어 있다.
+
+Sign in with Apple과 푸시 권한은 `NearBook.entitlements`에 있다. 시뮬레이터 빌드는 개발자 등록 없이 되고, 실제 기기 빌드부터 팀과 앱 ID 설정이 필요하다. `APS_ENVIRONMENT`는 Debug가 `development`, Release가 `production`이다.
+
+알림을 눌렀을 때는 시뮬레이터에서 볼 수 있다(알림을 먼저 허용해야 한다). 실제 알림처럼 `interruption-level`을 `passive`로 보내면 배너 없이 알림 센터에만 쌓인다.
+
+```sh
+echo '{"aps":{"alert":{"title":"찜한 책을 빌릴 수 있어요"}},"path":"/me/wishlist?source=push"}' | xcrun simctl push <기기 ID> com.nearbook.app -
+```
 
 흐름 시험은 웹의 E2E용 로컬 서버를 쓴다. 운영이나 정보나루로 요청하지 않는다.
 
@@ -38,4 +48,4 @@ xcodebuild test -project NearBook.xcodeproj -scheme NearBook -destination 'id=<�
 - `NEARBOOK_BASE_URL`: 웹 주소를 바꾼다.
 - `NEARBOOK_OFFLINE=1`: 연결이 끊긴 것으로 본다. 시뮬레이터는 Mac의 연결을 그대로 쓰기 때문이다.
 
-밝은 모드와 어두운 모드의 화면 모음은 `simctl ui`로 모드를 바꿔 가며 `TEST_RUNNER_NEARBOOK_GALLERY=1 xcodebuild test … -only-testing:NearBookUITests/GalleryTests`로 찍는다. 기본 주소가 운영 웹이므로 필요할 때만 돌린다.
+화면 모음은 `TEST_RUNNER_NEARBOOK_GALLERY=1 xcodebuild test … -only-testing:NearBookUITests/GalleryTests`로 찍는다. 기본 주소가 운영 웹이므로 필요할 때만 돌린다.

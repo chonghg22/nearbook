@@ -9,7 +9,7 @@ struct RootView: View {
         TabView(selection: $model.tab) {
             Tab("홈", systemImage: "house", value: AppTab.home) {
                 NavigationStack {
-                    WebScreen(page: model.page(for: .home, path: "/?source=ios-app"))
+                    WebScreen(page: model.homePage)
                 }
             }
             Tab("검색", systemImage: "magnifyingglass", value: AppTab.search) {

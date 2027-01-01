@@ -1,4 +1,3 @@
-import Network
 import UIKit
 import XCTest
 
@@ -113,6 +112,32 @@ final class NearBookUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH '인터넷 연결이 끊겼어요'")).firstMatch.exists)
     }
 
+    /// 웹의 단추 대신 약속(`docs/ios-app-api.md`)대로 다리를 부르는 시험 화면
+    func testBridgeAnswersOwnPageOnly() throws {
+        let listener = try serve(bridgePage, port: 3199)
+        defer { listener.cancel() }
+        app.terminate()
+        app = launch(base: "http://127.0.0.1:3199")
+
+        func ask(_ name: String) -> String {
+            let button = app.webViews.buttons[name]
+            XCTAssertTrue(button.waitForExistence(timeout: 20), name)
+            button.tap()
+            let result = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name)=")).firstMatch
+            XCTAssertTrue(result.waitForExistence(timeout: 20), name)
+            return result.label
+        }
+        XCTAssertTrue(ask("status").contains("permission"))
+        XCTAssertEqual(ask("badnonce"), "badnonce=failed")
+        XCTAssertEqual(ask("unknown"), "unknown=unavailable")
+        XCTAssertEqual(ask("frame"), "frame=unavailable")
+        // 설정 앱으로 넘어가므로 돌아와서 답을 본다.
+        app.webViews.buttons["settings"].tap()
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.Preferences").wait(for: .runningForeground, timeout: 20))
+        app.activate()
+        XCTAssertTrue(app.webViews.staticTexts["settings={}"].waitForExistence(timeout: 20))
+    }
+
     func testUnreachableServerRecoversOnRetry() throws {
         app.terminate()
         app = launch(base: "http://127.0.0.1:3199")
@@ -123,19 +148,6 @@ final class NearBookUITests: XCTestCase {
         retry.tap()
         assertShows("다시 연결됨")
         XCTAssertFalse(retry.exists)
-    }
-
-    private func serve(_ body: String, port: NWEndpoint.Port) throws -> NWListener {
-        let listener = try NWListener(using: .tcp, on: port)
-        listener.newConnectionHandler = { connection in
-            connection.start(queue: .global())
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
-                let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n"
-                connection.send(content: Data((head + body).utf8), isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
-            }
-        }
-        listener.start(queue: .global())
-        return listener
     }
 
     func testBottomOfPageClearsTabBar() {
