@@ -57,7 +57,7 @@ test('signs in with Apple inside the app and ends with the normal session cookie
   const nonces = await page.evaluate(() => (window as never as { fakeApp: { asked: { nonce: string }[] } }).fakeApp.asked.map((m) => m.nonce))
   expect(new Set(nonces).size).toBe(2)
   await button.click()
-  await expect(page).toHaveURL(/\/me\/wishlist$/)
+  await expect(page).toHaveURL(/:3100\/me\/wishlist$/)
   const cookies = await context.cookies()
   expect(cookies.filter((cookie) => /^nb_(at|rt)$/.test(cookie.name) && cookie.httpOnly)).toHaveLength(2)
   expect(cookies.some((cookie) => cookie.name === 'nb_apple')).toBe(false)
