@@ -82,7 +82,7 @@ test('the app has its own way to log out, because the site menu is hidden', asyn
     await page.getByLabel('아이디 (Username)').fill('e2e-reviewer')
     await page.getByLabel('비밀번호 (Password)').fill('e2e-only-password')
     await page.getByRole('button', { name: '로그인 (Sign in)' }).click()
-    await expect(page).toHaveURL(/\/me$/)
+    await expect(page).toHaveURL(/:3100\/me$/)
     const logOut = page.getByRole('main').getByRole('button', { name: '로그아웃' })
     await expect(logOut).toHaveCount(shown ? 1 : 0)
     if (shown) {
