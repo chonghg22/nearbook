@@ -232,6 +232,40 @@ final class NearBookUITests: XCTestCase {
         }
     }
 
+    /// 꺼진 앱을 알림으로 열면 이전 기록이 없다. 그래도 홈 탭을 다시 누르면 홈이 나와야 한다.
+    func testHomeIsReachableAfterLaunchFromNotification() throws {
+        let listener = try serve(port: 3199) { path in
+            """
+            <meta name=viewport content="width=device-width"><h1>주소 \(path.components(separatedBy: "?")[0])</h1><a href="/next">다음</a>
+            """
+        }
+        defer { listener.cancel() }
+        app.terminate()
+        app = launch(base: "http://127.0.0.1:3199", environment: ["NEARBOOK_LAUNCH_NOTIFICATION": "/me/wishlist?source=push"])
+        let home = app.webViews.staticTexts["주소 /"], back = app.buttons["뒤로"].firstMatch
+        assertShows("주소 /me/wishlist")
+        XCTAssertFalse(back.exists)
+        openTab("홈")
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+
+        // 뒤로 가면 알림으로 연 화면이고, 거기서도 홈으로 갈 수 있다.
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        assertShows("주소 /me/wishlist")
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
+        openTab("홈")
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+
+        // 홈에서 더 들어간 뒤에도 알림 화면이 아니라 홈으로 돌아온다. 홈에서 또 눌러도 그대로다.
+        app.webViews.links["다음"].firstMatch.tap()
+        assertShows("주소 /next")
+        openTab("홈")
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        openTab("홈")
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(home.exists)
+    }
+
     func testBackLeavesFailedPage() throws {
         let listener = try serve(port: 3199) { path in
             path == "/dead" ? nil : """

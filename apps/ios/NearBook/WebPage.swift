@@ -77,11 +77,20 @@ final class WebPage: NSObject {
         if failure != nil, hasContent { dismissFailure() } else { webView.goBack() }
     }
 
-    /// 이 탭에서 처음 연 화면으로 돌아간다.
+    /// 이 탭의 시작 화면으로 돌아간다. 꺼진 앱을 알림으로 열었으면 기록에 시작 화면이 없으므로 새로 연다.
     func goToStart() {
         guard hasContent else { return }
         if failure != nil { dismissFailure() }
-        if let first = webView.backForwardList.backList.first { webView.go(to: first) }
+        let history = webView.backForwardList
+        if let start = history.backList.first(where: { isStart($0.url) }) {
+            webView.go(to: start)
+        } else if let current = history.currentItem, !isStart(current.url) {
+            webView.load(URLRequest(url: startURL))
+        }
+    }
+
+    private func isStart(_ url: URL) -> Bool {
+        policy.isInternal(url) && url.path() == startURL.path()
     }
 
     func retry() {

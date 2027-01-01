@@ -47,6 +47,7 @@ xcodebuild test -project NearBook.xcodeproj -scheme NearBook -destination 'id=<�
 
 - `NEARBOOK_BASE_URL`: 웹 주소를 바꾼다.
 - `NEARBOOK_NEARBY_MAX_AGE`: 가까운 도서관 목록을 오래됐다고 보는 시간(초). 기본은 300이다.
+- `NEARBOOK_LAUNCH_NOTIFICATION`: 꺼진 앱을 이 주소의 알림으로 연 것처럼 시작한다
 - `NEARBOOK_START_PATH`: 홈 탭에서 처음 열 주소
 - `NEARBOOK_OFFLINE=1`: 연결이 끊긴 것으로 본다. 시뮬레이터는 Mac의 연결을 그대로 쓰기 때문이다.
 
