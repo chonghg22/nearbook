@@ -1,0 +1,160 @@
+# iOS 앱과 웹·서버 사이의 약속
+
+작성일 2027-01-01. 대상은 `apps/ios`(User-Agent에 `NearBookiOS/`가 들어가는 앱)다. Apple 로그인, 찜한 책 알림, 로그아웃과 계정 삭제를 다룬다.
+
+## 1. 원칙
+
+- **화면과 세션은 웹이 맡고, 앱은 OS 기능만 빌려준다.** Apple 단추, 알림 켜기 단추, 서버 호출은 모두 웹 화면에 있다. 앱은 Apple 로그인 창을 띄우고 APNs 기기 토큰을 건네준다.
+- **앱은 세션 쿠키를 만지지 않는다.** 서버 호출이 WKWebView 안의 같은 출처 `fetch`로 나가므로 응답의 `Set-Cookie`가 곧바로 그 웹뷰의 쿠키 저장소에 들어간다. `URLSession`으로 부르거나 `WKHTTPCookieStore`로 옮기지 않는다.
+- 모든 탭의 웹뷰가 기본 데이터 저장소(`WKWebsiteDataStore.default()`)를 함께 써야 한 번 로그인하면 모든 탭이 로그인된다.
+- 서버 설정이 없거나 앱에 다리(2절)가 없으면 단추가 나오지 않는다. 카카오 로그인과 메일 알림은 지금처럼 동작한다. 그래서 서버와 앱을 어느 순서로 내도 된다.
+
+## 2. 웹 ↔ 앱 다리
+
+앱은 `WKScriptMessageHandlerWithReply`를 이름 `nearbook`으로, 페이지 세계(`.page`)에 등록한다.
+
+```swift
+configuration.userContentController.addScriptMessageHandler(handler, contentWorld: .page, name: "nearbook")
+```
+
+웹은 `await window.webkit.messageHandlers.nearbook.postMessage({ type, ... })`로 부르고 답을 기다린다.
+
+**앱이 반드시 확인할 것**: `message.frameInfo.isMainFrame`이 참이고 `frameInfo.securityOrigin`의 프로토콜·호스트·포트가 `AppConfig.baseURL`과 같을 때만 답한다. 아니면 `unavailable`로 거절한다. 카카오 로그인 화면도 같은 웹뷰에서 열리기 때문이다.
+
+실패는 `replyHandler(nil, "<코드>")`로 알린다. 코드는 아래 셋뿐이다.
+
+| 코드 | 뜻 | 웹 동작 |
+| --- | --- | --- |
+| `canceled` | 사용자가 창을 닫음(`ASAuthorizationError.canceled`) | 안내 없이 원래 화면 |
+| `unavailable` | 이 기기나 빌드에서 쓸 수 없음, 출처가 다름 | "이 기기에서 사용할 수 없습니다" |
+| `failed` | 그 밖의 오류 | "다시 시도해 주세요" |
+
+### `apple-sign-in`
+
+요청 `{ "type": "apple-sign-in", "nonce": "<소문자 16진수 64자>" }`
+
+- `ASAuthorizationAppleIDRequest.nonce`에 받은 값을 **그대로** 넣는다. 다시 해시하지 않는다(서버가 이미 SHA-256으로 만든 값이다).
+- `requestedScopes = [.fullName]`. 메일은 요청하지 않는다. 서버가 쓰지 않고 저장하지 않는다.
+
+답
+
+```json
+{ "identityToken": "<JWT 문자열>", "authorizationCode": "<문자열>", "fullName": "홍길동" }
+```
+
+- `identityToken`과 `authorizationCode`는 `Data`를 UTF-8 문자열로 바꾼 것이다. 둘 중 하나라도 없으면 `failed`.
+- `fullName`은 `PersonNameComponentsFormatter`로 만든 문자열이고 없으면 뺀다. Apple은 처음 한 번만 준다.
+- 앱은 이 값들을 저장하거나 기록에 남기지 않는다.
+
+### `push-status`
+
+요청 `{ "type": "push-status" }`. **권한 창을 띄우지 않는다.**
+
+답
+
+```json
+{ "permission": "granted", "token": "<16진수>", "environment": "production" }
+```
+
+- `permission`: `granted`(authorized, provisional, ephemeral), `denied`, `undetermined`.
+- `granted`이면 `registerForRemoteNotifications()`로 받은 지금 토큰을 넣는다. 토큰을 10초 안에 받지 못하면 `token` 없이 답한다.
+- `token`: 기기 토큰 바이트의 소문자 16진수. 길이를 고정하지 않는다.
+- `environment`: 서명 프로필의 `aps-environment`가 `development`이면 `sandbox`, 아니면 `production`. TestFlight와 App Store는 `production`이다.
+
+### `push-enable`
+
+요청 `{ "type": "push-enable" }`. 사용자가 웹의 "앱 알림 켜기"를 눌렀을 때만 온다.
+
+- `undetermined`이면 권한 창(`[.alert, .sound, .badge]`)을 띄우고, 이미 정해졌으면 창 없이 지금 상태를 답한다.
+- 답은 `push-status`와 같다. 거부는 오류가 아니라 `permission: "denied"`다.
+
+### `open-settings`
+
+요청 `{ "type": "open-settings" }`. 앱의 알림 설정(`UIApplication.openNotificationSettingsURLString`)을 연다. 답은 `{}`.
+
+앱은 첫 실행 때 권한 창을 먼저 띄우지 않는다. 웹의 단추가 시작점이다.
+
+## 3. Apple 로그인
+
+```
+웹 /login(앱에서만 단추) ─ POST /auth-api/apple/nonce ─▶ 웹 서버: nonce 원문은 httpOnly 쿠키, 해시는 응답
+웹 ─ nearbook: apple-sign-in(nonce 해시) ─▶ 앱 ─ Apple 창 ─▶ 토큰과 인가 코드
+웹 ─ POST /auth-api/apple/session ─▶ 웹 서버 ─▶ API POST /auth/apple/session ─▶ 검증, Apple 코드 교환
+웹 서버 ─ Set-Cookie: nb_at, nb_rt ─▶ 웹뷰, 웹이 원래 보던 화면으로 이동
+```
+
+아래 주소는 **웹 화면이 부른다. 앱이 직접 부르지 않는다.** 앱 시험용 가짜 서버를 만들 때 참고한다.
+
+`POST /auth-api/apple/nonce` → `200 { "nonce": "<16진수 64자>" }` + 쿠키 `nb_apple`(10분). 꺼져 있으면 `404 { "error": "not_found" }`.
+
+`POST /auth-api/apple/session`, 본문 `{ identityToken, authorizationCode, fullName? }`
+
+| 상태 | 본문 | 뜻 |
+| --- | --- | --- |
+| 200 | `{ "ok": true }` | 세션 쿠키 두 개가 들어갔다 |
+| 401 | `{ "error": "login_failed" }` | 토큰·nonce·코드가 틀리거나 만료되거나 이미 썼다. 처음부터 다시 한다 |
+| 403 | `{ "error": "forbidden" }` | 다른 출처에서 불렀다 |
+| 404 | `{ "error": "not_found" }` | 서버 설정이 없어 꺼져 있다 |
+| 503 | `{ "error": "unavailable" }` | Apple이나 API가 답하지 않는다. 처음부터 다시 한다 |
+
+한 번 쓴 토큰과 코드는 다시 쓸 수 없다. 재시도는 항상 nonce부터 시작한다.
+
+Apple 계정은 늘 새 계정이다. 같은 사람의 카카오 계정과 자동으로 합치지 않는다.
+
+세션 쿠키 `nb_at`(15분)과 `nb_rt`(최대 30일, 쓸 때마다 연장, 로그인부터 최대 90일)는 httpOnly다. 카카오 로그인과 똑같고 갱신은 웹 서버가 한다.
+
+## 4. 알림 기기 등록
+
+기기 토큰은 **로그인 세션에 묶인다.** 앱이 할 일은 다리의 답뿐이고 등록·해제는 웹이 한다.
+
+| 언제 | 누가 | 무엇 |
+| --- | --- | --- |
+| 알림 설정에서 켬 | 웹 | `push-enable` → `granted`이면 등록 |
+| 앱을 열 때, 로그인한 뒤 | 웹 | 이 계정이 이 기기에서 켰으면 `push-status` → 지금 토큰으로 다시 등록(토큰이 바뀐 경우도 여기서 맞는다) |
+| 알림 설정에서 끔 | 웹 | 이 세션의 기기 해제 |
+| 로그아웃 | 서버 | 세션과 함께 기기 토큰 삭제 |
+| 계정 삭제 | 서버 | 계정과 함께 기기 토큰 삭제 |
+| 다른 계정으로 로그인 | 서버 | 같은 토큰을 새 계정으로 옮긴다. 앞 계정의 알림은 오지 않는다. 새 계정은 직접 켜야 한다 |
+| APNs가 무효라고 답함 | 서버 | 토큰 삭제 |
+
+세션이 끝나면(30일 동안 열지 않음) 알림도 멈춘다. 다시 로그인하면 이어진다.
+
+웹이 부르는 주소(`/auth-api/ios-device`, 로그인 쿠키와 같은 출처 필요)
+
+- `PUT { "token": "<16진수>", "environment": "production" | "sandbox" }` → `200 { "ok": true }`
+- `DELETE` → `200 { "ok": true }`. 등록이 없어도 성공이다.
+- `GET` → `200 { "enabled": true, "registered": false }`. `enabled`는 서버에 APNs 설정이 있는지다.
+- 오류: `400 invalid_device`, `401 authentication_required`, `403 forbidden`, `404 not_found`(APNs 설정 없음), `503 unavailable`.
+
+## 5. 알림 내용과 눌렀을 때
+
+```json
+{
+  "aps": {
+    "alert": { "title": "찜한 책을 빌릴 수 있어요", "body": "책 제목 외 2권 · 도서관 이름" },
+    "interruption-level": "passive",
+    "thread-id": "wishlist"
+  },
+  "path": "/me/wishlist?source=push"
+}
+```
+
+- 새벽 4시 확인 뒤 보내므로 소리와 진동이 없다(`passive`, `sound` 없음). 앱 아이콘 숫자도 쓰지 않는다.
+- 누르면 `path`를 `AppConfig.baseURL`에 붙여 연다. **`path`가 `/`로 시작하고 `//`로 시작하지 않으며, 만든 주소의 출처가 `baseURL`과 같을 때만** 연다. 아니면 홈을 연다.
+- 앱이 꺼진 상태에서 눌러도(`didReceive response`) 같은 화면을 연다.
+- 앱이 열려 있을 때 오면 `willPresent`에서 `[.list, .banner]`로 보여 준다.
+- 로그아웃된 상태면 웹이 로그인 화면으로 보냈다가 원래 화면으로 돌려보낸다.
+
+## 6. 로그아웃과 계정 삭제
+
+앱이 따로 할 일은 없다. 지금처럼 `/me`와 `/account-deletion`을 연다.
+
+계정 삭제는 우리 자료를 먼저 지우고 Apple 토큰 취소나 카카오 연결 끊기를 이어서 한다. 외부 호출이 늦거나 실패해도 화면에는 삭제 완료로 보이고 서버가 뒤에서 다시 시도한다.
+
+사용자가 iPhone 설정에서 Apple 로그인 사용을 중단하면 Apple이 서버에 알리고 서버가 세션을 끝낸다. 앱은 다음 화면에서 로그아웃 상태가 된다. 앱이 `getCredentialState`를 확인할 필요는 없다.
+
+## 7. 앱 프로젝트에 필요한 것
+
+- Capabilities: Sign in with Apple, Push Notifications.
+- 번들 ID `com.nearbook.app`. 서버는 이 값을 토큰의 대상(`aud`)과 APNs 주제(`apns-topic`)로 확인한다.
+- User-Agent에 `NearBookiOS/<버전>`. 웹은 이것으로만 앱을 알아본다.
