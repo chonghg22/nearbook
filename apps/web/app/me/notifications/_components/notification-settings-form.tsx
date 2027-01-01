@@ -239,7 +239,7 @@ export function NotificationSettingsForm({
 
       <div className="mt-6 rounded-xl bg-gray-50 p-4 text-sm text-gray-600">
         <p>대상: 위시리스트에 담긴 책</p>
-        <p>기준 도서관: 기본 도서관 우선, 없으면 등록 도서관 또는 같은 지역 도서관 fallback</p>
+        <p>기준 도서관: 기본 도서관. 없으면 등록한 다른 도서관이나 같은 지역의 도서관을 대신 확인합니다.</p>
         <p>중복 방지: 같은 책·도서관 조합은 7일 내 재발송하지 않습니다.</p>
       </div>
 

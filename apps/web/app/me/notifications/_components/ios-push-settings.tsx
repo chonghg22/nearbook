@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { askIosApp, hasIosBridge, IosBridgeError } from '@/lib/ios-bridge'
 import { getIosDevice, turnOffIosPush, turnOnIosPush, type IosDevice } from '@/lib/ios-push'
 
@@ -18,21 +18,36 @@ export function IosPushSettings() {
   const [saving, setSaving] = useState(false)
   const [denied, setDenied] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const busy = useRef(false)
+  const latest = useRef(0)
 
   useEffect(() => {
     if (!hasIosBridge()) return
-    let active = true
-    // 설정 앱에서 권한을 끈 뒤에는 서버에 등록이 남아 있어도 꺼진 것으로 보인다.
-    void Promise.all([getIosDevice(), askIosApp('push-status').catch(() => null)]).then(([found, state]) => {
-      if (!active || !found) return
-      setDenied(state?.permission === 'denied')
-      setDevice({ ...found, registered: found.registered && state?.permission === 'granted' })
-    })
-    return () => { active = false }
+    const refresh = async () => {
+      // 켜고 끄는 중에는 그 결과가 맞다.
+      if (busy.current) return
+      const turn = ++latest.current
+      const [found, state] = await Promise.all([getIosDevice(), askIosApp('push-status').catch(() => null)])
+      // 늦게 온 이전 답은 버린다.
+      if (turn !== latest.current) return
+      if (state) setDenied(state.permission === 'denied')
+      // 기기 설정에서 권한을 끈 뒤에는 서버에 등록이 남아 있어도 꺼진 것으로 보인다.
+      if (found) setDevice({ ...found, registered: found.registered && state?.permission === 'granted' })
+    }
+    // 기기 설정에서 알림을 바꾸고 돌아오면 다시 묻는다.
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh() }
+    void refresh()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      latest.current += 1
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   async function toggle() {
-    if (!device || saving) return
+    if (!device || busy.current) return
+    busy.current = true
+    latest.current += 1
     setSaving(true)
     setMessage(null)
     try {
@@ -53,6 +68,7 @@ export function IosPushSettings() {
         ? '이 기기에서는 앱 알림을 쓸 수 없습니다.'
         : '앱 알림을 바꾸지 못했습니다. 잠시 후 다시 시도해 주세요.')
     } finally {
+      busy.current = false
       setSaving(false)
     }
   }
@@ -84,7 +100,7 @@ export function IosPushSettings() {
       </div>
       {denied && (
         <div className="mt-3 text-sm text-amber-800">
-          <p>iPhone 설정에서 알림이 꺼져 있습니다.</p>
+          <p>기기 설정에서 알림이 꺼져 있습니다.</p>
           <button type="button" onClick={() => void askIosApp('open-settings').catch(() => {})} className="font-semibold underline">
             설정 열기
           </button>

@@ -126,7 +126,7 @@ export default function AccountDeletionPage() {
             카카오톡 설정 → 카카오계정 → 연결된 서비스 관리 → 외부 서비스 → 우리동네책 → 연결 끊기
           </p>
           <p className="mt-2 font-medium text-gray-900">
-            iPhone 설정 → 내 이름 → 로그인 및 보안 → Apple로 로그인 → 우리동네책 → 삭제
+            iPhone·iPad 설정 → 내 이름 → 로그인 및 보안 → Apple로 로그인 → 우리동네책 → 삭제
           </p>
           <p className="mt-2">
             메뉴 이름은 버전에 따라 다를 수 있습니다. 카카오에서 연결만 끊으면 우리동네책 계정은 삭제되지 않습니다. Apple에서 연결을 끊으면 Apple이 알려 온 뒤 우리동네책 계정도 삭제됩니다.

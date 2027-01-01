@@ -124,3 +124,28 @@ test('a signed-out reader comes back to the page they opened', async ({ browser 
   }
   await context.close()
 })
+
+test('the alert setting follows what was changed in the device settings meanwhile', async ({ browser }) => {
+  const { context, page } = await openApp(browser)
+  await reset(page, { appleLogin: true, iosPush: true })
+  const comeBackWith = (permission: string) => page.evaluate((value) => {
+    (window as never as { fakeApp: { permission: string } }).fakeApp.permission = value
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, permission)
+  const warning = page.getByText('기기 설정에서 알림이 꺼져 있습니다.')
+  await page.addInitScript(() => { try { localStorage.setItem('fake-permission', 'denied') } catch { /* 첫 빈 화면 */ } })
+  await page.goto('/login?next=/me/notifications')
+  await page.getByRole('button', { name: 'Apple로 로그인' }).click()
+  await expect(warning).toBeVisible()
+
+  await comeBackWith('granted')
+  await expect(warning).toHaveCount(0)
+  await page.getByRole('button', { name: '앱 알림 켜기' }).click()
+  await expect(page.getByRole('button', { name: '앱 알림 끄기' })).toBeVisible()
+  await comeBackWith('denied')
+  await expect(warning).toBeVisible()
+  await expect(page.getByRole('button', { name: '앱 알림 켜기' })).toBeVisible()
+  await comeBackWith('granted')
+  await expect(page.getByRole('button', { name: '앱 알림 끄기' })).toBeVisible()
+  await context.close()
+})
