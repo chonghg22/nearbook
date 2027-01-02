@@ -6,6 +6,7 @@ const mocked = vi.hoisted(() => ({
   params: new URLSearchParams('next=/me/libraries'),
 }))
 const reviewLogin = vi.hoisted(() => vi.fn(async () => false))
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
 vi.mock('@/lib/auth/api', () => ({ reviewLoginEnabled: reviewLogin }))
 vi.mock('next/navigation', () => ({ useSearchParams: () => mocked.params }))
 const original = window.location

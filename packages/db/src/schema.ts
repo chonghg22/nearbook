@@ -407,6 +407,47 @@ export const authSessions = nearbookSchema.table('auth_sessions', {
   expiresIdx: index('auth_sessions_expires_idx').on(t.expiresAt),
 }))
 
+// iOS 앱(0013). user_id가 없다: 기기는 세션에, Apple 토큰은 로그인 연결에 묶여 함께 지워진다.
+export const appleRefreshTokens = nearbookSchema.table('apple_refresh_tokens', {
+  identityId: integer('identity_id').primaryKey().references(() => authIdentities.id, { onDelete: 'cascade' }),
+  tokenEncrypted: text('token_encrypted').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const authUsedNonces = nearbookSchema.table('auth_used_nonces', {
+  nonceHash: char('nonce_hash', { length: 64 }).primaryKey(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+})
+
+export const providerUnlinkJobs = nearbookSchema.table('provider_unlink_jobs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  provider: varchar('provider', { length: 32 }).notNull(),
+  providerUserId: varchar('provider_user_id', { length: 128 }).notNull(),
+  secretEncrypted: text('secret_encrypted'),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const iosDevices = nearbookSchema.table('ios_devices', {
+  sessionId: uuid('session_id').primaryKey().references(() => authSessions.id, { onDelete: 'cascade' }),
+  token: varchar('token', { length: 512 }).notNull().unique(),
+  environment: varchar('environment', { length: 16 }).notNull(),
+  registeredAt: timestamp('registered_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const wishlistPushChecks = nearbookSchema.table('wishlist_push_checks', {
+  isbn: varchar('isbn', { length: 20 }).notNull(),
+  libraryId: integer('library_id').notNull(),
+  checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
+  // The last extra provider lookup; empty when the answer came from the mail run.
+  lookedUpAt: timestamp('looked_up_at', { withTimezone: true }),
+  // Available, but not everyone could be told: checked first the next day, once.
+  retryFirst: boolean('retry_first').notNull().default(false),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.isbn, t.libraryId] }),
+}))
+
 // 19. 검색 통계 (정보나루 실제 총 건수 캐시)
 export const searchStats = nearbookSchema.table('search_stats', {
   query: varchar('query', { length: 256 }).notNull(),

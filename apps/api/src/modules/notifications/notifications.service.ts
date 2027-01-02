@@ -52,6 +52,8 @@ export class NotificationsService {
         weeklyDigestDayOfWeek: pref.weeklyDigestDayOfWeek,
         lastBounceAt: pref.lastBounceAt,
         lastBounceReason: pref.lastBounceReason,
+        // The morning run skips a reader for whom this finds nothing.
+        hasLibrary: Boolean(await this.getDefaultLibraryForUser(user.id, user.region)),
       },
     }
   }

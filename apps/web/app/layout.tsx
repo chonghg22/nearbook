@@ -10,6 +10,8 @@ import { OpenedBookMarker } from '@/components/book/opened-book-marker'
 import { UmamiScript } from '@/components/layout/umami-script'
 import { RegisterSW } from '@/components/pwa/register-sw'
 import { InstallPrompt } from '@/components/pwa/install-prompt'
+import { IosPushSync } from '@/components/pwa/ios-push-sync'
+import { WebPushSync } from '@/components/pwa/web-push-sync'
 import { PwaRouteTracker } from '@/components/pwa/pwa-route-tracker'
 import { isProductionDeployment } from '@/lib/seo/deployment-environment'
 import { getSiteOrigin } from '@/lib/seo/site-url'
@@ -87,6 +89,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="antialiased min-h-screen bg-canvas flex flex-col">
         <RegisterSW />
         <PwaRouteTracker />
+        <IosPushSync />
+        <WebPushSync />
         <LocationProvider>
           <SiteHeader />
           <EmailStatusBannerGate />

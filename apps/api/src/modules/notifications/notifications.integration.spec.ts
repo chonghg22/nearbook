@@ -38,7 +38,7 @@ suite('wishlist mail on isolated PostgreSQL', () => {
   const service = new NotificationsService({} as never, new ConfigService({}))
   const webhook = new ResendWebhookService(notify as never)
   const digest = () => new WishlistDigestCron({ getBookOwnershipAsCron: lookup } as never, service,
-    resend as never, notify as never, push as never).run()
+    resend as never, notify as never, push as never, { enabled: false } as never).run()
   const mailed = () => resend.send.mock.calls.map(([mail]) => mail.to)
   const preference = async (id: number) => (await rows(`SELECT email_on_available AS on, email_status AS status,
     soft_bounce_count AS soft, length(last_bounce_reason) AS reason FROM nearbook.notification_preferences WHERE user_id = ${id}`))[0]

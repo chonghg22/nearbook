@@ -30,12 +30,15 @@ function recorder(user: { id: number } | undefined, session: { id: string } | nu
   return deleted
 }
 
+// Nothing is configured, so no provider is asked.
+const service = () => new AccountService({ enqueue: async () => [], runNow: async () => undefined } as never)
+
 describe('AccountService', () => {
   afterEach(() => jest.restoreAllMocks())
 
   it('deletes from every table that has a user_id, then the user last', async () => {
     const deleted = recorder({ id: 7 })
-    await new AccountService().deleteAccount('subject', 'sid')
+    await service().deleteAccount('subject', 'sid')
     const owned = (Object.values(schema) as unknown[])
       .filter((value): value is PgTable => value instanceof PgTable)
       .filter((table) => getTableConfig(table).columns.some((column) => column.name === 'user_id'))
@@ -49,18 +52,18 @@ describe('AccountService', () => {
 
   it('treats an account that is already gone as done and deletes nothing', async () => {
     const deleted = recorder(undefined)
-    await expect(new AccountService().deleteAccount('subject', 'sid')).resolves.toBeUndefined()
+    await expect(service().deleteAccount('subject', 'sid')).resolves.toBeUndefined()
     expect(deleted).toEqual([])
   })
 
   it('fails, so the transaction rolls back, when the database silently keeps the user row', async () => {
     recorder({ id: 7 }, { id: 'sid' }, 0)
-    await expect(new AccountService().deleteAccount('subject', 'sid')).rejects.toThrow('account row was not deleted')
+    await expect(service().deleteAccount('subject', 'sid')).rejects.toThrow('account row was not deleted')
   })
 
   it.each([['revoked or unknown', 'sid'], ['missing', undefined]])('refuses a %s session and deletes nothing', async (_case, sid) => {
     const deleted = recorder({ id: 7 }, null)
-    await expect(new AccountService().deleteAccount('subject', sid)).rejects.toMatchObject({ status: 401 })
+    await expect(service().deleteAccount('subject', sid)).rejects.toMatchObject({ status: 401 })
     expect(deleted).toEqual([])
   })
 })

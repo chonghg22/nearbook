@@ -80,7 +80,7 @@ function setup(provider: (isbn: string) => unknown = () => answer('Y'), pushServ
   const cron = new WishlistDigestCron(
     new JeongbonaruService(client as never, cache as never),
     { getDefaultLibraryForUser: async () => ({ libraryId: 1, libraryName: '도서관' }) } as never,
-    resend as never, notify as never, pushService ?? (push as never),
+    resend as never, notify as never, pushService ?? (push as never), { enabled: false, anyEnabled: false } as never,
   )
   const asked = () => client.get.mock.calls.map(([, params]) => params.isbn13)
   const mailed = () => resend.send.mock.calls.map(([mail]) => mail.to)

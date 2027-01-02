@@ -65,10 +65,10 @@ export function DeleteAccountForm({ nickname }: { nickname: string | null }) {
       </section>
 
       <p className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm leading-6 text-red-700">
-        삭제한 정보는 되돌릴 수 없습니다. 같은 카카오 계정으로 다시 로그인하면 빈 새 계정이 만들어집니다.
+        삭제한 정보는 되돌릴 수 없습니다. 같은 계정으로 다시 로그인하면 빈 새 계정이 만들어집니다.
       </p>
       <p className="mt-4 text-sm leading-6 text-gray-600">
-        남는 정보와 카카오 연결을 끊는 방법은{' '}
+        남는 정보와 카카오·Apple 연결 안내는{' '}
         <Link href="/account-deletion" className="font-semibold text-primary-700 hover:underline">계정 삭제 안내</Link>에서
         확인하세요.
       </p>

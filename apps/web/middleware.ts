@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { refreshSession } from '@/lib/auth/api'
+import { RETURN_PATH_HEADER } from '@/lib/auth-return-path'
 import {
   ACCESS_COOKIE,
   LEGACY_COOKIE,
@@ -54,6 +55,8 @@ export async function middleware(request: NextRequest) {
   }
   for (const name of legacy) request.cookies.delete(name)
 
+  // Always overwritten, so a visitor cannot choose it with a header of their own.
+  request.headers.set(RETURN_PATH_HEADER, `${request.nextUrl.pathname}${request.nextUrl.search}`)
   const forwarded = { request: { headers: request.headers } }
   const response = preparingUrl ? NextResponse.rewrite(preparingUrl, forwarded) : NextResponse.next(forwarded)
   if (issued) writeSessionCookies(response.cookies, issued, secure)

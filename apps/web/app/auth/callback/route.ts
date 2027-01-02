@@ -2,9 +2,11 @@ import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { safeReturnPath } from '@/lib/auth-return-path'
 import { openKakaoSession } from '@/lib/auth/api'
+import { endSessions } from '@/lib/auth/end-session'
 import {
   LEGACY_COOKIE,
   OAUTH_STATE_COOKIE,
+  REFRESH_COOKIE,
   writeSessionCookies,
 } from '@/lib/auth/session-cookies'
 import { publicOrigin } from '@/lib/auth/origin'
@@ -52,6 +54,8 @@ export async function GET(request: Request) {
   response.headers.set('Cache-Control', 'no-store')
   response.cookies.set(OAUTH_STATE_COOKIE, '', { path: '/auth', maxAge: 0 })
   writeSessionCookies(response.cookies, result.session, secure)
+  // The session this browser had before would otherwise stay open, with its phone registered for alerts.
+  await endSessions(store, response.cookies, store.get(REFRESH_COOKIE)?.value, { secure, timeoutMs: 3_000 })
   for (const legacy of store.getAll().filter((c) => LEGACY_COOKIE.test(c.name)))
     response.cookies.set(legacy.name, '', { path: '/', maxAge: 0 })
   return response
