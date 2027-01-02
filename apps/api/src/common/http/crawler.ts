@@ -35,7 +35,8 @@ const IOS_APP_UA = /\bNearBookiOS\//
 
 /**
  * Who may spend the holdings share: the web app's mark (a book opened inside the site, the check button) or the
- * iOS app. Everyone else gets stored answers only. Both can be imitated; the daily share still bounds the cost.
+ * iOS app. Everyone else gets stored answers only. Both can be imitated; the daily holdings and regular shares
+ * still bound the cost.
  */
 export function mayCheckHoldings(userAgent: string | undefined, mark: string | undefined): boolean {
   return isBrowserUserAgent(userAgent) && (mark === '1' || IOS_APP_UA.test(userAgent ?? ''))
