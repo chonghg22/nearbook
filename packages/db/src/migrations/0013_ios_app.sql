@@ -42,11 +42,13 @@ CREATE TABLE IF NOT EXISTS nearbook.ios_devices (
   registered_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 앱 알림만 받는 회원의 책을 언제 확인했는지. 오래 못 본 책부터 확인하는 데 쓴다. 회원 정보는 없다.
-CREATE TABLE IF NOT EXISTS nearbook.wishlist_app_checks (
+-- 메일이 닿지 않아 푸시(앱 알림, 웹 푸시)만 받는 회원의 책을 언제 확인했는지. 오래 못 본 책부터 확인하고
+-- looked_up_at으로 오늘 더 조회한 수를 센다. 회원 정보는 없고 90일이 지나면 지운다.
+CREATE TABLE IF NOT EXISTS nearbook.wishlist_push_checks (
   isbn varchar(20) NOT NULL,
   library_id integer NOT NULL,
   checked_at timestamptz NOT NULL DEFAULT now(),
+  looked_up_at timestamptz,
   PRIMARY KEY (isbn, library_id)
 );
 
@@ -56,7 +58,7 @@ DECLARE
   target text;
   role_name text;
 BEGIN
-  FOREACH target IN ARRAY ARRAY['apple_refresh_tokens', 'auth_used_nonces', 'provider_unlink_jobs', 'ios_devices', 'wishlist_app_checks'] LOOP
+  FOREACH target IN ARRAY ARRAY['apple_refresh_tokens', 'auth_used_nonces', 'provider_unlink_jobs', 'ios_devices', 'wishlist_push_checks'] LOOP
     EXECUTE format('REVOKE ALL ON nearbook.%I FROM PUBLIC', target);
     FOR role_name IN
       SELECT DISTINCT r.rolname

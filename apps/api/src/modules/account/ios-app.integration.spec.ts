@@ -11,14 +11,16 @@ jest.mock('@nearbook/db', () => {
   process.env.DATABASE_URL = target.href
   return jest.requireActual('@nearbook/db')
 })
+jest.mock('web-push', () => ({ __esModule: true, default: { setVapidDetails: jest.fn(), sendNotification: jest.fn() } }))
 import { generateKeyPairSync } from 'crypto'
 import { createServer, type Http2Server } from 'http2'
 import type { AddressInfo } from 'net'
 import { createRequire } from 'module'
 import { Logger, ValidationPipe, type INestApplication } from '@nestjs/common'
-import { ConfigModule } from '@nestjs/config'
+import { ConfigModule, ConfigService } from '@nestjs/config'
 import { Test } from '@nestjs/testing'
 import request from 'supertest'
+import webpush from 'web-push'
 import { db } from '@nearbook/db'
 import { apnsSettings, appleSettings, FakeProviders, sha256 } from '../../../test/fake-apple'
 import { rebuildSchema } from '../../../test/rebuild-schema'
@@ -29,6 +31,7 @@ import { ApnsClient } from '../notifications/apns.client'
 import { AppPushService } from '../notifications/app-push.service'
 import { IosDeviceController } from '../notifications/ios-device.controller'
 import { NotificationsService } from '../notifications/notifications.service'
+import { PushService } from '../notifications/push.service'
 import { WishlistDigestCron } from '../notifications/wishlist-digest.cron'
 import { NotifyModule } from '../notify/notify.module'
 import { WebhooksModule } from '../webhooks/webhooks.module'
@@ -44,7 +47,7 @@ suite('iOS app on isolated PostgreSQL', () => {
   const rows = (query: string) => client().unsafe(query)
   const count = async (table: string, where = 'true') => (await rows(`SELECT count(*)::int AS n FROM nearbook.${table} WHERE ${where}`))[0].n
   const realFetch = global.fetch
-  const originalLimit = process.env.IOS_PUSH_DAILY_LOOKUPS
+  const originalLimit = process.env.WISHLIST_PUSH_DAILY_LOOKUPS
   let providers: FakeProviders
   let app: INestApplication
   let apnsServer: Http2Server
@@ -62,7 +65,7 @@ suite('iOS app on isolated PostgreSQL', () => {
         AuthModule, AccountModule, NotifyModule, WebhooksModule,
       ],
       controllers: [IosDeviceController],
-      providers: [NotificationsService, AppPushService, { provide: ApnsClient, useClass: LocalApns }],
+      providers: [NotificationsService, AppPushService, PushService, { provide: ApnsClient, useClass: LocalApns }],
     }).compile()
     const started = module.createNestApplication()
     started.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
@@ -114,7 +117,7 @@ suite('iOS app on isolated PostgreSQL', () => {
   afterEach(() => jest.restoreAllMocks())
   afterAll(async () => {
     global.fetch = realFetch
-    if (originalLimit === undefined) delete process.env.IOS_PUSH_DAILY_LOOKUPS
+    if (originalLimit === undefined) delete process.env.WISHLIST_PUSH_DAILY_LOOKUPS
     await app?.close()
     await new Promise((resolve) => apnsServer.close(resolve))
     await client().end({ timeout: 1 })
@@ -201,7 +204,7 @@ suite('iOS app on isolated PostgreSQL', () => {
       const off = await start({ AUTH_JWT_SECRET: 'isolated-test-secret-0123456789abcdef' })
       try {
         // As on the day of the release when the migration has not been applied yet.
-        await rows('DROP TABLE nearbook.apple_refresh_tokens, nearbook.auth_used_nonces, nearbook.provider_unlink_jobs, nearbook.ios_devices, nearbook.wishlist_app_checks')
+        await rows('DROP TABLE nearbook.apple_refresh_tokens, nearbook.auth_used_nonces, nearbook.provider_unlink_jobs, nearbook.ios_devices, nearbook.wishlist_push_checks')
         await http(off).get('/auth/apple').expect(404)
         await http(off).post('/auth/apple/session').send({}).expect(404)
         await http(off).post('/webhooks/apple').send({ payload: 'x' }).expect(404)
@@ -414,17 +417,17 @@ suite('iOS app on isolated PostgreSQL', () => {
 
   describe('wishlist alerts', () => {
     const mail = { send: jest.fn() }
-    const webPush = { sendToUser: jest.fn() }
+    const webPush = { sendToUser: jest.fn(), isConfigured: () => false }
     const discord = { sendDiscord: jest.fn() }
     const lookup = jest.fn()
     let unavailable: Set<string>
 
-    /** `limit` is IOS_PUSH_DAILY_LOOKUPS. Library 1 is everyone's default library. */
-    function digest(limit = 0, apns = app.get(ApnsClient)) {
-      const push = new AppPushService(apns, app.get(AuthService), app.get(NotificationsService),
+    /** `limit` is WISHLIST_PUSH_DAILY_LOOKUPS. Library 1 is everyone's default library. */
+    function digest(limit = 0, apns = app.get(ApnsClient), web: PushService = webPush as never) {
+      const push = new AppPushService(apns, app.get(AuthService), app.get(NotificationsService), web,
         { get: () => String(limit) } as never)
       return new WishlistDigestCron({ getBookOwnershipAsCron: lookup } as never, app.get(NotificationsService),
-        mail as never, discord as never, webPush as never, push).run()
+        mail as never, discord as never, web, push).run()
     }
     async function reader(id: string, isbns: string[], options: { email?: string; token?: string } = {}) {
       const session = await app.get(SessionService).signIn('kakao', id, `독자${id}`)
@@ -437,6 +440,8 @@ suite('iOS app on isolated PostgreSQL', () => {
       await http().put('/me/ios-device').set(...bearer(session)).send({ token, environment: 'production' }).expect(204)
       return { session, userId, token }
     }
+    /** A day passes for the counter and the order of the checks. */
+    const nextDay = () => rows(`UPDATE nearbook.wishlist_push_checks SET checked_at = checked_at - interval '1 day', looked_up_at = looked_up_at - interval '1 day'`)
     const asked = () => lookup.mock.calls.map(([isbn]) => isbn)
 
     beforeEach(() => {
@@ -482,7 +487,7 @@ suite('iOS app on isolated PostgreSQL', () => {
     it('without extra lookups, tells app-only readers just about books looked up for others', async () => {
       await reader('1', ['a'], { email: 'one@example.com', token: '11'.repeat(32) })
       const app2 = await reader('2', ['a', 'z'])
-      expect(await digest(0)).toMatchObject({ app: { waitingBooks: 2, sharedBooks: 1, extraLookups: 0, sentUsers: 1 } })
+      expect(await digest(0)).toMatchObject({ push: { waitingBooks: 2, sharedBooks: 1, extraLookups: 0, sentUsers: 1 } })
       expect(asked()).toEqual(['a'])
       expect(pushes.map((push) => push.token)).toEqual(['11'.repeat(32), app2.token])
       expect(pushes[1].body.aps.alert.body).not.toContain('외')
@@ -498,13 +503,15 @@ suite('iOS app on isolated PostgreSQL', () => {
       expect(asked()).toEqual(['a', 'c']) // Wished on the same day, so the books two readers wait for go first.
       await rows(`INSERT INTO nearbook.wishlists (user_id, isbn) SELECT id, 'new' FROM nearbook.users`)
       lookup.mockClear()
+      await nextDay()
       await digest(2)
       expect(asked()[0]).toBe('b')
       expect(asked()).toHaveLength(2)
       lookup.mockClear()
+      await nextDay()
       await digest(300)
       expect(asked()).toHaveLength(4)
-      expect(await count('wishlist_app_checks')).toBe(4)
+      expect(await count('wishlist_push_checks')).toBe(4)
     })
 
     it('stays inside the daily budget: a refused lookup keeps its place', async () => {
@@ -513,7 +520,7 @@ suite('iOS app on isolated PostgreSQL', () => {
       lookup.mockRejectedValue(new QuotaAccountingUnavailableError())
       await digest(10)
       expect(asked()).toEqual(['a'])
-      expect(await count('wishlist_app_checks')).toBe(0)
+      expect(await count('wishlist_push_checks')).toBe(0)
       expect(pushes).toEqual([])
     })
 
@@ -525,7 +532,7 @@ suite('iOS app on isolated PostgreSQL', () => {
       apnsAnswer = (token) => token === gone.token ? { status: 410, body: { reason: 'Unregistered', timestamp: Date.now() + 1000 } }
         : token === back.token ? { status: 410, body: { reason: 'Unregistered', timestamp: Date.now() - 86_400_000 } }
         : token === wrong.token ? { status: 400, body: { reason: 'BadDeviceToken' } } : { status: 200 }
-      expect(await digest(5)).toMatchObject({ app: { sentUsers: 1 } })
+      expect(await digest(5)).toMatchObject({ push: { sentUsers: 1 } })
       expect((await rows('SELECT token FROM nearbook.ios_devices ORDER BY token')).map((row) => row.token)).toEqual([back.token, fine.token])
       // Nobody else was told, so those readers can still hear about it later.
       expect(await count('notification_logs', `status = 'sent'`)).toBe(1)
@@ -535,9 +542,11 @@ suite('iOS app on isolated PostgreSQL', () => {
       await reader('1', ['a'])
       apnsAnswer = () => ({ status: 503, body: { reason: 'ServiceUnavailable' } })
       await digest(5)
+      await nextDay()
       apnsAnswer = () => null
       await digest(5)
       expect(pushes).toHaveLength(2)
+      await nextDay()
       apnsAnswer = () => ({ status: 200 })
       await digest(5)
       expect(pushes).toHaveLength(2)
@@ -578,6 +587,187 @@ suite('iOS app on isolated PostgreSQL', () => {
       })
     })
 
+    describe('web push', () => {
+      const send = webpush.sendNotification as jest.Mock
+      const configured = new PushService(new ConfigService({ NEXT_PUBLIC_VAPID_PUBLIC_KEY: 'public', VAPID_PRIVATE_KEY: 'private' }))
+      const noApns = { enabled: false, close: () => undefined } as never
+      const webDigest = (limit = 0) => digest(limit, noApns, configured)
+      const both = (limit = 0) => digest(limit, app.get(ApnsClient), configured)
+      const browsers = () => send.mock.calls.map(([subscription]) => subscription.endpoint)
+      const told = () => send.mock.calls.map(([, body]) => JSON.parse(body))
+      const gone = (statusCode: number) => Object.assign(new Error('refused'), { statusCode })
+
+      /** A reader with web push; `phone` also registers the app. */
+      async function webReader(id: string, isbns: string[], options: { email?: string; phone?: boolean; browsers?: number } = {}) {
+        const made = await reader(id, isbns, options)
+        if (!options.phone) await rows(`DELETE FROM nearbook.ios_devices WHERE token = '${made.token}'`)
+        for (let i = 1; i <= (options.browsers ?? 1); i += 1)
+          await rows(`INSERT INTO nearbook.push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (${made.userId}, 'https://push.invalid/${id}-${i}', 'k', 'a')`)
+        return made
+      }
+      const prefer = (userId: number, set: string) => rows(`UPDATE nearbook.notification_preferences SET ${set} WHERE user_id = ${userId}`)
+      beforeEach(() => send.mockReset().mockResolvedValue({ statusCode: 201 }))
+
+      it('tells a reader without an address in the browser, once per window, without mail and without the app', async () => {
+        await webReader('1', ['a', 'b'])
+        expect(await webDigest(50)).toMatchObject({ daily: { users: 0 }, push: { waitingBooks: 2, extraLookups: 2, sentUsers: 1 } })
+        expect(mail.send).not.toHaveBeenCalled()
+        expect(browsers()).toEqual(['https://push.invalid/1-1'])
+        expect(told()[0]).toMatchObject({ title: '위시한 책 2권이 대출 가능해졌어요', url: expect.stringMatching(/\/me\/wishlist\?source=push$/) })
+        expect(await count('notification_logs', `type = 'wishlist_push' AND status = 'sent'`)).toBe(2)
+        await nextDay()
+        await webDigest(50)
+        expect(send).toHaveBeenCalledTimes(1)
+        await rows(`UPDATE nearbook.notification_logs SET sent_at = now() - interval '8 days'`)
+        await nextDay()
+        await webDigest(50)
+        expect(send).toHaveBeenCalledTimes(2)
+      })
+
+      it('changes nothing for readers with an address: same lookups, one mail and one web push, also with alerts off', async () => {
+        await webReader('1', ['a', 'b'], { email: 'one@example.com' })
+        const off = await webReader('2', ['c'], { email: 'two@example.com' })
+        const bounced = await webReader('3', ['d'], { email: 'three@example.com' })
+        await prefer(off.userId, 'email_on_available = false')
+        await prefer(bounced.userId, `email_status = 'bounced'`)
+        expect(await webDigest(50)).toMatchObject({ daily: { sentUsers: 1 }, push: { waitingBooks: 0, extraLookups: 0 } })
+        expect(asked().sort()).toEqual(['a', 'b'])
+        expect(mail.send).toHaveBeenCalledTimes(1)
+        expect(browsers()).toEqual(['https://push.invalid/1-1'])
+        expect(await count('notification_logs', `type = 'wishlist_push'`)).toBe(0)
+        await nextDay()
+        await webDigest(50)
+        expect([mail.send.mock.calls.length, send.mock.calls.length]).toEqual([1, 1])
+      })
+
+      it('sends one alert to the phone and the browser of a reader with both, and never repeats it on either', async () => {
+        await webReader('1', ['a'], { phone: true })
+        await both(50)
+        expect([pushes.length, send.mock.calls.length, asked().length]).toEqual([1, 1, 1])
+        expect(await count('notification_logs')).toBe(1)
+        await nextDay()
+        await both(50)
+        expect([pushes.length, send.mock.calls.length]).toEqual([1, 1])
+      })
+
+      it('counts one delivered channel as told, so the other is not a reason to repeat', async () => {
+        await webReader('1', ['a'], { phone: true })
+        send.mockRejectedValue(gone(500))
+        await both(50)
+        await nextDay()
+        send.mockResolvedValue({ statusCode: 201 })
+        await both(50)
+        expect([pushes.length, send.mock.calls.length]).toEqual([1, 1])
+      })
+
+      it('shares one daily number between app and web, asks once per book, and a second run that day gets only the rest', async () => {
+        await reader('1', ['a', 'b', 'c'])
+        await webReader('2', ['a', 'd', 'e'])
+        unavailable = new Set(['a', 'b', 'c', 'd', 'e'])
+        expect(await both(3)).toMatchObject({ push: { waitingBooks: 5, extraLookups: 3 } })
+        expect(asked()[0]).toBe('a') // two readers, one lookup
+        expect(new Set(asked()).size).toBe(3)
+        expect(await both(3)).toMatchObject({ push: { extraLookups: 0 } })
+        expect(await both(4)).toMatchObject({ push: { extraLookups: 1 } })
+        expect(asked()).toHaveLength(4)
+        await nextDay()
+        const before = new Set(asked())
+        lookup.mockClear()
+        await both(3)
+        expect(before.has(asked()[0])).toBe(false)
+        expect(asked()).toHaveLength(3)
+      })
+
+      it('does not count answers of the mail run, and by default looks nothing up', async () => {
+        await reader('1', ['a'], { email: 'one@example.com' })
+        await webReader('2', ['a', 'z'])
+        expect(await webDigest()).toMatchObject({ push: { waitingBooks: 2, sharedBooks: 1, extraLookups: 0, sentUsers: 1 } })
+        expect(asked()).toEqual(['a'])
+        expect(await count('wishlist_push_checks', 'looked_up_at IS NOT NULL')).toBe(0)
+        expect(browsers()).toEqual(['https://push.invalid/2-1'])
+      })
+
+      it('stays inside 300 books a run together with the mail run', async () => {
+        await reader('1', Array.from({ length: 298 }, (_, i) => `m${i}`), { email: 'one@example.com' })
+        await webReader('2', ['x', 'y', 'z'])
+        expect(await webDigest(300)).toMatchObject({ push: { extraLookups: 2 } })
+        expect(asked()).toHaveLength(300)
+      })
+
+      it('weekly readers hear only on Monday and at most every two weeks; alerts off means nothing', async () => {
+        const weekly = await webReader('1', ['a'])
+        const off = await webReader('2', ['b'])
+        await prefer(weekly.userId, `digest_frequency = 'weekly'`)
+        await prefer(off.userId, 'email_on_available = false')
+        const at = (day: string) => jest.setSystemTime(new Date(`${day}T19:00:00Z`)) // 04:00 KST the next day
+        at('2027-01-02')
+        expect(await webDigest(50)).toMatchObject({ push: { waitingBooks: 0 } })
+        at('2027-01-03')
+        await webDigest(50)
+        expect(browsers()).toEqual(['https://push.invalid/1-1'])
+        expect(asked()).toEqual(['a'])
+        await nextDay()
+        await rows(`UPDATE nearbook.notification_logs SET sent_at = now() - interval '8 days'`)
+        await webDigest(50)
+        expect(send).toHaveBeenCalledTimes(1)
+        await rows(`UPDATE nearbook.notification_logs SET sent_at = now() - interval '15 days'`)
+        await nextDay()
+        await webDigest(50)
+        expect(send).toHaveBeenCalledTimes(2)
+      })
+
+      it('removes subscriptions the browser ended, keeps the others, and looks nothing up once none is left', async () => {
+        await webReader('1', ['a'], { browsers: 2 })
+        await webReader('2', ['b'])
+        send.mockImplementation(async ({ endpoint }) => {
+          if (endpoint.endsWith('1-1')) throw gone(410)
+          if (endpoint.endsWith('2-1')) throw gone(404)
+          return { statusCode: 201 }
+        })
+        expect(await webDigest(50)).toMatchObject({ push: { sentUsers: 1 } })
+        expect((await rows('SELECT endpoint FROM nearbook.push_subscriptions')).map((row) => row.endpoint)).toEqual(['https://push.invalid/1-2'])
+        expect(await count('notification_logs', `status = 'sent'`)).toBe(1)
+        await nextDay()
+        lookup.mockClear()
+        await webDigest(50)
+        expect(asked()).toEqual([])
+      })
+
+      it('tries again the next day after a clear failure, but not when the answer was lost', async () => {
+        await webReader('1', ['a'])
+        send.mockRejectedValueOnce(gone(503)).mockRejectedValueOnce(new Error('Socket timeout'))
+        for (let i = 0; i < 3; i += 1) {
+          await webDigest(50)
+          await nextDay()
+        }
+        expect(send).toHaveBeenCalledTimes(2)
+        expect(await count('push_subscriptions')).toBe(1)
+      })
+
+      it('respects what changed while books were being checked', async () => {
+        const off = await webReader('1', ['a'])
+        const left = await webReader('2', ['b'])
+        await webReader('3', ['c'])
+        lookup.mockImplementation(async (isbn: string) => {
+          if (isbn === 'c') {
+            await prefer(off.userId, 'email_on_available = false')
+            await rows(`DELETE FROM nearbook.users WHERE id = ${left.userId}`)
+          }
+          return { availability: { status: 'available' } }
+        })
+        expect(await webDigest(50)).toMatchObject({ push: { sentUsers: 1 } })
+        expect(browsers()).toEqual(['https://push.invalid/3-1'])
+      })
+
+      it('keeps mail and its web push as they are while the new tables are missing', async () => {
+        await webReader('1', ['a'], { email: 'one@example.com' })
+        await webReader('2', ['a'])
+        await rows('DROP TABLE nearbook.ios_devices, nearbook.wishlist_push_checks')
+        expect(await webDigest(50)).toMatchObject({ ok: true, daily: { sentUsers: 1 } })
+        expect(browsers()).toEqual(['https://push.invalid/1-1'])
+      })
+    })
+
     it('sends nothing to ended sessions and forgets their phones', async () => {
       const out = await reader('1', ['a'])
       const old = await reader('2', ['a'])
@@ -593,7 +783,7 @@ suite('iOS app on isolated PostgreSQL', () => {
     it('reads and sends nothing without APNs settings', async () => {
       await reader('1', ['a'])
       const result = await digest(5, { enabled: false } as never)
-      expect(result).not.toHaveProperty('app')
+      expect(result).not.toHaveProperty('push')
       expect(asked()).toEqual([])
       expect(pushes).toEqual([])
     })

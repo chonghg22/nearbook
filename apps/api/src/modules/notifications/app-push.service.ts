@@ -15,16 +15,21 @@ import {
   notificationLogs,
   notificationPreferences,
   or,
+  pushSubscriptions,
   sql,
   users,
-  wishlistAppChecks,
+  wishlistPushChecks,
 } from '@nearbook/db'
 import { AuthService } from '../auth/auth.service'
 import type { AuthUser } from '../auth/jwt-payload.interface'
 import { ApnsClient, type ApnsEnvironment } from './apns.client'
 import { NotificationsService } from './notifications.service'
+import { PushService } from './push.service'
 
-/** One log row per book in an app alert. Mail keeps its own type, so one channel never silences the other. */
+/**
+ * One log row per book and alert, whether it went to phones, browsers or both.
+ * Mail (with the web push that goes out next to it) keeps its own type, so one never silences the other.
+ */
 export const APP_PUSH_TYPE = 'wishlist_push'
 const TAP_PATH = '/me/wishlist?source=push'
 const MAX_LOOKUPS = 300
@@ -45,32 +50,45 @@ export interface AppPushHit {
  */
 export type AppPushCoverage = 'full' | 'limited' | 'shared' | 'no-library'
 
-/** A book one or more app-only readers wait for at one library. */
+/** A book that readers without mail wait for at one library. */
 export interface WaitingBook {
   isbn: string
   libraryId: number
   libraryName: string
   readers: { userId: number; title: string }[]
+  /** An extra lookup already asked about it today. */
+  lookedUpToday: boolean
 }
+
+/** Nobody can mail this account. Kakao and Apple sign-in store no address. */
+const NO_ADDRESS = sql`coalesce(${users.email}, '') = ''`
+const TODAY = sql`(date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')`
 
 @Injectable()
 export class AppPushService {
   private readonly logger = new Logger(AppPushService.name)
-  /** Extra provider lookups a day for readers the mail run does not cover. 0 unless the owner sets it. */
+  /** Extra provider lookups a day, app and web together, for readers the mail run does not cover. 0 unless the owner sets it. */
   readonly lookupLimit: number
 
   constructor(
     private readonly apns: ApnsClient,
     private readonly authService: AuthService,
     private readonly notifications: NotificationsService,
+    private readonly webPush: PushService,
     config: ConfigService,
   ) {
-    const limit = Number(config.get<string>('IOS_PUSH_DAILY_LOOKUPS')?.trim() || 0)
+    const limit = Number(config.get<string>('WISHLIST_PUSH_DAILY_LOOKUPS')?.trim() || 0)
     this.lookupLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, MAX_LOOKUPS) : 0
   }
 
+  /** The iOS app's alerts. */
   get enabled() {
     return this.apns.enabled
+  }
+
+  /** Some way to reach a reader without mail. */
+  get anyEnabled() {
+    return this.enabled || this.webPush.isConfigured()
   }
 
   async getDevice(auth: AuthUser): Promise<{ registered: boolean; coverage: AppPushCoverage }> {
@@ -125,22 +143,25 @@ export class AppPushService {
 
   /** Devices of ended sessions get nothing; their tokens are not kept either. */
   async removeEndedDevices() {
+    if (!this.enabled) return
     const ended = db.select({ id: authSessions.id }).from(authSessions)
       .where(or(sql`${authSessions.revokedAt} IS NOT NULL`, lte(authSessions.expiresAt, new Date())))
     await db.delete(iosDevices).where(inArray(iosDevices.sessionId, ended))
   }
 
   /**
-   * Sends one alert about these books to every phone of the reader, leaving out books already alerted in the window.
+   * Sends one alert about these books to every phone of the reader, and `withWeb` to the browsers of a reader without
+   * an address, leaving out books already alerted in the window. Both belong to one log, so neither repeats the other.
    * The log is saved first: after a crash or a lost answer the reader misses one alert instead of getting it twice.
    */
-  async notify(userId: number, hits: AppPushHit[], windowDays: number): Promise<'sent' | 'nothing' | 'failed'> {
-    const devices = await db
+  async notify(userId: number, hits: AppPushHit[], windowDays: number, withWeb = false): Promise<'sent' | 'nothing' | 'failed'> {
+    const devices = !this.enabled ? [] : await db
       .select({ sessionId: iosDevices.sessionId, token: iosDevices.token, environment: iosDevices.environment })
       .from(iosDevices)
       .innerJoin(authSessions, eq(authSessions.id, iosDevices.sessionId))
       .where(and(eq(authSessions.userId, userId), isNull(authSessions.revokedAt), gt(authSessions.expiresAt, new Date())))
-    if (!devices.length || !hits.length) return 'nothing'
+    const web = withWeb && (await this.webReaders(eq(users.id, userId))).length > 0
+    if ((!devices.length && !web) || !hits.length) return 'nothing'
 
     const recent = await db.select({ isbn: notificationLogs.isbn, libraryId: notificationLogs.libraryId }).from(notificationLogs)
       .where(and(
@@ -171,18 +192,37 @@ export class AppPushService {
           ...(result.since ? [lte(iosDevices.registeredAt, result.since)] : []),
         ))
     }
+    if (web) {
+      const result = await this.webPush.sendToUser(userId, webPushPayload(fresh))
+      if (result.sent || result.unknown) reached = true
+    }
     if (reached) return 'sent'
     await db.update(notificationLogs).set({ status: 'failed' }).where(inArray(notificationLogs.id, logs.map((log) => log.id)))
     return 'failed'
   }
 
   /**
-   * Books of readers with a phone whom the mail run does not cover, the longest unchecked first.
+   * Who turned web push on, has no address and did not switch alerts off. A reader with an address gets web push next
+   * to the mail and never here. With alerts off such a reader gets no web push either, so the switch means the same.
+   */
+  private async webReaders(only: ReturnType<typeof eq>) {
+    if (!this.webPush.isConfigured()) return []
+    return db
+      .selectDistinct({ userId: users.id, region: users.region, frequency: notificationPreferences.digestFrequency })
+      .from(pushSubscriptions)
+      .innerJoin(users, eq(users.id, pushSubscriptions.userId))
+      .innerJoin(notificationPreferences, eq(notificationPreferences.userId, users.id))
+      .where(and(NO_ADDRESS, eq(notificationPreferences.emailOnAvailable, true), only))
+  }
+
+  /**
+   * Books of readers with a phone or web push whom the mail run does not cover, the longest unchecked first.
    * A book counts from its last check, or from when it was wished for, so what did not fit today comes first
    * tomorrow and new wishes cannot push it back. Within the same day, more waiting readers go first.
    */
   async waitingBooks(weekly: boolean): Promise<WaitingBook[]> {
-    const readers = await db
+    const frequencies = inArray(notificationPreferences.digestFrequency, weekly ? ['daily', 'weekly'] : ['daily'])
+    const phones = !this.enabled ? [] : await db
       .selectDistinct({ userId: users.id, region: users.region, frequency: notificationPreferences.digestFrequency })
       .from(iosDevices)
       .innerJoin(authSessions, eq(authSessions.id, iosDevices.sessionId))
@@ -191,28 +231,31 @@ export class AppPushService {
       .where(and(
         isNull(authSessions.revokedAt),
         gt(authSessions.expiresAt, new Date()),
-        inArray(notificationPreferences.digestFrequency, weekly ? ['daily', 'weekly'] : ['daily']),
-        sql`NOT (${users.email} IS NOT NULL AND ${notificationPreferences.emailOnAvailable} AND ${notificationPreferences.emailStatus} = 'active')`,
+        frequencies,
+        sql`NOT (coalesce(${users.email}, '') <> '' AND ${notificationPreferences.emailOnAvailable} AND ${notificationPreferences.emailStatus} = 'active')`,
       ))
+    // Someone with both is one reader.
+    const readers = new Map([...phones, ...(await this.webReaders(frequencies))].map((reader) => [reader.userId, reader]))
 
     const books = new Map<string, WaitingBook & { since: number }>()
-    for (const reader of readers) {
+    for (const reader of readers.values()) {
       const library = await this.notifications.getDefaultLibraryForUser(reader.userId, reader.region)
       if (!library) continue
       const windowDays = reader.frequency === 'weekly' ? 14 : 7
       const wished = (await db.execute(sql`
-        SELECT w.isbn, b.title, extract(epoch FROM coalesce(c.checked_at, w.added_at::timestamptz))::float8 AS since
+        SELECT w.isbn, b.title, extract(epoch FROM coalesce(c.checked_at, w.added_at::timestamptz))::float8 AS since,
+          coalesce(c.looked_up_at >= ${TODAY}, false) AS looked
         FROM nearbook.wishlists w
         LEFT JOIN nearbook.book_cache b ON b.isbn = w.isbn
-        LEFT JOIN nearbook.wishlist_app_checks c ON c.isbn = w.isbn AND c.library_id = ${library.libraryId}
+        LEFT JOIN nearbook.wishlist_push_checks c ON c.isbn = w.isbn AND c.library_id = ${library.libraryId}
         WHERE w.user_id = ${reader.userId} AND NOT EXISTS (
           SELECT 1 FROM nearbook.notification_logs l
           WHERE l.user_id = w.user_id AND l.isbn = w.isbn AND l.library_id = ${library.libraryId} AND l.status = 'sent'
             AND l.sent_at > now() - (${windowDays} || ' days')::interval)
-      `)) as unknown as { isbn: string; title: string | null; since: number }[]
+      `)) as unknown as { isbn: string; title: string | null; since: number; looked: boolean }[]
       for (const row of wished) {
         const key = `${row.isbn}:${library.libraryId}`
-        const book = books.get(key) ?? { isbn: row.isbn, ...library, readers: [], since: row.since }
+        const book = books.get(key) ?? { isbn: row.isbn, ...library, readers: [], since: row.since, lookedUpToday: row.looked }
         book.since = Math.min(book.since, row.since)
         book.readers.push({ userId: reader.userId, title: row.title ?? `ISBN ${row.isbn}` })
         books.set(key, book)
@@ -222,12 +265,23 @@ export class AppPushService {
       day(a.since) - day(b.since) || b.readers.length - a.readers.length || a.since - b.since)
   }
 
-  async markChecked(books: { isbn: string; libraryId: number }[]) {
-    if (books.length)
-      await db.insert(wishlistAppChecks)
-        .values(books.map(({ isbn, libraryId }) => ({ isbn, libraryId, checkedAt: new Date() })))
-        .onConflictDoUpdate({ target: [wishlistAppChecks.isbn, wishlistAppChecks.libraryId], set: { checkedAt: new Date() } })
-    await db.delete(wishlistAppChecks).where(lte(wishlistAppChecks.checkedAt, new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)))
+  /** What is left of today's extra lookups. Counted in the database, so a second run on the same day cannot exceed it. */
+  async lookupsLeft(): Promise<number> {
+    if (!this.lookupLimit) return 0
+    const [{ used }] = await db.select({ used: sql<number>`count(*)::int` }).from(wishlistPushChecks)
+      .where(sql`${wishlistPushChecks.lookedUpAt} >= ${TODAY}`)
+    return Math.max(0, this.lookupLimit - used)
+  }
+
+  async markChecked({ isbn, libraryId }: { isbn: string; libraryId: number }, lookedUp: boolean) {
+    // The database's clock, which also decides what "today" is.
+    const set = { checkedAt: sql`now()`, ...(lookedUp && { lookedUpAt: sql`now()` }) }
+    await db.insert(wishlistPushChecks).values({ isbn, libraryId, ...set })
+      .onConflictDoUpdate({ target: [wishlistPushChecks.isbn, wishlistPushChecks.libraryId], set })
+  }
+
+  async forgetOldChecks() {
+    await db.delete(wishlistPushChecks).where(lte(wishlistPushChecks.checkedAt, new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)))
   }
 
   /** Ends the batch. Errors of one reader never reach the caller. */
@@ -237,11 +291,23 @@ export class AppPushService {
 
   warn(error: unknown) {
     // Code only: database errors can carry values.
-    this.logger.warn(`iOS push skipped: code=${String((error as { code?: unknown })?.code ?? 'unknown')}`)
+    this.logger.warn(`wishlist push skipped: code=${String((error as { code?: unknown })?.code ?? 'unknown')}`)
   }
 }
 
 const day = (seconds: number) => Math.floor(seconds / 86_400)
+
+/** The same words for everyone, with or without mail. */
+export function webPushPayload(hits: { title: string }[]) {
+  const [first] = hits
+  return {
+    title: hits.length > 1 ? `위시한 책 ${hits.length}권이 대출 가능해졌어요` : '위시한 책이 대출 가능해졌어요',
+    body: hits.length > 1
+      ? `${first.title} 외 ${hits.length - 1}권을 확인해 보세요.`
+      : `${first.title}을(를) 지금 확인해 보세요.`,
+    url: `${process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL ?? 'https://www.near-book.com'}${TAP_PATH}`,
+  }
+}
 
 export function appPushPayload(hits: AppPushHit[]) {
   const [first] = hits

@@ -20,7 +20,7 @@ import { NotificationsService } from './notifications.service'
 import { ResendClient } from './resend.client'
 import { renderWishlistDigestEmail, WishlistDigestHit } from './templates/wishlist-digest'
 import { PushService } from './push.service'
-import { AppPushService, type AppPushHit } from './app-push.service'
+import { AppPushService, webPushPayload, type AppPushHit } from './app-push.service'
 
 interface Candidate extends WishlistDigestHit {
   userId: number
@@ -108,7 +108,7 @@ export class WishlistDigestCron {
 
     const daily = await this.runForFrequency('daily', { lookbackDays: 1 }, state)
     const weekly = await this.runForFrequency('weekly', { lookbackDays: 7, onlyDow: kstDayOfWeek }, state)
-    const app = await this.runForAppReaders(kstDayOfWeek === 1, state)
+    const push = await this.runForPushReaders(kstDayOfWeek === 1, state)
     await this.warnIfIncomplete(state)
 
     return {
@@ -116,7 +116,7 @@ export class WishlistDigestCron {
       skipped: false,
       daily,
       weekly,
-      ...(app && { app }),
+      ...(push && { push }),
       source,
       failedBooks: state.failedBooks,
       uncheckedBooks: state.uncheckedBooks,
@@ -209,13 +209,7 @@ export class WishlistDigestCron {
           .where(inArray(notificationLogs.id, logs.map((log) => log.id)))
 
         try {
-          await this.pushService.sendToUser(userId, {
-            title: hits.length > 1 ? `위시한 책 ${hits.length}권이 대출 가능해졌어요` : '위시한 책이 대출 가능해졌어요',
-            body: hits.length > 1
-              ? `${first.title} 외 ${hits.length - 1}권을 확인해 보세요.`
-              : `${first.title}을(를) 지금 확인해 보세요.`,
-            url: `${process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL ?? 'https://www.near-book.com'}/me/wishlist?source=push`,
-          })
+          await this.pushService.sendToUser(userId, webPushPayload(hits))
         } catch {
           this.logger.warn('wishlist digest push failed for one user')
         }
@@ -250,43 +244,49 @@ export class WishlistDigestCron {
   }
 
   /**
-   * Readers with the iOS app whom mail does not reach, usually because their account has no address.
-   * They share every answer this run already has. Further lookups happen only within IOS_PUSH_DAILY_LOOKUPS,
-   * this run's 300 books and the daily provider budget. Without APNs settings nothing is even read.
+   * Readers with the iOS app or web push whom mail does not reach, usually because their account has no address.
+   * They share every answer this run already has. Further lookups happen only within WISHLIST_PUSH_DAILY_LOOKUPS
+   * (one number a day for both), this run's 300 books and the daily provider budget.
    */
-  private async runForAppReaders(monday: boolean, state: RunState) {
-    if (!this.appPush.enabled) return null
+  private async runForPushReaders(monday: boolean, state: RunState) {
+    if (!this.appPush.anyEnabled) return null
     try {
       await this.appPush.removeEndedDevices()
       const books = await this.appPush.waitingBooks(monday)
       const known = ({ isbn, libraryId }: { isbn: string; libraryId: number }) => state.answers.has(`${isbn}:${libraryId}`)
       const shared = books.filter(known)
-      const extra = books.filter((book) => !known(book))
-        .slice(0, Math.max(0, Math.min(this.appPush.lookupLimit, this.maxCandidates - state.answers.size)))
+      const extra = books.filter((book) => !known(book) && !book.lookedUpToday)
+        .slice(0, Math.max(0, Math.min(await this.appPush.lookupsLeft(), this.maxCandidates - state.answers.size)))
 
       const hits = new Map<number, AppPushHit[]>()
-      const checked: typeof books = []
+      let looked = 0
       for (const book of [...shared, ...extra]) {
+        const wasKnown = known(book)
+        const available = wasKnown
+          ? state.answers.get(`${book.isbn}:${book.libraryId}`) === 'available'
+          : await this.isAvailable(book.isbn, book.libraryId, state)
         // A lookup the quota refused never happened: the book keeps its place for tomorrow.
-        const available = state.answers.get(`${book.isbn}:${book.libraryId}`) === 'available' ||
-          (!known(book) && await this.isAvailable(book.isbn, book.libraryId, state))
-        if (known(book)) checked.push(book)
+        // Saved one by one, so an interrupted run still counts against today's number.
+        if (known(book)) {
+          await this.appPush.markChecked(book, !wasKnown)
+          if (!wasKnown) looked += 1
+        }
         if (!available) continue
         for (const { userId, title } of book.readers)
           hits.set(userId, [...(hits.get(userId) ?? []), { isbn: book.isbn, title, libraryId: book.libraryId, libraryName: book.libraryName }])
       }
-      await this.appPush.markChecked(checked)
+      await this.appPush.forgetOldChecks()
 
       let sentUsers = 0
       for (const [userId, found] of hits) {
         // waitingBooks already left out what this reader heard about in the last 7 or 14 days.
-        const result = await this.appPush.notify(userId, found, 7).catch((error: unknown) => this.appPush.warn(error))
+        const result = await this.appPush.notify(userId, found, 7, true).catch((error: unknown) => this.appPush.warn(error))
         if (result === 'sent') sentUsers += 1
       }
-      this.logger.log(`wishlist digest app: waiting=${books.length}, shared=${shared.length}, looked=${extra.length}, sent=${sentUsers}`)
-      return { waitingBooks: books.length, sharedBooks: shared.length, extraLookups: extra.length, sentUsers }
+      this.logger.log(`wishlist digest push: waiting=${books.length}, shared=${shared.length}, looked=${looked}, sent=${sentUsers}`)
+      return { waitingBooks: books.length, sharedBooks: shared.length, extraLookups: looked, sentUsers }
     } catch (error) {
-      // Mail has already gone out; the app part must not turn the run into a failure.
+      // Mail has already gone out; this part must not turn the run into a failure.
       this.appPush.warn(error)
       return null
     } finally {

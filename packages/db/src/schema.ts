@@ -436,10 +436,12 @@ export const iosDevices = nearbookSchema.table('ios_devices', {
   registeredAt: timestamp('registered_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
-export const wishlistAppChecks = nearbookSchema.table('wishlist_app_checks', {
+export const wishlistPushChecks = nearbookSchema.table('wishlist_push_checks', {
   isbn: varchar('isbn', { length: 20 }).notNull(),
   libraryId: integer('library_id').notNull(),
   checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
+  // The last extra provider lookup; empty when the answer came from the mail run.
+  lookedUpAt: timestamp('looked_up_at', { withTimezone: true }),
 }, (t) => ({
   pk: primaryKey({ columns: [t.isbn, t.libraryId] }),
 }))
