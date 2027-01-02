@@ -182,7 +182,7 @@ export function NotificationSettingsForm({
       }
 
       setPushEnabled(true)
-      setMessage('푸시 알림을 켰습니다. 새벽 digest를 더 빠르게 받아볼 수 있어요.')
+      setMessage('푸시 알림을 켰습니다.')
     } catch {
       setMessage('요청을 완료하지 못했습니다. 상태를 확인한 뒤 다시 시도해 주세요.')
     } finally {
@@ -196,10 +196,13 @@ export function NotificationSettingsForm({
         <div>
           <h1 className="text-xl font-semibold text-gray-900">알림 설정</h1>
           <p className="mt-2 text-sm leading-6 text-gray-600">
-            위시한 책이 내 기본 도서관에서 대출 가능해지면 매일 새벽 한 번, 묶음 메일로
-            알려드립니다.
+            {email
+              ? '위시한 책이 내 기본 도서관에서 대출 가능해지면 매일 새벽 한 번, 묶음 메일로 알려드립니다.'
+              : '위시한 책이 내 기본 도서관에서 대출 가능해지면 새벽에 알려드립니다. 하루에 정해진 권수만 차례로 확인해 늦거나 오지 않을 수 있습니다.'}
           </p>
-          <p className="mt-2 text-xs text-gray-500">수신 주소: {email ?? '이메일 없음'}</p>
+          <p className="mt-2 text-xs text-gray-500">
+            {email ? `수신 주소: ${email}` : '이메일 주소가 없어 메일은 보내지 않습니다. 아래에서 푸시 알림을 켜 주세요.'}
+          </p>
         </div>
 
         <button
@@ -240,7 +243,7 @@ export function NotificationSettingsForm({
       <div className="mt-6 rounded-xl bg-gray-50 p-4 text-sm text-gray-600">
         <p>대상: 위시리스트에 담긴 책</p>
         <p>기준 도서관: 기본 도서관. 없으면 등록한 다른 도서관이나 같은 지역의 도서관을 대신 확인합니다.</p>
-        <p>중복 방지: 같은 책·도서관 조합은 7일 내 재발송하지 않습니다.</p>
+        <p>중복 방지: 같은 책·도서관 조합은 매일 받으면 7일, 매주 받으면 14일 안에는 다시 보내지 않습니다.</p>
       </div>
 
       {iosApp ? <IosPushSettings /> : (
@@ -249,7 +252,7 @@ export function NotificationSettingsForm({
           <div>
             <p className="text-sm font-semibold text-gray-900">푸시 알림 받기</p>
             <p className="mt-1 text-sm text-gray-600">
-              즉시 알림, 이메일보다 빠름. 홈 화면 설치 후 쓰면 앱처럼 동작합니다.
+              새벽 확인 뒤 이 브라우저로 알려드립니다. 홈 화면 설치 후 쓰면 앱처럼 동작합니다.
             </p>
             {!pushSupported && (
               <p className="mt-2 text-xs text-amber-700">
