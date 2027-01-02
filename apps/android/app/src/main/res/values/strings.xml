@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">우리동네책</string>
+    <string name="shortcut_search">검색</string>
+    <string name="shortcut_scan">바코드 스캔</string>
+    <string name="shortcut_wishlist">내 위시</string>
+</resources>

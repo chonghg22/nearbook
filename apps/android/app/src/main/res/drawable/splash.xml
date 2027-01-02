@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 원본: apps/web/app/icon.svg. 앱 아이콘과 같이 그림만 위로 옮겼다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp"
+    android:height="160dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:fillColor="@color/brand_icon"
+        android:pathData="M128,0H384a128,128 0,0 1,128 128V384a128,128 0,0 1,-128 128H128a128,128 0,0 1,-128 -128V128a128,128 0,0 1,128 -128z" />
+    <group android:translateY="-36">
+        <path
+            android:fillColor="#BFE8CC"
+            android:pathData="M136,224L256,140L376,224V361a7,7 0,0 1,-7 7H143a7,7 0,0 1,-7 -7V224Z" />
+        <path
+            android:fillColor="#5FC18F"
+            android:pathData="M136,224L256,140L376,224V361a7,7 0,0 1,-7 7H256V224H136Z" />
+        <path
+            android:fillColor="#58AB80"
+            android:pathData="M300,156h15a5,5 0,0 1,5 5v23h-20v-28Z" />
+        <path
+            android:fillColor="#21523B"
+            android:pathData="M237,224h15v148a4,4 0,0 1,-4 4h-11V224Z" />
+        <path
+            android:fillColor="#F9C75F"
+            android:fillType="evenOdd"
+            android:pathData="M256,405c-14,0 -26,11 -26,25c0,12 8,22 19,25l7,25l7,-25c11,-3 19,-13 19,-25c0,-14 -12,-25 -26,-25ZM256,418a12,12 0,1 1,0 24a12,12 0,0 1,0 -24Z" />
+    </group>
+</vector>
