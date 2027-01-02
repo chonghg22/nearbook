@@ -51,3 +51,9 @@ it('removes legacy Supabase cookies', async () => {
   const response = await middleware(request('sb-project-auth-token=legacy'))
   expect(response.headers.getSetCookie().some((c) => c.startsWith('sb-project-auth-token=;'))).toBe(true)
 })
+
+it('tells the page which address was opened, whatever the visitor sends', async () => {
+  const opened = new NextRequest('https://near.example/me/wishlist?source=push', { headers: { 'x-nearbook-return-path': '//evil.example' } })
+  const response = await middleware(opened)
+  expect(response.headers.get('x-middleware-request-x-nearbook-return-path')).toBe('/me/wishlist?source=push')
+})

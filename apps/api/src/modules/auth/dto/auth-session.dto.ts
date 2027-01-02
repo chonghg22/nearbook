@@ -1,4 +1,4 @@
-import { IsString, IsUrl, Matches, MaxLength, MinLength } from 'class-validator'
+import { IsOptional, IsString, IsUrl, Matches, MaxLength, MinLength } from 'class-validator'
 
 export class KakaoSessionDto {
   @IsString()
@@ -15,6 +15,27 @@ export class RefreshTokenDto {
   @IsString()
   @Matches(/^[A-Za-z0-9_-]{43}$/)
   refreshToken!: string
+}
+
+export class AppleSessionDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(4096)
+  identityToken!: string
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1024)
+  authorizationCode!: string
+
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{43}$/)
+  nonce!: string
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  fullName?: string
 }
 
 export class ReviewSessionDto {

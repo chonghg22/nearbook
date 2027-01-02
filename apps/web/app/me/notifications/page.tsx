@@ -1,4 +1,4 @@
-import { redirect } from 'next/navigation'
+import { redirectToLogin } from '@/lib/auth/login-redirect'
 import { getServerSession } from '@/lib/auth/server'
 import { NotificationSettingsForm } from './_components/notification-settings-form'
 import { SERVER_API_BASE_URL } from '@/lib/server-api'
@@ -11,7 +11,7 @@ export default async function NotificationsPage() {
   const session = await getServerSession()
 
   if (!session) {
-    redirect('/login?next=/me/notifications')
+    return redirectToLogin()
   }
 
   const res = await fetch(`${API_URL}/me/notification-preferences`, {
@@ -40,6 +40,8 @@ export default async function NotificationsPage() {
       digestFrequency={json.data?.digestFrequency ?? 'daily'}
       softBounceCount={Number(json.data?.softBounceCount ?? 0)}
       lastBounceReason={json.data?.lastBounceReason ?? null}
+      // 이전 API는 이 값을 주지 않는다. 확실히 없을 때만 말한다.
+      hasLibrary={json.data?.hasLibrary !== false}
     />
   )
 }

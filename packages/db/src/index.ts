@@ -2,6 +2,7 @@ export * from './schema'
 export * from './client'
 export {
   eq,
+  ne,
   isNull,
   and,
   or,

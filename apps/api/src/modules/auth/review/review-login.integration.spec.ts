@@ -185,7 +185,7 @@ suite('review login on isolated PostgreSQL with the production role shape', () =
     const notifications = new NotificationsService({ requireUser: async () => (await db.query.users.findFirst())! } as never, { get: () => undefined } as never)
     await notifications.reactivate(session.user.id)
     outside.getBookOwnershipAsCron.mockResolvedValue({ availability: { status: 'available' } })
-    const cron = new WishlistDigestCron(outside as unknown as JeongbonaruService, notifications, mail as never, { sendDiscord: jest.fn() } as never, push as never)
+    const cron = new WishlistDigestCron(outside as unknown as JeongbonaruService, notifications, mail as never, { sendDiscord: jest.fn() } as never, push as never, { enabled: false } as never)
     await expect(cron.run()).resolves.toMatchObject({ ok: true, skipped: false, daily: { users: 0, hits: 0 } })
     expect(outside.getBookOwnershipAsCron).not.toHaveBeenCalled()
     expect(mail.send).not.toHaveBeenCalled()
