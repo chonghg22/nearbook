@@ -26,6 +26,7 @@ export default defineConfig({
         APP_ENV: 'test', VERCEL_ENV: 'development',
         DATABASE_URL: 'postgres://unused:unused@127.0.0.1:1/unused',
         NEXT_PUBLIC_NAVER_MAP_CLIENT_ID: '', NEXT_PUBLIC_GA_ID: '',
+        NEXT_PUBLIC_UMAMI_SRC: 'http://127.0.0.1:4101/umami.js', NEXT_PUBLIC_UMAMI_WEBSITE_ID: 'e2e-site',
       },
     },
   ],

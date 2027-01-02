@@ -55,6 +55,12 @@
     min-height: 100dvh;
   }
 
+  :root { --site-header-height: 64px; }
+
+  /* iOS 앱은 자기 막대와 메뉴가 있다. data-app은 IosAppMode가 붙인다. */
+  html[data-app='ios'] { --site-header-height: 0px; }
+  html[data-app='ios'] body > :is(header, footer) { display: none; }
+
   /* 터치 타겟 최소 44px 보장 */
   button, a, [role="button"] {
     min-height: 44px;

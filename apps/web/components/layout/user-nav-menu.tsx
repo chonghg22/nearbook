@@ -12,8 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { userNavItems } from '@/lib/nav/user-nav.config'
-import { createClient } from '@/lib/auth/client'
-import { clearPwaCaches } from '@/lib/pwa-privacy.mjs'
+import { logOut } from '@/lib/auth/log-out'
 
 interface Props {
   nickname: string
@@ -21,17 +20,6 @@ interface Props {
 }
 
 export function UserNavMenu({ nickname, avatarUrl }: Props) {
-  async function handleLogout() {
-    const client = createClient()
-    document.documentElement.dataset.accountLogout = 'true'
-    document.body.style.visibility = 'hidden'
-    await clearPwaCaches(window.caches, true).catch(() => {})
-    // Revokes the server session and clears the httpOnly session cookies.
-    await client.auth.signOut().catch(() => {})
-
-    window.location.replace('/')
-  }
-
   return (
     <DropdownMenu>
     <DropdownMenuTrigger className="flex items-center gap-2 rounded-full border border-gray-200 px-2.5 py-1.5 text-sm font-medium hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary-100">
@@ -70,7 +58,7 @@ export function UserNavMenu({ nickname, avatarUrl }: Props) {
         })}
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          onClick={handleLogout}
+          onClick={() => void logOut()}
           className="cursor-pointer gap-2 text-red-600 focus:bg-red-50 focus:text-red-700"
         >
           <LogOut className="h-4 w-4" />

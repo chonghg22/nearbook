@@ -5,6 +5,8 @@ import { SiteHeader } from '@/components/layout/site-header'
 import { SiteFooter } from '@/components/layout/site-footer'
 import { EmailStatusBannerGate } from '@/components/banner/email-status-banner-gate'
 import { LocationProvider } from '@/lib/use-location-context'
+import { IosAppMode } from '@/components/layout/ios-app-mode'
+import { UmamiScript } from '@/components/layout/umami-script'
 import { RegisterSW } from '@/components/pwa/register-sw'
 import { InstallPrompt } from '@/components/pwa/install-prompt'
 import { IosPushSync } from '@/components/pwa/ios-push-sync'
@@ -71,19 +73,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const umamiSrc = process.env.NEXT_PUBLIC_UMAMI_SRC ?? "https://analytics.near-book.com/script.js"
 
   return (
-    <html lang="ko">
+    <html lang="ko" suppressHydrationWarning>
       <head>
+        <IosAppMode />
         <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
         <link rel="manifest" href="/manifest.webmanifest" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
         {umamiWebsiteId && (
-          <script
-            key="umami"
-            defer
-            src={umamiSrc}
-            data-website-id={umamiWebsiteId}
-          />
+          <UmamiScript src={umamiSrc} websiteId={umamiWebsiteId} />
         )}
       </head>
       <body className="antialiased min-h-screen bg-canvas flex flex-col">

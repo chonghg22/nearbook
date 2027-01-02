@@ -87,7 +87,7 @@ export function LibrariesMapView() {
   }, [])
 
   return (
-    <div className="flex min-h-0 flex-col h-[calc(100dvh-64px)]">
+    <div className="flex min-h-0 flex-col h-[calc(100dvh-var(--site-header-height))]">
       {/* 상단 필터 바 */}
       <div className="flex flex-wrap items-center gap-2 p-3 border-b bg-white z-10 flex-shrink-0">
         {/* 지역 필터 */}
