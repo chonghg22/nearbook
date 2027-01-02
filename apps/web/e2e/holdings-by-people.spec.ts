@@ -93,6 +93,31 @@ test('the temporary library link on a shared page changes the reference without 
   await expect(notYet(page)).toBeVisible()
 })
 
+test('after the button, the keyboard goes on to the answer', async ({ page }) => {
+  await page.goto(`/book/${isbn}`)
+  await check(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(answered(page)).toBeVisible()
+  await expect(page.getByRole('group', { name: '주변 도서관 확인 결과' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#library-holdings article').getByRole('link').first()).toBeFocused()
+})
+
+test('a book checked before signing in is still checked on return', async ({ page, request }) => {
+  await request.post(`${fixture}/__reset`, { data: { holdingsUnstored: true, reviewLogin: true } })
+  await page.goto(`/book/${isbn}`)
+  await check(page).click()
+  await expect(answered(page)).toBeVisible()
+  await page.getByRole('link', { name: '로그인하고 찜하기' }).click()
+  await page.getByRole('link', { name: '심사용 로그인 (Reviewer sign-in)' }).click()
+  await page.getByLabel('아이디 (Username)').fill('e2e-reviewer')
+  await page.getByLabel('비밀번호 (Password)').fill('e2e-only-password')
+  await page.getByRole('button', { name: '로그인 (Sign in)' }).click()
+  await expect(page).toHaveURL(`/book/${isbn}`)
+  await expect(answered(page)).toBeVisible()
+  expect(await asked(request)).toEqual([false, true, true])
+})
+
 test('a scanned book asks at once', async ({ page, request }) => {
   await page.addInitScript((value) => {
     Object.defineProperty(window, 'BarcodeDetector', { value: class {

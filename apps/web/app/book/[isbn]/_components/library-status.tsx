@@ -46,6 +46,8 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
   const [resolvedKey, setResolvedKey] = useState('')
   const [resultRequestId, setResultRequestId] = useState('')
   const lastViewId = useRef('')
+  const pinnedRef = useRef<HTMLDivElement>(null)
+  const resultsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setRadiusChoice((previous) =>
@@ -130,7 +132,9 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
   }, [loading, hasError, result, resultRequestId, isbn, radiusKm, unchecked])
   const current = result ? parseHoldings(result, now) : null
   usePublishHoldings(loading ? 'loading' : hasError ? 'error' : 'ready', loading ? null : result, unchecked)
-  const retry = () => {
+  // The pressed button goes away while checking, so focus waits where its answer will appear.
+  const retry = (answer: HTMLElement | null) => {
+    answer?.focus({ preventScroll: true })
     markOpenedBook(isbn)
     setRetryCount((count) => count + 1)
   }
@@ -172,14 +176,18 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
           <LocationBar context="book" showDescription />
         )}
       </div>
-      {mine && pinnedLabel && (
-        <HoldingCard
-          isbn={isbn}
-          requestId={resultRequestId}
-          library={mine}
-          unchecked={unchecked}
-          pinned={{ label: pinnedLabel, onRetry: retry }}
-        />
+      {pinnedLabel && (
+        <div ref={pinnedRef} tabIndex={-1} role="group" aria-label={`${pinnedLabel} 확인 결과`} className="outline-none">
+          {mine && (
+            <HoldingCard
+              isbn={isbn}
+              requestId={resultRequestId}
+              library={mine}
+              unchecked={unchecked}
+              pinned={{ label: pinnedLabel, onRetry: () => retry(pinnedRef.current) }}
+            />
+          )}
+        </div>
       )}
       {isLoaded && pinnedLabel && (
         <h3 className={`mb-3 font-semibold text-foreground ${mine ? 'mt-8' : 'mt-6'}`}>
@@ -225,25 +233,27 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
           )}
         </div>
       )}
-      <HoldingsView
-        isbn={isbn}
-        requestId={resultRequestId}
-        result={current}
-        loading={loading}
-        error={hasError}
-        unchecked={unchecked}
-        onRetry={retry}
-        pinned={mine && pinnedLabel ? { id: mine.id, label: pinnedLabel } : undefined}
-        alternatives={
-          hasAlternatives ? (
-            <HoldingsAlternatives
-              bookTitle={bookTitle}
-              radiusKm={radiusKm}
-              onRadiusChange={changeRadius}
-            />
-          ) : undefined
-        }
-      />
+      <div ref={resultsRef} tabIndex={-1} role="group" aria-label="주변 도서관 확인 결과" className="outline-none">
+        <HoldingsView
+          isbn={isbn}
+          requestId={resultRequestId}
+          result={current}
+          loading={loading}
+          error={hasError}
+          unchecked={unchecked}
+          onRetry={() => retry(resultsRef.current)}
+          pinned={mine && pinnedLabel ? { id: mine.id, label: pinnedLabel } : undefined}
+          alternatives={
+            hasAlternatives ? (
+              <HoldingsAlternatives
+                bookTitle={bookTitle}
+                radiusKm={radiusKm}
+                onRadiusChange={changeRadius}
+              />
+            ) : undefined
+          }
+        />
+      </div>
     </section>
   )
 }

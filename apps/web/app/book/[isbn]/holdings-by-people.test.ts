@@ -57,8 +57,11 @@ it('opened from outside: says nobody has checked yet, never absence, and the but
   expect(event('library_status_view')).toEqual([])
 
   fireEvent.click(screen.getByRole('button', { name: '소장 확인' }))
+  const results = screen.getByRole('group', { name: '주변 도서관 확인 결과' })
+  expect(document.activeElement).toBe(results)
   expect(await screen.findByText(/상태 확인 3곳/)).toBeTruthy()
   expect(asked()).toEqual([false, true])
+  expect(document.activeElement).toBe(results)
   expect(screen.queryByRole('button', { name: '소장 확인' })).toBeNull()
   expect(event('holdings_request_completed')[1]).toMatchObject({ outcome: 'complete' })
   expect(event('library_status_view')).toHaveLength(1)
@@ -119,6 +122,9 @@ it('my library and the summary under the title say "not yet", and the card has t
   expect(summary.textContent).toContain('책이 없다는 뜻은 아닙니다')
   fireEvent.click(card.querySelector('button')!)
   await vi.waitFor(() => expect(summary.textContent).toContain('대출 가능'))
+  const pinned = screen.getByRole('group', { name: '내 도서관 확인 결과' })
+  expect(document.activeElement).toBe(pinned)
+  expect(pinned.contains(screen.getByRole('article', { name: '내 도서관 검증도서관0' }))).toBe(true)
   expect(asked()).toEqual([false, true])
 })
 
