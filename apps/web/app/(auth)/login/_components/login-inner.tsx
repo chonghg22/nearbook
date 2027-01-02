@@ -3,8 +3,9 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useRef, useState } from 'react'
 import { safeReturnPath } from '@/lib/auth-return-path'
+import { AppleLoginButton } from './apple-login-button'
 
-export function LoginInner({ reviewLogin }: { reviewLogin: boolean }) {
+export function LoginInner({ reviewLogin, appleLogin = false }: { reviewLogin: boolean; appleLogin?: boolean }) {
   const params = useSearchParams()
   const next = safeReturnPath(params.get('next'))
   const [pending, setPending] = useState(false)
@@ -13,11 +14,22 @@ export function LoginInner({ reviewLogin }: { reviewLogin: boolean }) {
   )
   const busy = useRef(false)
 
-  function handleKakaoLogin() {
-    if (busy.current) return
+  function start() {
+    if (busy.current) return false
     busy.current = true
     setPending(true)
     setErrorMessage(null)
+    return true
+  }
+
+  function end(message: string | null) {
+    busy.current = false
+    setPending(false)
+    setErrorMessage(message)
+  }
+
+  function handleKakaoLogin() {
+    if (!start()) return
     // The server route binds a one-time state to this browser and redirects to Kakao (profile_nickname only).
     window.location.href = `/auth/kakao?next=${encodeURIComponent(next)}`
   }
@@ -34,6 +46,7 @@ export function LoginInner({ reviewLogin }: { reviewLogin: boolean }) {
       >
         {pending ? '로그인 연결 중…' : '🟡 카카오로 시작하기'}
       </button>
+      {appleLogin && <AppleLoginButton next={next} disabled={pending} onStart={start} onEnd={end} />}
       {errorMessage && (
         <p role="alert" className="mt-3 text-sm text-red-600">
           {errorMessage}

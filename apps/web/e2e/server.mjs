@@ -14,14 +14,13 @@ function identity(req) {
   try { return JSON.parse(Buffer.from(req.headers.authorization.split('.')[1], 'base64url')).sub } catch { return 'anonymous' }
 }
 // Must match AUTH_JWT_SECRET in playwright.config.ts (isolated test value, not an account secret).
-function reviewSession() {
+function reviewSession(sub = 'reviewer', provider = 'review', nickname = '심사용 계정 (Reviewer)') {
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
   const exp = Math.floor(Date.now() / 1000) + 3600
-  const nickname = '심사용 계정 (Reviewer)'
-  const unsigned = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: 'reviewer', sid: 's', prv: 'review', nick: nickname, exp, iss: 'nearbook-api', aud: 'nearbook' })}`
+  const unsigned = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub, sid: 's', prv: provider, nick: nickname, exp, iss: 'nearbook-api', aud: 'nearbook' })}`
   const signature = createHmac('sha256', 'isolated-e2e-auth-secret-0123456789abcdef').update(unsigned).digest('base64url')
   return { accessToken: `${unsigned}.${signature}`, accessTokenExpiresAt: exp, refreshToken: 'r'.repeat(43),
-    refreshTokenExpiresAt: exp, user: { id: 'reviewer', nickname, provider: 'review' } }
+    refreshTokenExpiresAt: exp, user: { id: sub, nickname, provider } }
 }
 // Same contract as the API: a known libraryId comes first; an unknown one changes nothing.
 function holdings(libraryId) {
@@ -61,8 +60,46 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/umami-send') { state.umamiSites = [...(state.umamiSites ?? []), searchParams.get('site')]; return send({}) }
   if (path === '/analytics/event' && req.method === 'POST') { state.events.push(JSON.parse(body)); return send({ ok: true }, 202) }
-  if (path === '/auth/refresh' && req.method === 'POST') return send({ error: 'session_expired' }, 401)
-  if (path === '/auth/logout' && req.method === 'POST') { res.statusCode = 204; res.end(); return }
+  if (path === '/auth/refresh' && req.method === 'POST') {
+    const { refreshToken } = JSON.parse(body)
+    if (!state.openSession || refreshToken !== state.openSession) return send({ error: 'session_expired' }, 401)
+    return send({ ...reviewSession('last-reader', 'kakao'), refreshToken })
+  }
+  if (path === '/auth/logout' && req.method === 'POST') {
+    if (state.logoutDown) return send({ error: 'unavailable' }, 503)
+    state.endedSessions = [...(state.endedSessions ?? []), JSON.parse(body).refreshToken]
+    res.statusCode = 204; res.end(); return
+  }
+  if (path.startsWith('/auth/apple')) {
+    if (!state.appleLogin) return send({ error: 'Not Found' }, 404)
+    if (req.method === 'GET') return send({ enabled: true })
+    const sent = JSON.parse(body)
+    state.appleRequests = [...(state.appleRequests ?? []), sent]
+    if (sent.identityToken !== 'e2e-identity-token') return send({ error: 'login_failed' }, 401)
+    return send(reviewSession('apple-reader', 'apple', sent.fullName ?? null))
+  }
+  if (path.startsWith('/me/push-subscriptions')) {
+    if (identity(req) === 'anonymous') return send({ error: 'authentication_required' }, 401)
+    const mine = (row) => row.owner === identity(req)
+    if (path.endsWith('/status')) return send({ data: { enabled: (state.webPush ?? []).some(mine), subscriptions: (state.webPush ?? []).filter(mine) } })
+    if (state.webPushDown) return send({ error: 'unavailable' }, 503)
+    state.webPush = (state.webPush ?? []).filter((row) => !mine(row) || row.endpoint !== JSON.parse(body).endpoint)
+    return send({ data: { enabled: false } })
+  }
+  if (path === '/me/ios-device/release' && req.method === 'POST') {
+    if (identity(req) === 'anonymous') return send({ error: 'authentication_required' }, 401)
+    if (state.device?.token === JSON.parse(body).token && state.deviceOwner !== identity(req)) state.device = null
+    res.statusCode = 204; res.end(); return
+  }
+  if (path === '/me/ios-device') {
+    if (!state.iosPush) return send({ error: 'Not Found' }, 404)
+    if (identity(req) === 'anonymous') return send({ error: 'authentication_required' }, 401)
+    if (req.method === 'GET') return send({ registered: Boolean(state.device), coverage: state.coverage ?? 'shared' })
+    state.device = req.method === 'PUT' ? JSON.parse(body) : null
+    state.deviceOwner = identity(req)
+    state.deviceWrites = (state.deviceWrites ?? 0) + 1
+    res.statusCode = 204; res.end(); return
+  }
   if (path.startsWith('/auth/review')) {
     if (!state.reviewLogin) return send({ error: 'Not Found' }, 404)
     if (req.method === 'GET') return send({ enabled: true })

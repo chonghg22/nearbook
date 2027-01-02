@@ -4,8 +4,10 @@ import { parseIssuedSession, type IssuedSession } from './session-cookies'
 
 const TIMEOUT_MS = 8_000
 const DELETE_TIMEOUT_MS = 15_000
-/** The login page waits for this answer; without it the page simply has no reviewer link. */
-const REVIEW_STATUS_TIMEOUT_MS = 1_500
+/** The login page waits for this answer; without it the page simply has no such login. */
+const LOGIN_STATUS_TIMEOUT_MS = 1_500
+/** The API asks Apple for its keys and for the token, five seconds each at most. */
+const APPLE_TIMEOUT_MS = 15_000
 
 function apiBase() {
   return resolveServerApiBaseUrl({
@@ -24,7 +26,8 @@ async function post(
   path: string,
   body: unknown,
   userAgent?: string | null,
-  clientIp?: string | null
+  clientIp?: string | null,
+  timeoutMs = TIMEOUT_MS
 ): Promise<AuthApiResult> {
   let response: Response
   try {
@@ -37,7 +40,7 @@ async function post(
       },
       body: JSON.stringify(body),
       cache: 'no-store',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     })
   } catch {
     return { status: 'unavailable' }
@@ -57,12 +60,23 @@ export function openKakaoSession(code: string, redirectUri: string, userAgent?: 
   return post('/auth/kakao/session', { code, redirectUri }, userAgent)
 }
 
+export function openAppleSession(
+  credential: { identityToken: string; authorizationCode: string; nonce: string; fullName?: string },
+  userAgent?: string | null
+) {
+  return post('/auth/apple/session', credential, userAgent, null, APPLE_TIMEOUT_MS)
+}
+
 /** Whether the API has the app reviewer login switched on. Any doubt counts as off. */
-export async function reviewLoginEnabled(): Promise<boolean> {
+export const reviewLoginEnabled = () => loginEnabled('/auth/review')
+/** Same for Sign in with Apple. */
+export const appleLoginEnabled = () => loginEnabled('/auth/apple')
+
+async function loginEnabled(path: string): Promise<boolean> {
   try {
-    const response = await fetch(`${apiBase()}/auth/review`, {
+    const response = await fetch(`${apiBase()}${path}`, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(REVIEW_STATUS_TIMEOUT_MS),
+      signal: AbortSignal.timeout(LOGIN_STATUS_TIMEOUT_MS),
     })
     return response.ok && (await response.json())?.enabled === true
   } catch {
@@ -83,17 +97,19 @@ export function refreshSession(refreshToken: string) {
   return post('/auth/refresh', { refreshToken })
 }
 
-export async function revokeSession(refreshToken: string) {
+/** False when the server may still hold the session, so the caller has to try again later. */
+export async function revokeSession(refreshToken: string, timeoutMs = TIMEOUT_MS): Promise<boolean> {
   try {
-    await fetch(`${apiBase()}/auth/logout`, {
+    const response = await fetch(`${apiBase()}/auth/logout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     })
+    return response.ok
   } catch {
-    /* Cookies are cleared regardless; the server session then expires on its own. */
+    return false
   }
 }
 

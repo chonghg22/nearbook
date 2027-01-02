@@ -5,7 +5,7 @@ const mocked = vi.hoisted(() => ({
   open: vi.fn(),
   cookies: new Map<string, string>(),
 }))
-vi.mock('@/lib/auth/api', () => ({ openKakaoSession: mocked.open }))
+vi.mock('@/lib/auth/api', () => ({ openKakaoSession: mocked.open, revokeSession: async () => true }))
 vi.mock('next/headers', () => ({
   cookies: async () => ({
     get: (name: string) => (mocked.cookies.has(name) ? { name, value: mocked.cookies.get(name) } : undefined),

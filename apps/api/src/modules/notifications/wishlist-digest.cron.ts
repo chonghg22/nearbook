@@ -20,6 +20,7 @@ import { NotificationsService } from './notifications.service'
 import { ResendClient } from './resend.client'
 import { renderWishlistDigestEmail, WishlistDigestHit } from './templates/wishlist-digest'
 import { PushService } from './push.service'
+import { AppPushService, webPushPayload, type AppPushHit } from './app-push.service'
 
 interface Candidate extends WishlistDigestHit {
   userId: number
@@ -55,6 +56,7 @@ export class WishlistDigestCron {
     private readonly resend: ResendClient,
     private readonly notify: NotifyService,
     private readonly pushService: PushService,
+    private readonly appPush: AppPushService,
   ) {}
 
   @Cron('0 4 * * *', { timeZone: 'Asia/Seoul' })
@@ -106,6 +108,7 @@ export class WishlistDigestCron {
 
     const daily = await this.runForFrequency('daily', { lookbackDays: 1 }, state)
     const weekly = await this.runForFrequency('weekly', { lookbackDays: 7, onlyDow: kstDayOfWeek }, state)
+    const push = await this.runForPushReaders(kstDayOfWeek === 1, state)
     await this.warnIfIncomplete(state)
 
     return {
@@ -113,6 +116,7 @@ export class WishlistDigestCron {
       skipped: false,
       daily,
       weekly,
+      ...(push && { push }),
       source,
       failedBooks: state.failedBooks,
       uncheckedBooks: state.uncheckedBooks,
@@ -205,16 +209,12 @@ export class WishlistDigestCron {
           .where(inArray(notificationLogs.id, logs.map((log) => log.id)))
 
         try {
-          await this.pushService.sendToUser(userId, {
-            title: hits.length > 1 ? `위시한 책 ${hits.length}권이 대출 가능해졌어요` : '위시한 책이 대출 가능해졌어요',
-            body: hits.length > 1
-              ? `${first.title} 외 ${hits.length - 1}권을 확인해 보세요.`
-              : `${first.title}을(를) 지금 확인해 보세요.`,
-            url: `${process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL ?? 'https://www.near-book.com'}/me/wishlist?source=push`,
-          })
+          await this.pushService.sendToUser(userId, webPushPayload(hits))
         } catch {
           this.logger.warn('wishlist digest push failed for one user')
         }
+        if (this.appPush.enabled)
+          await this.appPush.notify(userId, hits, frequency === 'weekly' ? 14 : 7).catch((error: unknown) => this.appPush.warn(error))
 
         if (result.ok) {
           sentUsers += 1
@@ -241,6 +241,62 @@ export class WishlistDigestCron {
     this.logger.log(`wishlist digest ${frequency}: users=${grouped.size}, hits=${candidates.length}, sent=${sentUsers}, failed=${failedUsers}`)
 
     return { users: grouped.size, hits: candidates.length, sentUsers, failedUsers }
+  }
+
+  /**
+   * Readers with the iOS app or web push whom mail does not reach, usually because their account has no address.
+   * They share every answer this run already has. Further lookups happen only within WISHLIST_PUSH_DAILY_LOOKUPS
+   * (one number a day for both), this run's 300 books and the daily provider budget.
+   */
+  private async runForPushReaders(monday: boolean, state: RunState) {
+    if (!this.appPush.anyEnabled) return null
+    try {
+      await this.appPush.removeEndedDevices()
+      const books = await this.appPush.waitingBooks(monday)
+      const known = ({ isbn, libraryId }: { isbn: string; libraryId: number }) => state.answers.has(`${isbn}:${libraryId}`)
+      const shared = books.filter(known)
+      const extra = books.filter((book) => !known(book) && !book.lookedUpToday)
+        .slice(0, Math.max(0, Math.min(await this.appPush.lookupsLeft(), this.maxCandidates - state.answers.size)))
+
+      const hits = new Map<number, AppPushHit[]>()
+      let looked = 0
+      for (const book of [...shared, ...extra]) {
+        const wasKnown = known(book)
+        const available = wasKnown
+          ? state.answers.get(`${book.isbn}:${book.libraryId}`) === 'available'
+          : await this.isAvailable(book.isbn, book.libraryId, state)
+        // A lookup the quota refused never happened: the book keeps its place for tomorrow.
+        // Saved one by one, so an interrupted run still counts against today's number.
+        if (known(book)) {
+          // Until its alerts are out, an available book is first in line for tomorrow: the run may stop before sending.
+          // Only once in a row, so a phone or browser that always refuses cannot hold the line.
+          await this.appPush.markChecked(book, !wasKnown, available && !book.retryFirst)
+          if (!wasKnown) looked += 1
+        }
+        if (!available) continue
+        for (const { userId, title } of book.readers)
+          hits.set(userId, [...(hits.get(userId) ?? []), { isbn: book.isbn, title, libraryId: book.libraryId, libraryName: book.libraryName }])
+      }
+      await this.appPush.forgetOldChecks()
+
+      let sentUsers = 0
+      const told = new Map([...hits.values()].flat().map((hit) => [`${hit.isbn}:${hit.libraryId}`, hit]))
+      for (const [userId, found] of hits) {
+        // waitingBooks already left out what this reader heard about in the last 7 or 14 days.
+        const result = await this.appPush.notify(userId, found, 7, true).catch((error: unknown) => this.appPush.warn(error))
+        if (result === 'sent') sentUsers += 1
+        if (result !== 'sent' && result !== 'nothing') for (const hit of found) told.delete(`${hit.isbn}:${hit.libraryId}`)
+      }
+      for (const hit of told.values()) await this.appPush.clearRetry(hit)
+      this.logger.log(`wishlist digest push: waiting=${books.length}, shared=${shared.length}, looked=${looked}, sent=${sentUsers}`)
+      return { waitingBooks: books.length, sharedBooks: shared.length, extraLookups: looked, sentUsers }
+    } catch (error) {
+      // Mail has already gone out; this part must not turn the run into a failure.
+      this.appPush.warn(error)
+      return null
+    } finally {
+      this.appPush.finish()
+    }
   }
 
   private async collectCandidates(
@@ -302,6 +358,7 @@ export class WishlistDigestCron {
             eq(notificationLogs.isbn, item.isbn),
             eq(notificationLogs.libraryId, library.libraryId),
             eq(notificationLogs.status, 'sent'),
+            eq(notificationLogs.type, 'wishlist_available'),
             sql`${notificationLogs.sentAt} > now() - (${reNotifyWindowDays} || ' days')::interval`,
           ))
           .limit(1)

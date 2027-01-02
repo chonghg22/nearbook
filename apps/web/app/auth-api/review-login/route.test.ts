@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { reviewLoginEnabled } from '@/lib/auth/api'
 import { POST } from './route'
 
-vi.mock('next/headers', () => ({ cookies: async () => ({ getAll: () => [{ name: 'sb-old-auth', value: 'x' }, { name: 'other', value: 'y' }] }) }))
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined, getAll: () => [{ name: 'sb-old-auth', value: 'x' }, { name: 'other', value: 'y' }] }) }))
 
 const ORIGIN = 'https://near.example'
 const now = Math.floor(Date.now() / 1000)

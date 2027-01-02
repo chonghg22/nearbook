@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 
 export class KakaoOAuthError extends Error {
@@ -14,11 +14,18 @@ export interface KakaoProfile {
 
 const TOKEN_URL = 'https://kauth.kakao.com/oauth/token'
 const PROFILE_URL = 'https://kapi.kakao.com/v2/user/me'
+const UNLINK_URL = 'https://kapi.kakao.com/v1/user/unlink'
 const TIMEOUT_MS = 8_000
+/** Deleting an account waits for the first try. */
+const UNLINK_TIMEOUT_MS = 5_000
+/** The person is not connected to our app (any more). */
+const NOT_CONNECTED = -101
 
 /** Server-side Kakao authorization-code exchange. Never returns provider tokens to callers. */
 @Injectable()
 export class KakaoOAuthClient {
+  private readonly logger = new Logger(KakaoOAuthClient.name)
+
   constructor(private readonly config: ConfigService) {}
 
   /** Exact-match allowlist; Kakao also enforces its own registered redirect URIs. */
@@ -82,5 +89,30 @@ export class KakaoOAuthClient {
       if (error instanceof KakaoOAuthError) throw error
       throw new KakaoOAuthError('profile-failed')
     }
+  }
+
+  /** The admin key is separate from login: without it deletion leaves the Kakao connection, as before. */
+  get canUnlink() {
+    return Boolean(this.config.get<string>('KAKAO_ADMIN_KEY')?.trim())
+  }
+
+  /** Ends our app's connection to this Kakao account. Succeeds when there is none left. */
+  async unlink(providerUserId: string): Promise<void> {
+    if (!this.canUnlink) throw new Error('not-configured')
+    const response = await fetch(UNLINK_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `KakaoAK ${this.config.get<string>('KAKAO_ADMIN_KEY')?.trim()}`,
+        'Content-Type': 'application/x-www-form-urlencoded;charset=utf-8',
+      },
+      body: new URLSearchParams({ target_id_type: 'user_id', target_id: providerUserId }),
+      signal: AbortSignal.timeout(UNLINK_TIMEOUT_MS),
+    })
+    if (response.ok) return
+    const code = Number(((await response.json().catch(() => null)) as { code?: unknown } | null)?.code)
+    if (code === NOT_CONNECTED) return
+    // -401: wrong key or server IP not allowed. -3: unlink is not allowed for this key.
+    this.logger.error(`Kakao unlink failed: status=${response.status} code=${Number.isFinite(code) ? code : 'unknown'}`)
+    throw new Error('unlink-failed')
   }
 }

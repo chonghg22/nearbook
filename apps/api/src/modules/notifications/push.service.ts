@@ -3,6 +3,11 @@ import { ConfigService } from '@nestjs/config'
 import { db, eq, pushSubscriptions } from '@nearbook/db'
 import webpush from 'web-push'
 
+/** No answer arrived after the message may have left, so the browser may have shown it. */
+function answerLost(error: { message?: unknown; code?: unknown }) {
+  return error?.message === 'Socket timeout' || ['ECONNRESET', 'EPIPE', 'ETIMEDOUT'].includes(String(error?.code))
+}
+
 interface PushPayload {
   title: string
   body: string
@@ -32,7 +37,7 @@ export class PushService {
   }
 
   async sendToUser(userId: number, payload: PushPayload) {
-    if (!this.isConfigured()) return { sent: 0, skipped: true as const }
+    if (!this.isConfigured()) return { sent: 0, unknown: 0, skipped: true as const }
 
     const subscriptions = await db
       .select()
@@ -40,6 +45,7 @@ export class PushService {
       .where(eq(pushSubscriptions.userId, userId))
 
     let sent = 0
+    let unknown = 0
 
     for (const subscription of subscriptions) {
       try {
@@ -68,10 +74,11 @@ export class PushService {
           continue
         }
 
+        if (!statusCode && answerLost(error)) unknown += 1
         this.logger.warn(`push delivery failed: user=${userId} status=${statusCode || 'unknown'}`)
       }
     }
 
-    return { sent, skipped: false as const }
+    return { sent, unknown, skipped: false as const }
   }
 }
