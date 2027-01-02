@@ -7,7 +7,7 @@ import useSWR from 'swr'
 import { Camera, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Link from 'next/link'
-import Image from 'next/image'
+import { BookCover } from '@/components/book/book-cover'
 import { publicApiJson } from '@/lib/public-api-client'
 import { parseSuggestions } from '@/lib/api-contracts'
 import { trackEvent } from '@/lib/analytics'
@@ -235,7 +235,7 @@ export function SearchBar({
               >
                 <div className="w-10 h-14 bg-gray-100 rounded overflow-hidden flex-shrink-0 relative">
                   {item.coverUrl ? (
-                    <Image src={item.coverUrl} alt="" fill className="object-cover" />
+                    <BookCover src={item.coverUrl} alt="" fill className="object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-[10px] text-gray-600 text-center">
                       No Image

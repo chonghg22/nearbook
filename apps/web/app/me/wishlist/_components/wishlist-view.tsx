@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import Image from 'next/image'
+import { BookCover } from '@/components/book/book-cover'
 import Link from 'next/link'
 import { Trash2 } from 'lucide-react'
 import {
@@ -146,7 +146,7 @@ export function WishlistView() {
                       aria-label={`${item.title ?? item.isbn} 상세 보기`}
                     >
                       {item.coverUrl ? (
-                        <Image
+                        <BookCover
                           src={item.coverUrl}
                           alt=""
                           width={56}

@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import Image from 'next/image'
+import { BookCover } from '@/components/book/book-cover'
 import { trackEvent } from '@/lib/analytics'
 import { authorNames, searchEditionLabels, type SearchBook } from '@nearbook/shared-types'
 import { Fragment } from 'react'
@@ -71,13 +71,12 @@ export function ResultList({ isLoading, items = [], error, query, page = 1, page
           >
             <div className="flex-shrink-0 w-15 h-22 relative">
               {item.coverUrl ? (
-                <Image
+                <BookCover
                   src={item.coverUrl}
                   alt={item.title}
                   width={60}
                   height={90}
                   className="object-cover rounded shadow-sm"
-                  unoptimized
                 />
               ) : (
                 <div className="w-[60px] h-[90px] bg-gray-100 rounded flex items-center justify-center text-[10px] text-gray-600 text-center px-1">

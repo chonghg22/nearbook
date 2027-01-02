@@ -1,4 +1,4 @@
-import Image from 'next/image'
+import { BookCover } from '@/components/book/book-cover'
 import Link from 'next/link'
 
 export type ExploreBook = {
@@ -49,7 +49,7 @@ export function BookGrid({ books, emptyMessage }: { books: ExploreBook[]; emptyM
           <article className="h-full rounded-3xl border border-gray-100 bg-white p-3 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
             <div className="relative aspect-[2/3] overflow-hidden rounded-2xl bg-gray-100">
               {book.coverUrl ? (
-                <Image
+                <BookCover
                   src={book.coverUrl}
                   alt={`${book.title} 표지`}
                   fill

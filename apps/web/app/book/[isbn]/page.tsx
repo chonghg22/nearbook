@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import type { Metadata } from 'next'
+import { secureCoverUrl } from '@/components/book/book-cover'
 import { BookCard } from '@/components/book/book-card'
 import { WishlistButton } from '@/components/book/wishlist-button'
 import { AffiliateOptions } from '@/components/book/affiliate-options'
@@ -89,7 +90,7 @@ export default async function BookPage({ params }: { params: Promise<{ isbn: str
                 <div className="shrink-0 mx-auto sm:mx-0">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={book.coverUrl}
+                    src={secureCoverUrl(book.coverUrl)}
                     alt={book.title}
                     width={180}
                     height={270}
