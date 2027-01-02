@@ -6,6 +6,13 @@ import { BrandMark } from './brand-mark'
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'chonghg22@gmail.com'
 const OPERATOR_NAME = process.env.NEXT_PUBLIC_OPERATOR_NAME || 'Jack Laps'
 
+const DATA_SOURCE = '도서 정보 출처: 도서관 정보나루(국립중앙도서관) · 알라딘'
+
+/** iOS 앱은 바닥글을 숨긴다(globals.css). 출처 한 줄은 앱의 웹 화면 아래에도 남긴다. */
+export function IosDataSource() {
+  return <p className="hidden px-4 py-6 text-center text-xs text-gray-600 [html[data-app=ios]_&]:block">{DATA_SOURCE}</p>
+}
+
 export function SiteFooter() {
   const year = new Date().getFullYear()
   return (
@@ -71,7 +78,7 @@ export function SiteFooter() {
             책 화면의 서점 링크를 누르면 외부 서점으로 이동합니다. 우리동네책은 이 링크로 수수료를 받지 않습니다.
           </p>
           <p className="mt-4 text-xs text-gray-500">
-            도서 정보 출처: 도서관 정보나루(국립중앙도서관) · 알라딘
+            {DATA_SOURCE}
           </p>
         </div>
 
