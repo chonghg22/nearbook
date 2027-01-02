@@ -13,7 +13,8 @@ export function requestFailure(error: unknown) {
     : { errorKind: 'unknown' }
 }
 
-export function holdingsOutcome(result: LinkedHoldingsResult) {
+/** `asked` false: nobody asked to check, so the answer holds stored results only. */
+export function holdingsOutcome(result: LinkedHoldingsResult, asked = true) {
   const h = result.holdings
   const checked = result.libraries.flatMap((row) => (row.checkedAt ? [row.checkedAt] : []))
   return {
@@ -22,7 +23,7 @@ export function holdingsOutcome(result: LinkedHoldingsResult) {
       h.nearbyCount === 0
         ? 'no_candidates'
         : h.checkedCount === 0
-          ? 'unknown'
+          ? asked ? 'unknown' : 'not_asked'
           : h.unknownCount > 0 || h.uncheckedCount > 0
             ? 'partial'
             : 'complete',

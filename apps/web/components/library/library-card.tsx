@@ -73,9 +73,15 @@ export function LibraryCard({
       <div className="flex items-center gap-2 px-3 py-2 bg-canvas-subtle rounded-md">
         <span className="text-xs text-muted-foreground">소장 여부</span>
         <span className="text-sm font-medium text-foreground">
-          {hasBook === true ? '소장 확인' : hasBook === false ? '미소장' : '확인하지 못함'}
+          {hasBook === true ? '소장 확인' : hasBook === false ? '미소장' : status === 'unchecked' ? '아직 확인하지 않음' : '확인하지 못함'}
         </span>
       </div>
+      {pinned && status === 'unchecked' && (
+        <p className="text-sm leading-6 text-foreground">
+          아직 이 도서관의 소장 여부를 확인하지 않았습니다.{' '}
+          <strong className="font-semibold">책이 없다는 뜻은 아닙니다.</strong>
+        </p>
+      )}
       {pinned && status === 'unknown' && (
         <p className="text-sm leading-6 text-foreground">
           {hasBook === true ? (
@@ -118,7 +124,7 @@ export function LibraryCard({
         ) : (
           <p className="flex-1 self-center text-xs text-muted-foreground">공식 사이트 정보 없음</p>
         )}
-        {pinned && status === 'unknown' ? (
+        {pinned && (status === 'unknown' || status === 'unchecked') ? (
           <button
             type="button"
             onClick={pinned.onRetry}
@@ -126,7 +132,7 @@ export function LibraryCard({
                        bg-white border border-border text-muted-foreground
                        hover:border-primary/40 hover:text-primary transition-colors"
           >
-            다시 확인
+            {status === 'unchecked' ? '소장 확인' : '다시 확인'}
           </button>
         ) : directions && (
           <a

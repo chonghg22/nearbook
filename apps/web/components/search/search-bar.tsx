@@ -13,6 +13,7 @@ import { parseSuggestions } from '@/lib/api-contracts'
 import { trackEvent } from '@/lib/analytics'
 import { searchSubmission } from '@/lib/analytics-events'
 import { markDirectSearch } from '@/lib/direct-search'
+import { markOpenedBook } from '@/lib/opened-books'
 
 interface Props {
   defaultValue?: string
@@ -79,6 +80,7 @@ export function SearchBar({
       ...searchSubmission(q, 'all', analyticsSource), isbn,
       surface: 'suggestion', rank: items.findIndex((item) => item.isbn === isbn) + 1,
     })
+    markOpenedBook(isbn)
     router.push(`/book/${encodeURIComponent(isbn)}`)
     closeSuggestions()
     onSubmitted?.()

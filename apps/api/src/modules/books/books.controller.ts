@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Param, Query, DefaultValuePipe, ParseIntPipe, BadRequestException, Header, Headers, UseGuards, Req, HttpCode } from '@nestjs/common'
-import { isCrawlerUserAgent } from '../../common/http/crawler'
+import { HOLDINGS_CHECK_HEADER } from '@nearbook/shared-types'
+import { mayCheckHoldings } from '../../common/http/crawler'
 import { AuthGuard } from '../auth/auth.guard'
 import { ApiTags, ApiOperation } from '@nestjs/swagger'
 import { BooksService } from './books.service'
@@ -98,10 +99,11 @@ export class BooksController {
     @Query('lng') lng: string,
     @Query('radius', new DefaultValuePipe(5), ParseIntPipe) radius: number,
     @Headers('user-agent') userAgent?: string,
+    @Headers(HOLDINGS_CHECK_HEADER) mark?: string,
   ) {
     const defaultLat = parseFloat(lat) || 37.5665
     const defaultLng = parseFloat(lng) || 126.978
-    return this.service.getWithLibraries(isbn, defaultLat, defaultLng, radius, { cacheOnly: isCrawlerUserAgent(userAgent) })
+    return this.service.getWithLibraries(isbn, defaultLat, defaultLng, radius, { cacheOnly: !mayCheckHoldings(userAgent, mark) })
   }
 
   @Get(':isbn/holdings')
@@ -114,6 +116,7 @@ export class BooksController {
     @Query('radius', new DefaultValuePipe(5), ParseIntPipe) radius: number,
     @Headers('user-agent') userAgent?: string,
     @Query('libraryId') libraryId?: string,
+    @Headers(HOLDINGS_CHECK_HEADER) mark?: string,
   ) {
     const latitude = lat === undefined ? 37.5665 : Number(lat)
     const longitude = lng === undefined ? 126.978 : Number(lng)
@@ -121,10 +124,10 @@ export class BooksController {
         latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 || radius < 1 || radius > 20) {
       throw new BadRequestException('유효한 ISBN, 위치, 반경(1~20km)이 필요합니다.')
     }
-    // Crawlers get cached holdings only: never spend the provider budget on bot renders.
+    // Only people spend the provider budget; a page opened from outside gets stored answers until they ask.
     const preferredLibraryId = parsePreferredLibraryId(libraryId)
     return this.service.getHoldings(isbn, latitude, longitude, radius, {
-      cacheOnly: isCrawlerUserAgent(userAgent),
+      cacheOnly: !mayCheckHoldings(userAgent, mark),
       ...(preferredLibraryId === undefined ? {} : { preferredLibraryId }),
     })
   }

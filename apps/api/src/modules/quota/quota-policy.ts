@@ -105,15 +105,19 @@ function kstHour(now: Date): number {
   return Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', hourCycle: 'h23' }).format(now))
 }
 
+/** Largest part of the holdings share that is open right at KST midnight. */
+const HOLDINGS_MIDNIGHT = 100
+
 /**
- * Holdings are released linearly through the KST day: by the end of hour h, at most
- * ceil(limit * (h + 1) / 24) may have been spent. Unused releases carry forward, so a quiet
- * night leaves more for the day, while a night-time burst (bots, one heavy user) can never
- * consume the 09-23h share. At 08:59 KST at most 9/24 (37.5%) can be gone.
+ * Up to 100 holdings calls open at KST midnight, the rest linearly through the day: by the end of hour h
+ * at most first + ceil((limit - first) * (h + 1) / 24) may have been spent. Unused releases carry forward.
+ * `first` is what the limit has above 100 (at most 100), so a limit of 100 or less stays purely linear and a
+ * slightly larger one changes little. With 300, 175 can be gone at 08:59 KST and 125 are kept for the day.
  */
 export function holdingsReleasedBy(limit: number, now: Date = new Date()): number {
   if (limit <= 0) return 0
-  return Math.min(limit, Math.ceil((limit * (kstHour(now) + 1)) / 24))
+  const first = Math.min(HOLDINGS_MIDNIGHT, Math.max(0, limit - HOLDINGS_MIDNIGHT))
+  return Math.min(limit, first + Math.ceil(((limit - first) * (kstHour(now) + 1)) / 24))
 }
 
 /** Per-scope ceiling enforced at reservation time. Unscoped calls are bounded only by the account limit. */

@@ -4,6 +4,7 @@ import './globals.css'
 import { SiteHeader } from '@/components/layout/site-header'
 import { SiteFooter } from '@/components/layout/site-footer'
 import { EmailStatusBannerGate } from '@/components/banner/email-status-banner-gate'
+import { OpenedBookMarker } from '@/components/book/opened-book-marker'
 import { LocationProvider } from '@/lib/use-location-context'
 import { IosAppMode } from '@/components/layout/ios-app-mode'
 import { UmamiScript } from '@/components/layout/umami-script'
@@ -86,6 +87,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="antialiased min-h-screen bg-canvas flex flex-col">
         <RegisterSW />
         <PwaRouteTracker />
+        <OpenedBookMarker />
         <LocationProvider>
           <SiteHeader />
           <EmailStatusBannerGate />

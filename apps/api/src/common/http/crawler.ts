@@ -29,3 +29,14 @@ export function isBrowserUserAgent(userAgent: string | string[] | undefined | nu
   const ua = Array.isArray(userAgent) ? userAgent.join(' ') : userAgent
   return !!ua && /^Mozilla\//.test(ua) && !isCrawlerUserAgent(ua)
 }
+
+/** The iOS app adds `NearBookiOS/<version>` to its browser user agent. Everything it opens is opened by a person. */
+const IOS_APP_UA = /\bNearBookiOS\//
+
+/**
+ * Who may spend the holdings share: the web app's mark (a book opened inside the site, the check button) or the
+ * iOS app. Everyone else gets stored answers only. Both can be imitated; the daily share still bounds the cost.
+ */
+export function mayCheckHoldings(userAgent: string | undefined, mark: string | undefined): boolean {
+  return isBrowserUserAgent(userAgent) && (mark === '1' || IOS_APP_UA.test(userAgent ?? ''))
+}

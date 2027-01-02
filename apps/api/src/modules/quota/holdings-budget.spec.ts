@@ -63,16 +63,29 @@ describe('holdings budget policy', () => {
       expect(() => acquisitionBudgets(config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: value }))).toThrow()
   })
 
-  it('releases holdings linearly by KST hour and carries unused budget forward', () => {
-    expect(holdingsReleasedBy(120, kst('00:05'))).toBe(5)
-    expect(holdingsReleasedBy(120, kst('08:59'))).toBe(45) // at most 37.5% gone before 09:00
-    expect(holdingsReleasedBy(120, kst('09:00'))).toBe(50)
-    expect(holdingsReleasedBy(120, kst('18:30'))).toBe(95)
-    expect(holdingsReleasedBy(120, kst('23:59'))).toBe(120)
+  it('a limit of 100 or less is released linearly by KST hour and carries unused budget forward', () => {
+    expect(holdingsReleasedBy(100, kst('00:05'))).toBe(5)
+    expect(holdingsReleasedBy(100, kst('08:59'))).toBe(38) // at most 37.5% gone before 09:00
+    expect(holdingsReleasedBy(100, kst('09:00'))).toBe(42)
+    expect(holdingsReleasedBy(100, kst('18:30'))).toBe(80)
+    expect(holdingsReleasedBy(100, kst('23:59'))).toBe(100)
     expect(holdingsReleasedBy(7, kst('00:00'))).toBe(1)
     expect(holdingsReleasedBy(0, kst('23:59'))).toBe(0)
     // Uses Asia/Seoul regardless of the process timezone: 15:00Z is 00:00 KST next day.
-    expect(holdingsReleasedBy(120, new Date('2026-12-20T15:00:00Z'))).toBe(5)
+    expect(holdingsReleasedBy(100, new Date('2026-12-20T15:00:00Z'))).toBe(5)
+  })
+
+  it('a larger limit opens up to 100 at midnight and the rest by the hour', () => {
+    expect(['00:00', '02:30', '08:59', '12:00', '23:00'].map((time) => holdingsReleasedBy(300, kst(time))))
+      .toEqual([109, 125, 175, 209, 300])
+    expect(holdingsReleasedBy(101, kst('00:00'))).toBe(6) // no jump just above 100
+    expect(holdingsReleasedBy(150, kst('00:00'))).toBe(55)
+    expect(holdingsReleasedBy(1000, kst('00:00'))).toBe(138)
+    for (const limit of [1, 100, 101, 199, 300, 5000]) {
+      const day = Array.from({ length: 24 }, (_, h) => holdingsReleasedBy(limit, kst(`${String(h).padStart(2, '0')}:00`)))
+      expect(day).toEqual([...day].sort((x, y) => x - y))
+      expect(day[23]).toBe(limit)
+    }
   })
 })
 
@@ -248,7 +261,7 @@ describe('getBookOwnership scope routing', () => {
   })
 })
 
-describe('crawler requests are cache-only end to end', () => {
+describe('only people spend the holdings share, end to end', () => {
   const googlebot = 'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) ' +
     'Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
   const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ' +
@@ -276,17 +289,23 @@ describe('crawler requests are cache-only end to end', () => {
     '', undefined,
   ])('keeps real browsers (and a missing UA) on the normal path %#', (ua) => expect(isCrawlerUserAgent(ua)).toBe(false))
 
-  it('the holdings endpoint forwards cacheOnly for crawler UAs only', () => {
+  it.each([
+    ['a browser with the mark', iphone, '1', false],
+    ['a browser without it (a page opened from outside)', iphone, undefined, true],
+    ['another mark value', iphone, 'true', true],
+    ['the iOS app without the mark', `${iphone} NearBookiOS/1.0.0`, undefined, false],
+    ['a made-up name ending like the app', `${iphone} FakeNearBookiOS/1`, undefined, true],
+    ['the app name without a browser', 'NearBookiOS/1.0.0', undefined, true],
+    ['a crawler with the mark', googlebot, '1', true],
+    ['a script with the mark', 'python-requests/2.32.3', '1', true],
+    ['no user agent', undefined, '1', true],
+  ])('%s', (_name, userAgent, mark, cacheOnly) => {
     const service = { getHoldings: jest.fn(), getWithLibraries: jest.fn() }
     const controller = new BooksController(service as never)
-    controller.getHoldings(isbn, '37.5', '127', 5, googlebot)
-    controller.getHoldings(isbn, '37.5', '127', 5, iphone)
-    controller.getWithLibraries(isbn, '37.5', '127', 5, googlebot)
-    expect(service.getHoldings.mock.calls).toEqual([
-      [isbn, 37.5, 127, 5, { cacheOnly: true }],
-      [isbn, 37.5, 127, 5, { cacheOnly: false }],
-    ])
-    expect(service.getWithLibraries).toHaveBeenCalledWith(isbn, 37.5, 127, 5, { cacheOnly: true })
+    controller.getHoldings(isbn, '37.5', '127', 5, userAgent, '111314', mark)
+    controller.getWithLibraries(isbn, '37.5', '127', 5, userAgent, mark)
+    expect(service.getHoldings).toHaveBeenCalledWith(isbn, 37.5, 127, 5, { cacheOnly, preferredLibraryId: 111314 })
+    expect(service.getWithLibraries).toHaveBeenCalledWith(isbn, 37.5, 127, 5, { cacheOnly })
   })
 
   it('nearby holdings pass cacheOnly to every provider lookup and report unknown, not not_held', async () => {

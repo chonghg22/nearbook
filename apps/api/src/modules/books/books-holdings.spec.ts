@@ -32,7 +32,7 @@ describe('independent holdings endpoint', () => {
     })
   it('passes a valid preferred library through', () => {
     const service = { getHoldings: jest.fn() }
-    new BooksController(service as never).getHoldings('9788936434120', '37', '127', 5, 'Mozilla/5.0 Chrome/140', '111314')
+    new BooksController(service as never).getHoldings('9788936434120', '37', '127', 5, 'Mozilla/5.0 Chrome/140', '111314', '1')
     expect(service.getHoldings).toHaveBeenCalledWith('9788936434120', 37, 127, 5, { cacheOnly: false, preferredLibraryId: 111314 })
   })
 })
