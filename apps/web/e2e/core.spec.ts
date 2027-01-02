@@ -93,6 +93,21 @@ test('regional directory exposes eligible content and opens a library detail', a
   await expect(page.getByRole('heading', { name: '부산광역시 공공도서관', exact: true })).toHaveCount(0)
 })
 
+test('every directions choice on a library page can be seen and pressed', async ({ page }) => {
+  await page.goto('/library/111314')
+  await page.getByRole('button', { name: /길찾기/ }).click()
+  for (const name of [/네이버지도/, /카카오맵/]) {
+    const choice = page.getByRole('button', { name })
+    // 창만 스크롤한다. scrollIntoView는 잘린 카드 안쪽까지 움직여 사용자가 볼 수 없는 것도 보이게 한다.
+    await choice.evaluate((button) => window.scrollBy({ top: button.getBoundingClientRect().top - window.innerHeight / 2, behavior: 'instant' }))
+    // 잘린 자리를 누르면 다른 요소가 잡힌다.
+    await expect.poll(() => choice.evaluate((button) => {
+      const { left, right, top, bottom } = button.getBoundingClientRect()
+      return [top + 2, bottom - 2].every((y) => button.contains(document.elementFromPoint((left + right) / 2, y)))
+    })).toBe(true)
+  }
+})
+
 test('private entry emits no page view and public navigation starts one visit', async ({ page, context, request }) => {
   await signIn(context, 'reader-b')
   await page.goto('/me/wishlist?token=fixture-private')
