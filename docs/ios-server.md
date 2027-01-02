@@ -73,7 +73,7 @@
 | | `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Keys에서 Sign in with Apple을 켠 키. `.p8`은 한 번만 받을 수 있다 |
 | | `APPLE_TOKEN_ENCRYPTION_KEY` | `openssl rand -base64 32`. 바꾸면 이미 저장한 토큰을 취소할 수 없다 |
 | 앱 알림 | `APNS_TOPIC` | 번들 ID와 같은 `com.near-book.app` |
-| | `APNS_KEY_ID`, `APNS_PRIVATE_KEY` | Keys에서 APNs를 켠 키. 개발용과 운영용을 모두 쓸 수 있는 키로 만든다 |
+| | `APNS_KEY_ID`, `APNS_PRIVATE_KEY` | Keys에서 APNs를 켠 키. `com.near-book.app` 전용, 운영(Production) 전용이다 |
 | 메일이 닿지 않는 회원의 찜 확인 | `WISHLIST_PUSH_DAILY_LOOKUPS` | 직접 넣는다. 운영 값은 `50`, 기본은 0 |
 | 카카오 연결 끊기 | `KAKAO_ADMIN_KEY` | 카카오 개발자 콘솔 → 앱 → 어드민 키 |
 
@@ -83,6 +83,9 @@
   - **카카오 로그인에 쓰는 앱과 같은 앱의 키여야 한다.** 다른 앱의 키를 넣으면 카카오가 "연결되지 않은 사용자"(-101)라고 답해, 연결이 남았는데도 끝난 것으로 처리될 수 있다.
   - 넣기 전에 확인하는 방법: 카카오 개발자 콘솔에서 어드민 키를 복사한 그 앱의 REST API 키가 지금 서버가 로그인에 쓰는 `KAKAO_REST_API_KEY` 값과 같은지 비교한다. 값은 대화나 기록에 옮기지 않는다.
   - 넣은 뒤 확인하는 방법: 시험용 카카오 계정으로 가입하고 계정을 삭제한 다음, 그 카카오 계정의 연결된 서비스 목록에서 우리동네책이 사라졌는지 본다.
+- APNs 키는 운영 전용이다. Apple 화면에서 Sandbox와 Production을 함께 고르면 앱 전용으로 만들 수 없었다.
+  - TestFlight와 App Store에서 받은 앱은 운영 환경이라 알림이 간다. Xcode로 바로 설치한 개발용 앱(`sandbox`)에는 가지 않는다. 알림 시험은 TestFlight로 한다.
+  - 개발용 기기가 등록돼 있으면 Apple이 키 환경 오류(403 `BadEnvironmentKeyIdInToken`)로 거절한다. 기기 등록은 지우지 않고 로그만 남기며, 다른 기기의 발송은 계속된다. 그 회원에게 닿은 기기나 웹 푸시가 하나도 없으면 다음 날 다시 시도한다.
 - 기능마다 값이 모두 있고 형식이 맞아야 켜진다. 일부만 있으면 시작 로그에 경고가 남고 꺼진다.
 
 ## 배포 순서

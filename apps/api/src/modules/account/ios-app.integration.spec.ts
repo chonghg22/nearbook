@@ -538,6 +538,25 @@ suite('iOS app on isolated PostgreSQL', () => {
       expect(await count('notification_logs', `status = 'sent'`)).toBe(1)
     })
 
+    it('a key for production only: a sandbox phone is refused, keeps its registration and stops nobody else', async () => {
+      const dev = await reader('1', ['a'])
+      const store = await reader('2', ['a'])
+      const mixed = await reader('3', ['a'])
+      const tester = await app.get(SessionService).signIn('kakao', '3', '독자3')
+      await http().put('/me/ios-device').set(...bearer(tester)).send({ token: TOKEN_B, environment: 'sandbox' }).expect(204)
+      await rows(`UPDATE nearbook.ios_devices SET environment = 'sandbox' WHERE token = '${dev.token}'`)
+      const sandbox = [dev.token, TOKEN_B]
+      apnsAnswer = (token) => sandbox.includes(token) ? { status: 403, body: { reason: 'BadEnvironmentKeyIdInToken' } } : { status: 200 }
+      expect(await digest(5)).toMatchObject({ push: { sentUsers: 2 } })
+      expect(pushes.map(({ token }) => token).sort()).toEqual([...sandbox, store.token, mixed.token].sort())
+      expect(await count('ios_devices')).toBe(4)
+      expect(logs.join()).toContain('reason=BadEnvironmentKeyIdInToken')
+      // Only the reader nobody reached is tried again.
+      await nextDay()
+      await digest(5)
+      expect(pushes.slice(4).map(({ token }) => token)).toEqual([dev.token])
+    })
+
     it('tries again the next day after a clear failure, but not when the answer was lost', async () => {
       await reader('1', ['a'])
       apnsAnswer = () => ({ status: 503, body: { reason: 'ServiceUnavailable' } })
