@@ -24,10 +24,15 @@ import { Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import axios, { AxiosError } from 'axios'
 import { db, sql } from '@nearbook/db'
-import { QuotaService } from '../quota/quota.service'
+import { QuotaService as RealQuotaService } from '../quota/quota.service'
 import { ProviderCacheService } from './provider-cache.service'
 import { BookAcquisitionLimiter } from './book-acquisition-limiter.service'
 import { JeongbonaruClient } from './jeongbonaru.client'
+
+// Daytime: before 05:00 KST part of the regular share is closed to library detail (see quota.integration.spec.ts).
+class QuotaService extends RealQuotaService {
+  clock = () => new Date('2026-12-20T12:00:00+09:00')
+}
 
 const suite = process.env.NEARBOOK_QUOTA_TEST_DATABASE_URL ? describe : describe.skip
 suite('shared acquisition: isolated PostgreSQL leases and reservations', () => {

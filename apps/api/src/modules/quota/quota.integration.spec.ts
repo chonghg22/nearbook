@@ -470,4 +470,69 @@ suite('durable quota: actual isolated PostgreSQL transactions', () => {
       })
     })
   })
+
+  describe('regular share kept for the scheduled night jobs', () => {
+    const live = {
+      JEONGBONARU_DAILY_LIMIT: 1960, JEONGBONARU_REFRESH_DAILY_LIMIT: 450, JEONGBONARU_BACKFILL_DAILY_LIMIT: 50,
+      JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT: 100, JEONGBONARU_EXPLICIT_DAILY_LIMIT: 50,
+      JEONGBONARU_HOLDINGS_DAILY_LIMIT: 100, JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT: 1200, JEONGBONARU_SEARCH_DAILY_LIMIT: 50,
+    }
+    /** Runs the calls at one KST time and returns how many were reserved. */
+    const night = (settings: Record<string, unknown>) => {
+      const q = new QuotaService(new ConfigService(settings))
+      return {
+        q,
+        calls: async (time: string, count: number, endpoint: string, visitor = false) => {
+          q.clock = () => new Date(`2026-12-20T${time}:00+09:00`)
+          let reserved = 0
+          for (let i = 0; i < count; i++) {
+            try {
+              await q.acquire('jeongbonaru', 'LOW', endpoint, 'refresh', undefined, visitor)
+              reserved++
+            } catch (error) {
+              expect(error).toMatchObject({ reason: 'QUOTA_BLOCKED_SCOPE' })
+              break
+            }
+          }
+          return reserved
+        },
+      }
+    }
+
+    it('visitors who ask all night still leave every job its calls, the 04:00 wishlist included', async () => {
+      const { q, calls } = night(live)
+      expect(await calls('01:45', 400, '/usageAnalysisList', true)).toBe(210)
+      expect(await calls('03:10', 1, '/loanItemSrch')).toBe(1)
+      expect(await calls('03:20', 1, '/hotTrend')).toBe(1)
+      expect(await calls('03:30', 1, '/monthlyKeywords')).toBe(1) // on the 1st of the month
+      expect(await calls('03:35', 21, '/loanItemSrch')).toBe(21)
+      expect(await calls('03:50', 1, '/libSrchByBook', true)).toBe(0)
+      expect((await q.getStatus()).budgets.regularRefresh).toEqual({ called: 234, limit: 300, visitorLimitNow: 210 })
+      expect(await calls('04:00', 50, '/bookExist')).toBe(50)
+      expect(await calls('04:59', 1, '/usageAnalysisList', true)).toBe(0)
+      // Whatever the jobs left is the visitors' from 05:00, up to the same 300 a day.
+      expect(await calls('05:00', 100, '/usageAnalysisList', true)).toBe(16)
+      expect(await q.getStatus()).toMatchObject({
+        called: 300, lowPriorityLimit: 1862, budgets: { regularRefresh: { called: 300, limit: 300, visitorLimitNow: 300 } },
+      })
+    })
+
+    it('keeps the line under a race between visitors and a job', async () => {
+      const { q } = night(live)
+      q.clock = () => new Date('2026-12-20T04:00:00+09:00')
+      await db.execute(sql`INSERT INTO nearbook.api_usage(provider, endpoint, status_code, acquisition_scope)
+        SELECT 'jeongbonaru', '/usageAnalysisList', 200, 'refresh' FROM generate_series(1, 205)`)
+      const visitors = Array.from({ length: 12 }, () =>
+        q.acquire('jeongbonaru', 'HIGH', '/libSrchByBook', 'refresh', undefined, true))
+      const job = Array.from({ length: 12 }, () => q.acquire('jeongbonaru', 'LOW', '/bookExist', 'refresh'))
+      const [asked, ran] = await Promise.all([Promise.allSettled(visitors), Promise.allSettled(job)])
+      expect(ran.every(({ status }) => status === 'fulfilled')).toBe(true)
+      expect(asked.filter(({ status }) => status === 'fulfilled').length).toBeLessThanOrEqual(5)
+    })
+
+    it('a tiny share still serves visitors at night', async () => {
+      const { calls } = night({ JEONGBONARU_REFRESH_DAILY_LIMIT: 3, JEONGBONARU_BACKFILL_DAILY_LIMIT: 0 })
+      expect(await calls('02:00', 5, '/usageAnalysisList', true)).toBe(3)
+    })
+  })
 })

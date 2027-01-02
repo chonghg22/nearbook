@@ -5,7 +5,11 @@ import { AcquisitionScope, QuotaService } from '../quota/quota.service'
 import { MalformedAnswerError, PROVIDER_APP_ERROR, ProviderCacheService, type CachedResponse, type ProviderCacheLease } from './provider-cache.service'
 import { Priority, positiveInteger } from '../quota/quota-policy'
 
-type RequestOptions = { timeoutMs?: number; priority?: Priority; scope?: AcquisitionScope }
+type RequestOptions = {
+  timeoutMs?: number; priority?: Priority; scope?: AcquisitionScope
+  /** A page view asked for this. Scheduled jobs leave it out and may use the whole regular share at night. */
+  visitor?: boolean
+}
 export const bookMetadataParams = (isbn: string) => ({ isbn13: isbn, pageNo: 1, pageSize: 1 })
 const SHARED_TTL: Record<string, number> = {
   '/srchBooks': 900, '/usageAnalysisList': 86400, '/usageTrend': 21600, '/loanItemSrch': 21600,
@@ -112,7 +116,7 @@ export class JeongbonaruClient implements OnModuleInit {
     const key = JSON.stringify([
       endpoint,
       priority,
-      timeoutMs, options.scope ?? 'refresh',
+      timeoutMs, options.scope ?? 'refresh', !!options.visitor,
       detailDays,
       Object.keys(safeParams)
         .sort()
@@ -121,7 +125,7 @@ export class JeongbonaruClient implements OnModuleInit {
     const existing = this.inflight.get(key)
     if (existing) return existing as Promise<T>
     const dispatch = (lease?: ProviderCacheLease) => this.dispatch<T>(endpoint, safeParams, priority,
-      timeoutMs, options.scope ?? 'refresh', lease)
+      timeoutMs, options.scope ?? 'refresh', lease, options.visitor)
     const lifetime = detailDays ? {
       kstDays: detailDays, noDataRetryDays: NO_DATA_RETRY_KST_DAYS,
       ...(slow ? { leaseSeconds: SLOW_LEASE_SECONDS, failureBackoffDays: FAILURE_BACKOFF_KST_DAYS,
@@ -148,7 +152,8 @@ export class JeongbonaruClient implements OnModuleInit {
     priority: Priority,
     timeoutMs: number,
     scope: AcquisitionScope,
-    libraryDetailLease?: ProviderCacheLease
+    libraryDetailLease?: ProviderCacheLease,
+    visitor = false
   ): Promise<T> {
     if (!this.authKey) throw new Error('PROVIDER_NOT_CONFIGURED')
     const slow = !!libraryDetailLease && endpoint === SLOW_ENDPOINT
@@ -156,7 +161,9 @@ export class JeongbonaruClient implements OnModuleInit {
     if (slow && Date.now() < this.slowPausedUntil) throw new Error('PROVIDER_PAUSED')
     const reservationId = libraryDetailLease
       ? await this.quota.acquire('jeongbonaru', priority, endpoint, scope, libraryDetailLease)
-      : await this.quota.acquire('jeongbonaru', priority, endpoint, scope)
+      : visitor
+        ? await this.quota.acquire('jeongbonaru', priority, endpoint, scope, undefined, true)
+        : await this.quota.acquire('jeongbonaru', priority, endpoint, scope)
     const start = Date.now()
     let statusCode = 500
     try {

@@ -74,9 +74,9 @@ describe('who may spend the search share', () => {
   afterEach(() => jest.restoreAllMocks())
 
   it.each([
-    ['a visitor with the share on', enabled, true, { priority: 'LOW', scope: 'search' }],
-    ['a visitor with the share off', {}, true, { priority: 'LOW' }],
-    ['a visitor when no headroom is left', { ...enabled, JEONGBONARU_DAILY_LIMIT: 1894 }, true, { priority: 'LOW' }],
+    ['a visitor with the share on', enabled, true, { priority: 'LOW', scope: 'search', visitor: true }],
+    ['a visitor with the share off', {}, true, { priority: 'LOW', visitor: true }],
+    ['a visitor when no headroom is left', { ...enabled, JEONGBONARU_DAILY_LIMIT: 1894 }, true, { priority: 'LOW', visitor: true }],
     ['anyone else with the share on', enabled, false, { priority: 'LOW' }],
   ])('%s', async (_name, extra, userRequest, options) => {
     await naru(extra).searchAndCacheBooks('제목', 1, 60, 'all', { userRequest })
@@ -138,7 +138,7 @@ describe('who may spend the search share', () => {
     expect(orama.query).toHaveBeenCalledTimes(1)
     await service.search({ q: '새 저자' }, { direct: true })
     await settle()
-    expect(get.mock.calls).toEqual([['/srchBooks', expect.anything(), { priority: 'LOW', scope: 'search' }]])
+    expect(get.mock.calls).toEqual([['/srchBooks', expect.anything(), { priority: 'LOW', scope: 'search', visitor: true }]])
     // The provider has now confirmed zero, so a link may say so too.
     orama.query.mockResolvedValue({ hits: [], total: 0 })
     expect(await service.search({ q: '새 저자' })).toMatchObject({ total: 0, enrichmentPending: false, enrichmentFailed: false })
@@ -153,7 +153,7 @@ describe('who may spend the search share', () => {
       expect(await service.search({ q: '새 저자' }, { direct: true })).toMatchObject({ total: 1, enrichmentFailed: false })
       await settle()
     }
-    expect(get.mock.calls.map(([, , options]) => options)).toEqual([{ priority: 'LOW', scope: 'search' }])
+    expect(get.mock.calls.map(([, , options]) => options)).toEqual([{ priority: 'LOW', scope: 'search', visitor: true }])
   })
 
   it('a linked ISBN reads stored data only and does not throttle a direct one', async () => {

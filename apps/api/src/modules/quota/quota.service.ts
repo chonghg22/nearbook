@@ -5,7 +5,7 @@ import { admitLibraryDetail, type ProviderCacheLease } from '../jeongbonaru/prov
 import { QuotaAccountingUnavailableError, QuotaBlockedError } from './quota.errors'
 import {
   acquisitionBudgets, AcquisitionScope, holdingsReleasedBy, legacyLibraryDetailDailyLimit, Priority, quotaMode, quotaPolicy,
-  REFRESH_FAMILY, scopeLimit,
+  REFRESH_FAMILY, scopeLimit, visitorRefreshLimit,
 } from './quota-policy'
 export type { AcquisitionScope, Priority, QuotaMode } from './quota-policy'
 
@@ -13,7 +13,7 @@ export type { AcquisitionScope, Priority, QuotaMode } from './quota-policy'
 export class QuotaService {
   private readonly logger = new Logger(QuotaService.name)
   private snapshot: Record<string, unknown> | null = null
-  /** Wall clock for hourly holdings pacing (overridable in tests). Day bounds stay on the DB clock. */
+  /** Wall clock for hourly holdings pacing and the night share (overridable in tests). Day bounds stay on the DB clock. */
   clock: () => Date = () => new Date()
   constructor(private readonly config: ConfigService) {
     const policy = quotaPolicy(config)
@@ -36,7 +36,9 @@ export class QuotaService {
     priority: Priority,
     endpoint: string,
     scope?: AcquisitionScope,
-    libraryDetailLease?: ProviderCacheLease
+    libraryDetailLease?: ProviderCacheLease,
+    /** Triggered by a page view: before 05:00 KST it may not take the part of `refresh` kept for scheduled jobs. */
+    visitor = false
   ): Promise<number> {
     const policy = quotaPolicy(this.config)
     const budget = priority === 'LOW' ? policy.lowPriorityLimit : policy.limit
@@ -44,7 +46,8 @@ export class QuotaService {
     const dedicatedDetail = scopes.libraryDetailConfigured > 0
     const detailScope = dedicatedDetail ? 'library_detail' : 'refresh'
     const reservationScope = libraryDetailLease && dedicatedDetail ? detailScope : scope
-    const scopedBudget = scopeLimit(reservationScope, scopes, policy.limit, this.clock())
+    const scopedBudget = scopeLimit(reservationScope, scopes, policy.limit, this.clock(),
+      visitor || !!libraryDetailLease)
     const refreshScope = !!reservationScope && REFRESH_FAMILY.includes(reservationScope)
     const dayStart = sql`(date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Seoul') - interval '9 hours')`
     const nowUtc = sql`(statement_timestamp() AT TIME ZONE 'UTC')`
@@ -198,7 +201,9 @@ export class QuotaService {
         source: 'database',
         budgets: {
           refresh: { called: regularCalled + backfillCalled + newArrivalsCalled, limit: limits.refresh },
-          regularRefresh: { called: regularCalled, limit: limits.regularRefresh },
+          // visitorLimitNow = ceiling for visitor-triggered calls; below limit until 05:00 KST (kept for scheduled jobs).
+          regularRefresh: { called: regularCalled, limit: limits.regularRefresh,
+            visitorLimitNow: visitorRefreshLimit(limits, this.clock()) },
           backfill: { called: backfillCalled, limit: limits.backfill },
           newArrivals: { called: newArrivalsCalled, limit: limits.curation_new },
           explicit: { called: Number(row.explicit_called ?? 0), limit: limits.explicit },

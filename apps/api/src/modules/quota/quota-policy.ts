@@ -87,6 +87,24 @@ export function legacyLibraryDetailDailyLimit(b: Pick<AcquisitionBudgets, 'regul
   return Math.floor(b.regularRefresh / 2)
 }
 
+/** Scheduled jobs (curations 03:10-03:40, wishlist digest 04:00) have run by this KST hour. */
+export const NIGHT_JOBS_END_HOUR = 5
+
+/**
+ * What visitor-triggered calls (book analysis, the holding index, ...) may bring the regular refresh share to.
+ * Until 05:00 KST they leave 30% of it (90 of 300) to the scheduled jobs; from 05:00 whatever is left is theirs too.
+ * A ratio, so a small share still leaves visitors the larger part and never goes below zero.
+ */
+export function visitorRefreshLimit(b: Pick<AcquisitionBudgets, 'regularRefresh'>, now: Date = new Date()): number {
+  return kstHour(now) < NIGHT_JOBS_END_HOUR
+    ? b.regularRefresh - Math.floor((b.regularRefresh * 3) / 10)
+    : b.regularRefresh
+}
+
+function kstHour(now: Date): number {
+  return Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', hourCycle: 'h23' }).format(now))
+}
+
 /**
  * Holdings are released linearly through the KST day: by the end of hour h, at most
  * ceil(limit * (h + 1) / 24) may have been spent. Unused releases carry forward, so a quiet
@@ -95,16 +113,14 @@ export function legacyLibraryDetailDailyLimit(b: Pick<AcquisitionBudgets, 'regul
  */
 export function holdingsReleasedBy(limit: number, now: Date = new Date()): number {
   if (limit <= 0) return 0
-  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', hourCycle: 'h23' })
-    .format(now))
-  return Math.min(limit, Math.ceil((limit * (hour + 1)) / 24))
+  return Math.min(limit, Math.ceil((limit * (kstHour(now) + 1)) / 24))
 }
 
 /** Per-scope ceiling enforced at reservation time. Unscoped calls are bounded only by the account limit. */
 export function scopeLimit(scope: AcquisitionScope | undefined, b: AcquisitionBudgets, accountLimit: number,
-  now: Date = new Date()): number {
+  now: Date = new Date(), visitor = false): number {
   if (!scope) return accountLimit
-  if (scope === 'refresh') return b.regularRefresh
+  if (scope === 'refresh') return visitor ? visitorRefreshLimit(b, now) : b.regularRefresh
   if (scope === 'holdings') return holdingsReleasedBy(b.holdings, now)
   return b[scope]
 }
