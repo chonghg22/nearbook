@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './globals.css'
 import { SiteHeader } from '@/components/layout/site-header'
-import { SiteFooter } from '@/components/layout/site-footer'
+import { IosDataSource, SiteFooter } from '@/components/layout/site-footer'
 import { EmailStatusBannerGate } from '@/components/banner/email-status-banner-gate'
 import { LocationProvider } from '@/lib/use-location-context'
 import { IosAppMode } from '@/components/layout/ios-app-mode'
@@ -99,6 +99,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </main>
           <OpenedBookMarker />
           <InstallPrompt />
+          <IosDataSource />
           <SiteFooter />
         </LocationProvider>
       </body>

@@ -1,4 +1,4 @@
-import Image from 'next/image'
+import { BookCover } from '@/components/book/book-cover'
 import Link from 'next/link'
 import { BookOpen } from 'lucide-react'
 import { StatusBadge, type Status } from '@/components/ui/status-badge'
@@ -30,13 +30,12 @@ export function BookCard({
         <div className="shrink-0 w-[60px] h-[84px] rounded-sm overflow-hidden
                         bg-canvas-muted border border-border/50">
           {displayCoverUrl ? (
-            <Image
+            <BookCover
               src={displayCoverUrl}
               alt={`${title} 표지`}
               width={60} height={84}
               className="object-cover w-full h-full
                          group-hover:scale-[1.03] transition-transform duration-300"
-              unoptimized={displayCoverUrl.includes('aladin.co.kr')}
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center">

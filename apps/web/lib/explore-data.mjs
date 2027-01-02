@@ -35,7 +35,7 @@ function validInstant(value) {
   const instant = new Date(value)
   return Number.isFinite(instant.getTime()) ? instant.toISOString() : null
 }
-/** Only image hosts already allowed in next.config.ts. Bad covers use a placeholder, not a crashed page.
+/** Only the known cover providers. Bad covers use a placeholder, not a crashed page.
  * @param {unknown} value @returns {string | null} */
 function cover(value) {
   if (value == null || value === '') return null

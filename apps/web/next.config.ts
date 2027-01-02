@@ -18,16 +18,9 @@ const nextConfig: NextConfig = {
   // Self-hosted Docker image (apps/web/Dockerfile) runs the standalone server.
   output: 'standalone',
   outputFileTracingRoot: path.join(__dirname, '../../'),
-  images: {
-    remotePatterns: [
-      { protocol: 'http', hostname: 'image.aladin.co.kr' },
-      { protocol: 'https', hostname: 'image.aladin.co.kr' },
-      { protocol: 'https', hostname: 'www.aladin.co.kr' },
-      { protocol: 'https', hostname: 'cover.nl.go.kr' },
-      { protocol: 'https', hostname: 'bookthumb-phinf.pstatic.net' },
-      { protocol: 'https', hostname: 'shopping-phinf.pstatic.net' },
-    ],
-  },
+  // 책 표지를 우리 서버가 복사·저장하지 않는다(도서관 정보나루 이용 조건). 이 값이 켜져 있으면
+  // `/_next/image`는 404이고 모든 next/image가 원본 주소를 그대로 쓴다. 끄거나 remotePatterns를 더하지 않는다.
+  images: { unoptimized: true },
   async rewrites() {
     return [
       {

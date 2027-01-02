@@ -2,7 +2,7 @@ import { cache } from 'react'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import Image from 'next/image'
+import { BookCover } from '@/components/book/book-cover'
 import { LocationMap } from '@/components/library/location-map'
 import { LibraryFavoriteButton } from '@/components/library/library-favorite-button'
 import { LibraryHours } from '@/components/library/library-hours'
@@ -263,7 +263,7 @@ export default async function LibraryPage({
                     >
                       <div className="aspect-[2/3] relative rounded-lg overflow-hidden border border-border shadow-card group-hover:shadow-card-hover transition-all duration-300">
                         {book.coverUrl ? (
-                          <Image
+                          <BookCover
                             src={book.coverUrl}
                             alt={book.title}
                             fill

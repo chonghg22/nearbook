@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import Image from 'next/image'
+import { BookCover } from '@/components/book/book-cover'
 
 interface Book {
   isbn: string
@@ -37,7 +37,7 @@ export function BookListSection({ title, items, viewAllHref }: Props) {
           >
             <div className="aspect-[2/3] bg-gray-100 rounded-xl overflow-hidden shadow-sm group-hover:shadow-md transition-all relative">
               {book.coverUrl ? (
-                <Image 
+                <BookCover 
                   src={book.coverUrl} 
                   alt={book.title} 
                   fill
