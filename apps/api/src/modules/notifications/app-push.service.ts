@@ -58,6 +58,8 @@ export interface WaitingBook {
   readers: { userId: number; title: string }[]
   /** An extra lookup already asked about it today. */
   lookedUpToday: boolean
+  /** Its last alert did not get through. */
+  retryFirst: boolean
 }
 
 /** Nobody can mail this account. Kakao and Apple sign-in store no address. */
@@ -218,7 +220,7 @@ export class AppPushService {
   /**
    * Books of readers with a phone or web push whom the mail run does not cover, the longest unchecked first.
    * A book counts from its last check, or from when it was wished for, so what did not fit today comes first
-   * tomorrow and new wishes cannot push it back. Within the same day, more waiting readers go first.
+   * tomorrow and new wishes cannot push it back. A book whose last alert failed goes before all of them. Within the same day, more waiting readers go first.
    */
   async waitingBooks(weekly: boolean): Promise<WaitingBook[]> {
     const frequencies = inArray(notificationPreferences.digestFrequency, weekly ? ['daily', 'weekly'] : ['daily'])
@@ -244,7 +246,7 @@ export class AppPushService {
       const windowDays = reader.frequency === 'weekly' ? 14 : 7
       const wished = (await db.execute(sql`
         SELECT w.isbn, b.title, extract(epoch FROM coalesce(c.checked_at, w.added_at::timestamptz))::float8 AS since,
-          coalesce(c.looked_up_at >= ${today()}, false) AS looked
+          coalesce(c.looked_up_at >= ${today()}, false) AS looked, coalesce(c.retry_first, false) AS retry
         FROM nearbook.wishlists w
         LEFT JOIN nearbook.book_cache b ON b.isbn = w.isbn
         LEFT JOIN nearbook.wishlist_push_checks c ON c.isbn = w.isbn AND c.library_id = ${library.libraryId}
@@ -252,16 +254,16 @@ export class AppPushService {
           SELECT 1 FROM nearbook.notification_logs l
           WHERE l.user_id = w.user_id AND l.isbn = w.isbn AND l.library_id = ${library.libraryId} AND l.status = 'sent'
             AND l.sent_at > now() - (${windowDays} || ' days')::interval)
-      `)) as unknown as { isbn: string; title: string | null; since: number; looked: boolean }[]
+      `)) as unknown as { isbn: string; title: string | null; since: number; looked: boolean; retry: boolean }[]
       for (const row of wished) {
         const key = `${row.isbn}:${library.libraryId}`
-        const book = books.get(key) ?? { isbn: row.isbn, ...library, readers: [], since: row.since, lookedUpToday: row.looked }
+        const book = books.get(key) ?? { isbn: row.isbn, ...library, readers: [], since: row.since, lookedUpToday: row.looked, retryFirst: row.retry }
         book.since = Math.min(book.since, row.since)
         book.readers.push({ userId: reader.userId, title: row.title ?? `ISBN ${row.isbn}` })
         books.set(key, book)
       }
     }
-    return [...books.values()].sort((a, b) =>
+    return [...books.values()].sort((a, b) => Number(b.retryFirst) - Number(a.retryFirst) ||
       day(a.since) - day(b.since) || b.readers.length - a.readers.length || a.since - b.since)
   }
 
@@ -273,11 +275,16 @@ export class AppPushService {
     return Math.max(0, this.lookupLimit - used)
   }
 
-  async markChecked({ isbn, libraryId }: { isbn: string; libraryId: number }, lookedUp: boolean) {
+  async markChecked({ isbn, libraryId }: { isbn: string; libraryId: number }, lookedUp: boolean, retryFirst: boolean) {
     // The database's clock, which also decides what "today" is.
-    const set = { checkedAt: sql`now()`, ...(lookedUp && { lookedUpAt: sql`now()` }) }
+    const set = { checkedAt: sql`now()`, ...(lookedUp && { lookedUpAt: sql`now()` }), retryFirst }
     await db.insert(wishlistPushChecks).values({ isbn, libraryId, ...set })
       .onConflictDoUpdate({ target: [wishlistPushChecks.isbn, wishlistPushChecks.libraryId], set })
+  }
+
+  async clearRetry({ isbn, libraryId }: { isbn: string; libraryId: number }) {
+    await db.update(wishlistPushChecks).set({ retryFirst: false })
+      .where(and(eq(wishlistPushChecks.isbn, isbn), eq(wishlistPushChecks.libraryId, libraryId)))
   }
 
   async forgetOldChecks() {

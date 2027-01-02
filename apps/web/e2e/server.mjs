@@ -78,6 +78,14 @@ const server = createServer(async (req, res) => {
     if (sent.identityToken !== 'e2e-identity-token') return send({ error: 'login_failed' }, 401)
     return send(reviewSession('apple-reader', 'apple', sent.fullName ?? null))
   }
+  if (path.startsWith('/me/push-subscriptions')) {
+    if (identity(req) === 'anonymous') return send({ error: 'authentication_required' }, 401)
+    const mine = (row) => row.owner === identity(req)
+    if (path.endsWith('/status')) return send({ data: { enabled: (state.webPush ?? []).some(mine), subscriptions: (state.webPush ?? []).filter(mine) } })
+    if (state.webPushDown) return send({ error: 'unavailable' }, 503)
+    state.webPush = (state.webPush ?? []).filter((row) => !mine(row) || row.endpoint !== JSON.parse(body).endpoint)
+    return send({ data: { enabled: false } })
+  }
   if (path === '/me/ios-device/release' && req.method === 'POST') {
     if (identity(req) === 'anonymous') return send({ error: 'authentication_required' }, 401)
     if (state.device?.token === JSON.parse(body).token && state.deviceOwner !== identity(req)) state.device = null

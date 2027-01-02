@@ -43,12 +43,13 @@ CREATE TABLE IF NOT EXISTS nearbook.ios_devices (
 );
 
 -- 메일이 닿지 않아 푸시(앱 알림, 웹 푸시)만 받는 회원의 책을 언제 확인했는지. 오래 못 본 책부터 확인하고
--- looked_up_at으로 오늘 더 조회한 수를 센다. 회원 정보는 없고 90일이 지나면 지운다.
+-- looked_up_at으로 오늘 더 조회한 수를 센다. 빌릴 수 있는데 알리지 못한 책은 retry_first로 다음 날 먼저 본다. 회원 정보는 없고 90일이 지나면 지운다.
 CREATE TABLE IF NOT EXISTS nearbook.wishlist_push_checks (
   isbn varchar(20) NOT NULL,
   library_id integer NOT NULL,
   checked_at timestamptz NOT NULL DEFAULT now(),
   looked_up_at timestamptz,
+  retry_first boolean NOT NULL DEFAULT false,
   PRIMARY KEY (isbn, library_id)
 );
 

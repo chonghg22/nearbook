@@ -442,6 +442,8 @@ export const wishlistPushChecks = nearbookSchema.table('wishlist_push_checks', {
   checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
   // The last extra provider lookup; empty when the answer came from the mail run.
   lookedUpAt: timestamp('looked_up_at', { withTimezone: true }),
+  // Available, but not everyone could be told: checked first the next day, once.
+  retryFirst: boolean('retry_first').notNull().default(false),
 }, (t) => ({
   pk: primaryKey({ columns: [t.isbn, t.libraryId] }),
 }))

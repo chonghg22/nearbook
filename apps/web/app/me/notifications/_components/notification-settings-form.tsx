@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import { authenticatedApiFetch as apiFetch } from '@/lib/api-client'
+import { createClient } from '@/lib/auth/client'
 import { urlBase64ToUint8Array } from '@/lib/push'
 import { useIosApp } from '@/lib/use-ios-app'
+import { rememberWebPushOwner, webPushIsOn } from '@/lib/web-push'
 import { IosPushSettings } from './ios-push-settings'
 
 interface Props {
@@ -13,6 +15,8 @@ interface Props {
   digestFrequency: 'daily' | 'weekly'
   softBounceCount: number
   lastBounceReason: string | null
+  /** false면 새벽 작업이 이 회원을 건너뛴다. */
+  hasLibrary: boolean
 }
 
 const statusMessages = {
@@ -28,8 +32,10 @@ export function NotificationSettingsForm({
   digestFrequency: initialFrequency,
   softBounceCount: initialSoftBounceCount,
   lastBounceReason,
+  hasLibrary,
 }: Props) {
   const iosApp = useIosApp()
+  const [iosPushShown, setIosPushShown] = useState(false)
   const [enabled, setEnabled] = useState(initialEnabled)
   const [status, setStatus] = useState(initialStatus)
   const [frequency, setFrequency] = useState(initialFrequency)
@@ -52,10 +58,8 @@ export function NotificationSettingsForm({
     setPushSupported(supported)
     if (!supported) return
 
-    apiFetch('/me/push-subscriptions/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => setPushEnabled(Boolean(json?.data?.enabled)))
-      .catch(() => {})
+    // 다른 기기에서 켠 것은 세지 않는다. 로그아웃한 뒤 이 브라우저에서 다시 켤 수 있어야 한다.
+    webPushIsOn().then(setPushEnabled).catch(() => {})
   }, [])
 
   async function updatePref(patch: {
@@ -134,15 +138,9 @@ export function NotificationSettingsForm({
           })
           if (!response.ok) throw new Error('request-failed')
           await subscription.unsubscribe().catch(() => {})
-        } else {
-          const response = await apiFetch('/me/push-subscriptions/delete', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: '{}',
-          })
-          if (!response.ok) throw new Error('request-failed')
         }
 
+        rememberWebPushOwner(null)
         setPushEnabled(false)
         setMessage('푸시 알림을 껐습니다.')
         return
@@ -181,6 +179,7 @@ export function NotificationSettingsForm({
         return
       }
 
+      rememberWebPushOwner((await createClient().auth.getUser()).data.user?.id ?? null)
       setPushEnabled(true)
       setMessage('푸시 알림을 켰습니다.')
     } catch {
@@ -201,7 +200,7 @@ export function NotificationSettingsForm({
               : '위시한 책이 내 기본 도서관에서 대출 가능해지면 새벽에 알려드립니다. 하루에 정해진 권수만 차례로 확인해 늦거나 오지 않을 수 있습니다.'}
           </p>
           <p className="mt-2 text-xs text-gray-500">
-            {email ? `수신 주소: ${email}` : '이메일 주소가 없어 메일은 보내지 않습니다. 아래에서 푸시 알림을 켜 주세요.'}
+            {email ? `수신 주소: ${email}` : `이메일 주소가 없어 메일은 보내지 않습니다.${!iosApp ? ' 아래에서 푸시 알림을 켜 주세요.' : iosPushShown ? ' 아래에서 앱 알림을 켜 주세요.' : ''}`}
           </p>
         </div>
 
@@ -246,7 +245,7 @@ export function NotificationSettingsForm({
         <p>중복 방지: 같은 책·도서관 조합은 매일 받으면 7일, 매주 받으면 14일 안에는 다시 보내지 않습니다.</p>
       </div>
 
-      {iosApp ? <IosPushSettings /> : (
+      {iosApp ? <IosPushSettings onShown={setIosPushShown} /> : (
       <div className="mt-6 rounded-xl border p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
@@ -254,6 +253,8 @@ export function NotificationSettingsForm({
             <p className="mt-1 text-sm text-gray-600">
               새벽 확인 뒤 이 브라우저로 알려드립니다. 홈 화면 설치 후 쓰면 앱처럼 동작합니다.
             </p>
+            {!enabled && <p className="mt-2 text-xs text-amber-700">맨 위의 알림을 켜야 푸시 알림이 옵니다.</p>}
+            {!hasLibrary && <p className="mt-2 text-xs text-amber-700">내 도서관을 먼저 등록해 주세요.</p>}
             {!pushSupported && (
               <p className="mt-2 text-xs text-amber-700">
                 현재 환경에서는 사용할 수 없어요. HTTPS 배포 환경의 iOS 16.4+/Android Chrome에서

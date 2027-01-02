@@ -268,7 +268,9 @@ export class WishlistDigestCron {
         // A lookup the quota refused never happened: the book keeps its place for tomorrow.
         // Saved one by one, so an interrupted run still counts against today's number.
         if (known(book)) {
-          await this.appPush.markChecked(book, !wasKnown)
+          // Until its alerts are out, an available book is first in line for tomorrow: the run may stop before sending.
+          // Only once in a row, so a phone or browser that always refuses cannot hold the line.
+          await this.appPush.markChecked(book, !wasKnown, available && !book.retryFirst)
           if (!wasKnown) looked += 1
         }
         if (!available) continue
@@ -278,11 +280,14 @@ export class WishlistDigestCron {
       await this.appPush.forgetOldChecks()
 
       let sentUsers = 0
+      const told = new Map([...hits.values()].flat().map((hit) => [`${hit.isbn}:${hit.libraryId}`, hit]))
       for (const [userId, found] of hits) {
         // waitingBooks already left out what this reader heard about in the last 7 or 14 days.
         const result = await this.appPush.notify(userId, found, 7, true).catch((error: unknown) => this.appPush.warn(error))
         if (result === 'sent') sentUsers += 1
+        if (result !== 'sent' && result !== 'nothing') for (const hit of found) told.delete(`${hit.isbn}:${hit.libraryId}`)
       }
+      for (const hit of told.values()) await this.appPush.clearRetry(hit)
       this.logger.log(`wishlist digest push: waiting=${books.length}, shared=${shared.length}, looked=${looked}, sent=${sentUsers}`)
       return { waitingBooks: books.length, sharedBooks: shared.length, extraLookups: looked, sentUsers }
     } catch (error) {

@@ -14,7 +14,8 @@ const COVERAGE = {
   'no-library': '확인할 도서관이 없어 알림을 보낼 수 없어요. 내 도서관을 먼저 등록해 주세요.',
 } as const
 
-export function IosPushSettings() {
+/** `onShown`: 서버나 앱이 준비되지 않아 이 칸이 나오지 않으면 위쪽 글도 이 칸을 가리키지 않는다. */
+export function IosPushSettings({ onShown }: { onShown: (shown: boolean) => void }) {
   const [device, setDevice] = useState<IosDevice | null>(null)
   const [saving, setSaving] = useState(false)
   const [denied, setDenied] = useState(false)
@@ -47,6 +48,9 @@ export function IosPushSettings() {
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
+
+  const shown = device !== null
+  useEffect(() => onShown(shown), [onShown, shown])
 
   async function toggle() {
     if (!device || busy.current) return

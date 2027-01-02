@@ -763,6 +763,52 @@ suite('iOS app on isolated PostgreSQL', () => {
         expect(await count('push_subscriptions')).toBe(1)
       })
 
+      it('checks a book first the next day when nobody could be told, once in a row, and never tells twice', async () => {
+        await webReader('1', ['a', 'b', 'c', 'd'])
+        send.mockRejectedValueOnce(gone(503))
+        await webDigest(1)
+        expect(asked()).toEqual(['a'])
+        await webDigest(1) // the same day: still one lookup
+        await nextDay()
+        await webDigest(1)
+        expect(asked()).toEqual(['a', 'a'])
+        expect(send).toHaveBeenCalledTimes(2)
+        await nextDay()
+        send.mockRejectedValue(gone(503))
+        await webDigest(1)
+        await nextDay()
+        await webDigest(1)
+        await nextDay()
+        await webDigest(1)
+        expect(asked()).toEqual(['a', 'a', 'b', 'b', 'c']) // refused twice: b waits for its turn again
+        expect(await count('notification_logs', `status = 'sent'`)).toBe(1)
+      })
+
+      it('checks a book first the next day when the run stopped before its alert', async () => {
+        await webReader('1', ['a', 'b', 'c'])
+        unavailable = new Set(['b'])
+        const stop = jest.spyOn(AppPushService.prototype, 'forgetOldChecks').mockRejectedValueOnce(new Error('stopped'))
+        await webDigest(1)
+        expect(send).not.toHaveBeenCalled()
+        stop.mockRestore()
+        for (let i = 0; i < 2; i += 1) {
+          await nextDay()
+          await webDigest(1)
+        }
+        expect(asked()).toEqual(['a', 'a', 'b'])
+        expect(send).toHaveBeenCalledTimes(1)
+      })
+
+      it('says there is no library exactly when the morning run leaves the reader out', async () => {
+        const made = await webReader('1', ['a'])
+        const hasLibrary = async () => (await app.get(NotificationsService).getPref(made.session.user.id)).data.hasLibrary
+        expect(await hasLibrary()).toBe(true)
+        await rows('DELETE FROM nearbook.library_cards')
+        expect([await hasLibrary(), (await webDigest(50)) as unknown]).toEqual([false, expect.objectContaining({ push: expect.objectContaining({ waitingBooks: 0 }) })])
+        await rows(`UPDATE nearbook.users SET region = '서울'`)
+        expect([await hasLibrary(), (await webDigest(50)) as unknown]).toEqual([true, expect.objectContaining({ push: expect.objectContaining({ waitingBooks: 1 }) })])
+      })
+
       it('respects what changed while books were being checked', async () => {
         const off = await webReader('1', ['a'])
         const left = await webReader('2', ['b'])

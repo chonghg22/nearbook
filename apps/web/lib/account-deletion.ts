@@ -1,6 +1,7 @@
 import { forgetIosPush } from './ios-push'
 import { LOCATION_STORAGE_KEY } from './location-state'
 import { forgetSearchLibraries } from './search-library'
+import { rememberWebPushOwner } from './web-push'
 
 // One source for what account deletion removes, shared by the confirmation step and the public guide.
 // Keep in step with OWNED_TABLES in apps/api/src/modules/account/account.service.ts
@@ -24,6 +25,7 @@ export async function forgetDeletedAccountOnThisDevice() {
   // My library may have been chosen before signing in, so logging out keeps it; deleting the account does not.
   forgetSearchLibraries()
   forgetIosPush()
+  rememberWebPushOwner(null)
   try {
     window.localStorage.removeItem(LOCATION_STORAGE_KEY)
     for (const key of LOCAL_ID_KEYS) window.localStorage.removeItem(key)
