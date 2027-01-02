@@ -169,7 +169,7 @@ export class JeongbonaruService {
       // No fallback to the regular share when the search share is spent: see provider-acquisition-budgets.md.
       const scope = options.userRequest ? this.dedicatedScope('search') : undefined
       const response = await this.client.get<JeongbonaruDocsResponse>('/srchBooks', params, {
-        priority: 'LOW', ...(scope ? { scope } : {}),
+        priority: 'LOW', ...(scope ? { scope } : {}), ...(options.userRequest ? { visitor: true } : {}),
       })
 
       const resp = response.response
@@ -257,7 +257,8 @@ export class JeongbonaruService {
         isbn13: isbn,
         libCode,
       },
-      { timeoutMs: 5000, ...(priority === 'LOW' ? { priority } : {}), ...(scope ? { scope } : {}) }
+      { timeoutMs: 5000, ...(priority === 'LOW' ? { priority } : {}), ...(scope ? { scope } : {}),
+        ...(options.userRequest ? { visitor: true } : {}) }
     )
     const availability = observeHolding(result)
     if (availability.checkedAt === null) throw new Error('INVALID_OWNERSHIP_RESULT')
@@ -290,7 +291,7 @@ export class JeongbonaruService {
         pageNo: 1,
         pageSize: limit,
       },
-      { timeoutMs: 5000 }
+      { timeoutMs: 5000, visitor: true }
     )
 
     if (!Array.isArray(response?.response?.libs)) throw new Error('INVALID_HOLDING_INDEX')
@@ -317,7 +318,7 @@ export class JeongbonaruService {
   }
 
   async getBookUsageAnalysis(isbn: string) {
-    const response = await this.client.get<any>('/usageAnalysisList', { isbn13: isbn }, { priority: 'LOW' })
+    const response = await this.client.get<any>('/usageAnalysisList', { isbn13: isbn }, { priority: 'LOW', visitor: true })
     const data = this.mapUsageAnalysis(response.response ?? response)
     return { ...data, cacheInfo: response.cacheInfo }
   }

@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config'
 import {
   acquisitionBudgets, dedicatedBudgetTotal, holdingsReleasedBy, quotaPolicy, REFRESH_FAMILY, scopeLimit,
+  visitorRefreshLimit,
 } from './quota-policy'
 import { JeongbonaruService } from '../jeongbonaru/jeongbonaru.service'
 import { LibrariesService } from '../libraries/libraries.service'
@@ -72,6 +73,52 @@ describe('holdings budget policy', () => {
     expect(holdingsReleasedBy(0, kst('23:59'))).toBe(0)
     // Uses Asia/Seoul regardless of the process timezone: 15:00Z is 00:00 KST next day.
     expect(holdingsReleasedBy(120, new Date('2026-12-20T15:00:00Z'))).toBe(5)
+  })
+})
+
+describe('regular share kept for the scheduled night jobs', () => {
+  // Production: refresh 450 = backfill 50 + new arrivals 100 + regular 300.
+  const live = config({ JEONGBONARU_DAILY_LIMIT: 1960, JEONGBONARU_REFRESH_DAILY_LIMIT: 450 })
+
+  it('lets visitors use 210 of 300 before 05:00 KST and everything left from 05:00', () => {
+    const b = acquisitionBudgets(live)
+    for (const time of ['00:00', '03:20', '04:59']) {
+      expect(scopeLimit('refresh', b, 1960, kst(time), true)).toBe(210)
+      expect(scopeLimit('refresh', b, 1960, kst(time))).toBe(300) // scheduled jobs
+    }
+    for (const time of ['05:00', '12:00', '23:59']) expect(scopeLimit('refresh', b, 1960, kst(time), true)).toBe(300)
+    expect(visitorRefreshLimit(b, new Date('2026-12-20T19:59:00Z'))).toBe(210) // 04:59 KST in any process timezone
+  })
+
+  it('touches no other scope and no total', () => {
+    const b = acquisitionBudgets(config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 120 }))
+    for (const scope of ['backfill', 'curation_new', 'explicit', 'ssr', 'holdings', 'library_detail', 'search'] as const)
+      expect(scopeLimit(scope, b, 500, kst('02:00'), true)).toBe(scopeLimit(scope, b, 500, kst('02:00')))
+    expect(dedicatedBudgetTotal(acquisitionBudgets(live))).toBe(500)
+  })
+
+  it.each([[0, 0], [1, 1], [3, 3], [4, 3], [10, 7], [150, 105], [250, 175]])(
+    'a regular share of %i leaves visitors %i at night', (regularRefresh, visitors) =>
+      expect(visitorRefreshLimit({ regularRefresh }, kst('02:00'))).toBe(visitors))
+
+  it('marks page views, never the scheduled jobs', async () => {
+    const get = jest.fn().mockResolvedValue({ response: { docs: [], libs: [], result: { hasBook: 'Y', loanAvailable: 'Y' } } })
+    const service = new JeongbonaruService({ get } as never, { get: jest.fn(), set: jest.fn() } as never, live)
+    await service.getBookUsageAnalysis(isbn)
+    await service.getLibrariesByBook(isbn, 11)
+    await service.getBookOwnership(isbn, 1, 'HIGH', { userRequest: true })
+    await service.searchAndCacheBooks('제목', 1, 40, 'title', { userRequest: true })
+    expect(get.mock.calls.map(([endpoint, , options]) => [endpoint, options.visitor])).toEqual([
+      ['/usageAnalysisList', true], ['/libSrchByBook', true], ['/bookExist', true], ['/srchBooks', true]])
+    get.mockClear()
+    await service.getBookOwnershipAsCron(isbn, 1)
+    await service.getLoanItemBooks(20, { priority: 'LOW' })
+    get.mockResolvedValueOnce({ response: { results: [] } })
+    await service.getHotTrendBooks(20, '2026-12-19', 'LOW')
+    get.mockResolvedValueOnce({ response: { keywords: [] } })
+    await service.getMonthlyKeywords(10, '2026-11', 'LOW')
+    expect(get).toHaveBeenCalledTimes(4)
+    for (const [, , options] of get.mock.calls) expect(options.visitor).toBeUndefined()
   })
 })
 
@@ -164,14 +211,14 @@ describe('getBookOwnership scope routing', () => {
   it('env 0: user lookups keep the legacy call (default refresh scope)', async () => {
     await new JeongbonaruService({ get } as never, cache as never, config())
       .getBookOwnership(isbn, 1, 'HIGH', { userRequest: true })
-    expect(get).toHaveBeenCalledWith('/bookExist', { isbn13: isbn, libCode: 1 }, { timeoutMs: 5000 })
+    expect(get).toHaveBeenCalledWith('/bookExist', { isbn13: isbn, libCode: 1 }, { timeoutMs: 5000, visitor: true })
   })
 
   it('env > 0: user lookups spend the dedicated holdings scope', async () => {
     const service = new JeongbonaruService({ get } as never, cache as never,
       config({ JEONGBONARU_HOLDINGS_DAILY_LIMIT: 120 }))
     await service.getBookOwnership(isbn, 1, 'HIGH', { userRequest: true })
-    expect(get).toHaveBeenCalledWith('/bookExist', { isbn13: isbn, libCode: 1 }, { timeoutMs: 5000, scope: 'holdings' })
+    expect(get).toHaveBeenCalledWith('/bookExist', { isbn13: isbn, libCode: 1 }, { timeoutMs: 5000, scope: 'holdings', visitor: true })
   })
 
   it('non-user callers (wishlist digest cron) stay on refresh even when holdings is enabled', async () => {
