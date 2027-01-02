@@ -6,6 +6,7 @@ import { SWRConfig } from 'swr'
 import { LibraryStatus } from './_components/library-status'
 import { LocationProvider, useLocationContext } from '@/lib/use-location-context'
 import type { NearbyHolding } from '@nearbook/shared-types'
+import { markOpenedBook } from '@/lib/opened-books'
 import { hasUsefulAction } from '@/lib/pwa-install-eligibility'
 
 vi.mock('@/lib/analytics', () => ({ trackEvent: vi.fn() }))
@@ -133,6 +134,7 @@ it.each(['borrowed', 'unknown'] as const)(
   '%s retains its own state instead of claiming absence',
   async (status) => {
     fetchMock.mockImplementation(async () => Response.json(payload([status])))
+    markOpenedBook('9788936434120')
     mount()
     await alternatives()
     expect(screen.queryByText(/소장하지 않는 것으로/)).toBeNull()
@@ -150,6 +152,7 @@ it('zero candidates has a region/radius fallback, not an invented official homep
 })
 it('limited unknown coverage is not treated as exhaustive nonownership', async () => {
   fetchMock.mockImplementation(async () => Response.json(payload(['not_held', 'unknown'], 30)))
+  markOpenedBook('9788936434120')
   mount()
   await alternatives()
   expect(screen.getByText(/28곳은 확인하지 않았습니다/)).toBeDefined()

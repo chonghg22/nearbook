@@ -23,10 +23,11 @@ function reviewSession(sub = 'reviewer', provider = 'review', nickname = '심사
     refreshTokenExpiresAt: exp, user: { id: sub, nickname, provider } }
 }
 // Same contract as the API: a known libraryId comes first; an unknown one changes nothing.
-function holdings(libraryId) {
+function holdings(libraryId, asked) {
   const at = new Date().toISOString()
   const preferred = state.legacyHoldings ? undefined : directory.find((row) => row.id !== library.id && String(row.id) === libraryId)
-  const known = !state.holdingsUnknown
+  // holdingsUnstored: like the API with nothing stored, only a request a person made gets an answer.
+  const known = !state.holdingsUnknown && (asked || !state.holdingsUnstored)
   const libraries = [...(preferred ? [preferred] : []), library].map((row, i) => ({ ...row,
     status: known ? 'available' : 'unknown', hasBook: known ? true : null, loanAvailable: known ? true : null,
     source: 'jeongbonaru:bookExist', checkedAt: known ? at : null, lastAttemptAt: at, stale: false, distanceKm: 0.5 + i }))
@@ -135,7 +136,9 @@ const server = createServer(async (req, res) => {
   }
   if (path === `/books/${isbn}/holdings`) {
     state.holdingRequests = [...(state.holdingRequests ?? []), searchParams.toString()]
-    return send(holdings(searchParams.get('libraryId')))
+    const asked = req.headers['x-nearbook-holdings-check'] === '1' || /\bNearBookiOS\//.test(req.headers['user-agent'] ?? '')
+    state.holdingsAsked = [...(state.holdingsAsked ?? []), asked]
+    return send(holdings(searchParams.get('libraryId'), asked))
   }
   if (path === `/books/${isbn}/analysis`) return send({ data: {} })
   if (path === '/libraries/111314') return send({ data: library })

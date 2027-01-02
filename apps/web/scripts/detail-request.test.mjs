@@ -77,7 +77,7 @@ test('book metadata is separate from holdings; default location still fetches on
   assert.doesNotMatch(data, /with-libraries|affiliates/)
   assert.match(client, /import \{ publicApiJson \} from '@\/lib\/public-api-client'/)
   assert.match(client, /publicApiJson\(\s*`/)
-  assert.match(client, /parseHoldings,\s*\{ timeoutMs: 15000, signal: controller.signal \}/)
+  assert.match(client, /parseHoldings,\s*\{ timeoutMs: 15000, signal: controller.signal[,\s]/)
   assert.doesNotMatch(client, /PUBLIC_API_BASE_URL|loadHoldings\(/)
   assert.match(client, /\/holdings\?lat=/)
   assert.match(holdings, /requestApiJson\(url/)

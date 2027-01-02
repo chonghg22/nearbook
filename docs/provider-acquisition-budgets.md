@@ -46,7 +46,7 @@ DB lease는40초이며 HTTP timeout 상한30초보다 길다. 도서관별 인�
 | `JEONGBONARU_NEW_ARRIVALS_DAILY_LIMIT` | 0 | refresh 안의 03:40 KST 신착 큐레이션 전용 몫. 0이면 기존 일반 갱신 경로를 사용한다 |
 | `JEONGBONARU_EXPLICIT_DAILY_LIMIT` | 50 | 로그인 사용자의 명시 메타데이터 취득 하루 예약 상한 |
 | `JEONGBONARU_SSR_DAILY_LIMIT` | 0 | 공개 읽기·SSR·metadata·ISBN 검색의 새 메타데이터 취득 상한. 0 유지를 권고 |
-| `JEONGBONARU_HOLDINGS_DAILY_LIMIT` | 0 | 책 상세·찜 보유 확인(`bookExist`, 사용자 요청) 전용 몫. refresh와 따로 센다. 0이면 기존처럼 일반 갱신 몫을 쓴다. refresh+explicit+ssr+holdings가 실효 LOW 한도를 넘으면 holdings를 남는 여유까지만 배정한다. KST 시각 h시가 끝날 때까지 최대 ceil(값×(h+1)/24)만 쓸 수 있고 남은 몫은 다음 시간으로 이월된다 |
+| `JEONGBONARU_HOLDINGS_DAILY_LIMIT` | 0 | 책 상세·찜 보유 확인(`bookExist`, 사용자 요청) 전용 몫. refresh와 따로 센다. 0이면 기존처럼 일반 갱신 몫을 쓴다. refresh+explicit+ssr+holdings가 실효 LOW 한도를 넘으면 holdings를 남는 여유까지만 배정한다. 자정에 먼저 푸는 수와 시간대별 배분은 [소장 몫](#소장-몫) |
 | `JEONGBONARU_SEARCH_DAILY_LIMIT` | 0 | 방문자가 웹에서 직접 낸 키워드 검색 보충 전용 몫. refresh와 따로 센다. 0이면 직접 낸 검색이 일반 갱신 몫을 쓴다. 링크나 주소로 연 검색은 값과 관계없이 정보나루를 부르지 않는다. 다른 몫을 모두 배정한 뒤 LOW 한도의 남는 여유까지만 적용한다. 자세한 내용은 [검색 전용 몫](#검색-전용-몫) |
 | `JEONGBONARU_LIBRARY_POPULAR_ENABLED` | false | 도서관별 인기 순위. 정확히 `true`일 때만 켜진다. 꺼져 있으면 정보나루 호출과 DB 조회가 없고 화면에 순위가 나오지 않는다 |
 | `JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT` | 0 | 도서관 상세의 요일 및 시간대 추이와 도서관별 인기 순위 전용 몫. 양수이면 refresh+explicit+ssr+holdings를 배정한 뒤 LOW 한도의 남는 여유까지만 적용한다. 여유가 0이면 상세는 캐시에 저장된 응답을 사용할 수 있다. 미설정 또는 0이면 일반 갱신에서 차감하고 그 상한의 절반을 쓴다 |
@@ -57,6 +57,35 @@ scope 상한은 0~30,000 정수이며, 미취득 채우기와 신착의 전용 �
 `budgets.refresh`는 `budgets.regularRefresh`, `budgets.backfill`, `budgets.newArrivals`의 합계다. `budgets.explicit`과 `budgets.ssr`도 각각 확인할 수 있다. `budgets.holdings`는 `called`, 적용 `limit`, 설정값 `configured`, 현재 시각까지 풀린 `releasedNow`를 보여준다. `budgets.libraryDetail`은 `called`, `limit`, `configured`, 차감할 `scope`를 보여준다. `budgets.search`는 `called`, `limit`, `configured`를 보여준다. 상세가 일반 몫을 쓰는 동안은 `budgets.libraryDetail.called`가 `budgets.regularRefresh.called`에 포함된다. 기존 예약은 최초 scope에 남고 모든 예약은 계정 한도에 포함된다. 하루 단위 비교가 필요하면 KST 일자 경계에 설정을 전환한다.
 
 일반 갱신에는 도서관·분석 갱신, 정기 큐레이션, 검색 보충, 보유 조회가 포함된다. 단 `JEONGBONARU_HOLDINGS_DAILY_LIMIT`가 0보다 크면 책 상세·찜 화면의 사용자 보유 조회는 `holdings` 몫을 쓰고, 찜 알림 cron·대기 조회 배치의 보유 조회와 보유 색인 `/libSrchByBook`은 계속 일반 갱신을 쓴다. `JEONGBONARU_SEARCH_DAILY_LIMIT`가 0보다 크면 방문자가 직접 낸 키워드 검색 보충은 `search` 몫을 쓴다. 기본 몫은 일반 250, 미취득 50이며 서로 차용하지 않는다. 저장된 큐레이션·메타데이터와 성공 shared cache는 계속 읽을 수 있다. scope 예산이 남아 있어도 전체 LOW/HIGH 한도가 우선한다.
+
+## 소장 몫
+
+`JEONGBONARU_HOLDINGS_DAILY_LIMIT`는 **사람이 연 책 화면과 앱**만 쓴다. 책 화면을 한 번 열면 도서관 최대 10곳을 묻기 때문에, 주소만 여는 자동 방문이 몫을 먼저 쓰지 않게 한다.
+
+| 정보나루에 묻는다 | 저장된 결과만 보여 준다 |
+|---|---|
+| 사이트 안에서 책을 눌러 연 화면, 검색창 제안에서 고른 책, 스캔으로 연 책, ‘도서 정보 가져오기’가 끝난 책 | 밖의 링크, 공유받은 주소, 주소창 입력, 검색 엔진에서 바로 연 화면 |
+| ‘소장 여부 확인하기’, ‘다시 시도’, ‘다시 확인’ 단추를 누른 화면 | 새 탭으로 연 화면(Ctrl·⌘·가운데 단추, 오른쪽 메뉴) |
+| iOS 앱과 Android 앱에서 연 모든 책(밖의 링크로 열린 책 포함) | 알려진 크롤러(표시가 있어도) |
+| 찜 화면의 ‘기본 도서관에서 보유 확인’(로그인 필요, 전과 같음) | |
+
+- 웹이 `X-Nearbook-Holdings-Check: 1` 헤더를 붙인다. API는 이 헤더나 User-Agent의 `NearBookiOS/`가 있고 브라우저일 때만 묻는다. 그 밖의 요청은 `/bookExist`도 `/libSrchByBook`도 부르지 않는다. 몫이 0일 때도 같다.
+- 저장된 결과는 API 메모리에 5분 동안만 있다. 없으면 화면은 ‘아직 확인하지 않음’과 ‘소장 여부 확인하기’ 단추를 보여 준다. 조회했지만 답을 받지 못한 ‘확인 불가’와 구분한다.
+- 새로 고침과 뒤로 가기는 처음에 연 방식을 따른다. 웹은 사람이 연 책을 그 탭의 `sessionStorage`에만 최근 50권까지 기억하고 주소에는 남기지 않는다.
+- 위치·도서관·반경 바꾸기는 확인을 요청한 것으로 보지 않는다. 확인하기 전에는 기준만 바뀌고, 확인한 뒤에는 바꿀 때마다 다시 묻는다.
+- Android 앱(TWA)의 User-Agent는 Chrome과 같아 API가 구분하지 못한다. 웹이 `isAndroidApp()`으로 알아보고 헤더를 붙인다.
+- 헤더와 앱 이름은 흉내 낼 수 있다. 흉내 낸 요청은 소장 몫뿐 아니라 책마다 보유 색인(`/libSrchByBook`) 1번을 일반 몫에서도 쓰며, 소장 몫이 떨어진 뒤에도 색인은 부른다. 피해는 소장 몫과 일반 몫의 하루 한도 안에 그치고, [새벽 예약 작업 몫](#새벽-예약-작업-몫)은 지켜진다.
+
+**푸는 방식** 한도에서 100을 넘는 만큼(최대 100)을 자정에 먼저 풀고, 나머지를 KST 24시간에 나눠 푼다. 남은 몫은 다음 시간으로 넘어간다.
+
+| 한도 | 00시 | 02시 | 08시 | 12시 | 23시 |
+|---:|---:|---:|---:|---:|---:|
+| 100 (전과 같음) | 5 | 13 | 38 | 55 | 100 |
+| 300 | 109 | 125 | 175 | 209 | 300 |
+
+**권하는 운영 값** `JEONGBONARU_HOLDINGS_DAILY_LIMIT=300`, `JEONGBONARU_LIBRARY_DETAIL_DAILY_LIMIT=1000`. 도서관 상세에서 200을 옮기는 것이라 몫의 합 1,850은 그대로이고 LOW 한도 1,862 안이다. 이 값은 아직 적용하지 않았으며, 오너 승인 뒤에 따로 바꾼다. 바꾼 다음 날 `budgets.holdings`와 `budgets.libraryDetail`의 `called`를 본다.
+
+**웹과 API가 따로 배포될 때** 새 웹과 옛 API는 전처럼 모든 화면이 묻는다. 옛 웹과 새 API는 묻지 않고 ‘확인 불가’로 보이며, 새로 고치면 풀린다. 웹을 먼저 배포하면 빈틈이 없다.
 
 ## 새벽 예약 작업 몫
 
@@ -152,7 +181,7 @@ KST 00:00~04:59에는 방문자가 일으킨 일반 갱신 예약을 일반 몫�
 
 ## 크롤러
 
-`GET /books/:isbn/holdings`와 `/with-libraries`는 User-Agent가 알려진 크롤러·자동화 도구(Googlebot, bingbot, Yeti, Daumoa, HeadlessChrome, curl 등, `common/http/crawler.ts`)이면 캐시만 읽는다. 캐시에 없으면 공급자를 호출하지 않고 해당 도서관을 `unknown`(reason `quota`)으로 돌려준다. 미소장으로 바꾸지 않는다. User-Agent가 없으면 사람으로 본다(Next `/api` rewrite가 헤더를 잃어도 전원 캐시 전용이 되지 않게). api의 `/robots.txt`는 `/books/*/holdings`, `/books/*/with-libraries`, `/me/`, `/naru/`를 Disallow한다. Cloudflare 관리형 content-signal 블록은 이 파일 앞에 붙는다. www의 robots.txt는 이미 `/api/`를 막는다.
+`GET /books/:isbn/holdings`와 `/with-libraries`는 User-Agent가 알려진 크롤러·자동화 도구(Googlebot, bingbot, Yeti, Daumoa, HeadlessChrome, curl 등, `common/http/crawler.ts`)이면 캐시만 읽는다. 캐시에 없으면 공급자를 호출하지 않고 해당 도서관을 `unknown`(reason `quota`)으로 돌려준다. 미소장으로 바꾸지 않는다. 크롤러가 아니어도 사람이 연 표시나 앱이 아니면 캐시만 읽는다([소장 몫](#소장-몫)). api의 `/robots.txt`는 `/books/*/holdings`, `/books/*/with-libraries`, `/me/`, `/naru/`를 Disallow한다. Cloudflare 관리형 content-signal 블록은 이 파일 앞에 붙는다. www의 robots.txt는 이미 `/api/`를 막는다.
 
 ## 공개 프록시와 우회 경로
 

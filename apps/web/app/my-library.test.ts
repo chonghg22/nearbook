@@ -6,6 +6,7 @@ import { SWRConfig } from 'swr'
 import type { NearbyHolding } from '@nearbook/shared-types'
 import { LocationProvider, useLocationContext } from '@/lib/use-location-context'
 import { LOCATION_STORAGE_KEY, libraryLocation } from '@/lib/location-state'
+import { markOpenedBook } from '@/lib/opened-books'
 import { readSearchLibrary, rememberSearchLibrary } from '@/lib/search-library'
 import { LocationBar } from '@/components/location-bar'
 import { MyLibrarySetting } from '@/components/library/my-library-setting'
@@ -94,6 +95,7 @@ const events = (type: string) =>
 
 beforeEach(() => {
   localStorage.clear()
+  sessionStorage.clear()
   nav.search = ''
   vi.mocked(trackEvent).mockClear()
   fetchMock.mockReset()
@@ -227,6 +229,7 @@ describe('book page', () => {
   it('an unknown answer for my library never reads as absence', async () => {
     save(icheon)
     fetchMock.mockImplementation(async () => answer([holding(icheon.id, icheon.name, 'unknown')]))
+    markOpenedBook(isbn)
     book()
     const card = await screen.findByRole('article', { name: '내 도서관 이천시립도서관' })
     expect(card.textContent).toContain('책이 없다는 뜻은 아닙니다')

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { trackEvent } from '@/lib/analytics'
+import { markOpenedBook } from '@/lib/opened-books'
 
 type NativeDetector = {
   detect: (input: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>
@@ -37,6 +38,7 @@ export default function ScanPage() {
         trackEvent('barcode_scan_success', {
           isbn, source: 'scan', ...(!nativeDetector ? { fallback: 'zxing' } : {}),
         })
+        markOpenedBook(isbn)
         router.push(`/book/${isbn}?source=scan`)
       }
 

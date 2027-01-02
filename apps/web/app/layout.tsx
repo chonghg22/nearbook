@@ -6,6 +6,7 @@ import { SiteFooter } from '@/components/layout/site-footer'
 import { EmailStatusBannerGate } from '@/components/banner/email-status-banner-gate'
 import { LocationProvider } from '@/lib/use-location-context'
 import { IosAppMode } from '@/components/layout/ios-app-mode'
+import { OpenedBookMarker } from '@/components/book/opened-book-marker'
 import { UmamiScript } from '@/components/layout/umami-script'
 import { RegisterSW } from '@/components/pwa/register-sw'
 import { InstallPrompt } from '@/components/pwa/install-prompt'
@@ -96,6 +97,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <main className="flex-1">
             {children}
           </main>
+          <OpenedBookMarker />
           <InstallPrompt />
           <SiteFooter />
         </LocationProvider>

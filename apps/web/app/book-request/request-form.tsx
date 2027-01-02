@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { trackEvent } from '@/lib/analytics'
 import { personalApiFetch } from '@/lib/api-client'
+import { markOpenedBook } from '@/lib/opened-books'
 
 export function BookRequest({ isbn, preparing = false }: { isbn: string; preparing?: boolean }) {
   const [busy, setBusy] = useState(false)
@@ -25,7 +26,7 @@ export function BookRequest({ isbn, preparing = false }: { isbn: string; prepari
     setBusy(true); setMessage(''); setLogin(false)
     try {
       const response = await personalApiFetch(`/books/${isbn}/acquire`, { method: 'POST', timeoutMs: 35000 })
-      if (response.ok) { window.location.assign(`/book/${isbn}`); return }
+      if (response.ok) { markOpenedBook(isbn); window.location.assign(`/book/${isbn}`); return }
       if (response.status === 401) {
         setLogin(true); setMessage('도서 정보를 새로 가져오려면 로그인해 주세요.')
       } else if (response.status === 404) {

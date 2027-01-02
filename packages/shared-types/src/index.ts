@@ -63,6 +63,9 @@ export interface LibraryBook {
   updatedAt: string
 }
 
+/** Sent by the web app with `1` only when a person opened the book or asked to check; others get stored answers. */
+export const HOLDINGS_CHECK_HEADER = 'x-nearbook-holdings-check'
+
 // bookExist reports yes/no, not copy counts or a reservation guarantee.
 export type HoldingStatus = 'available' | 'borrowed' | 'not_held' | 'unknown'
 export interface HoldingObservation {

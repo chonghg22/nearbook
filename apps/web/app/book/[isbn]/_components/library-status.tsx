@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useHoldingsReference } from '@/lib/use-holdings-reference'
 import { LocationBar } from '@/components/location-bar'
 import { Loader2 } from 'lucide-react'
+import { HOLDINGS_CHECK_HEADER } from '@nearbook/shared-types'
 import { trackEvent } from '@/lib/analytics'
 import { publicApiJson } from '@/lib/public-api-client'
 import { parseHoldings } from '@/lib/holdings-data.mjs'
@@ -15,6 +16,7 @@ import { HOLDING_RADII, nextHoldingRadius, type HoldingRadius } from '@/lib/hold
 import { HoldingsAlternatives } from './holdings-alternatives'
 import { markUsefulAction } from '@/lib/pwa-install-eligibility'
 import { holdingsOutcome, requestFailure } from '@/lib/analytics-events'
+import { markOpenedBook, useOpenedByPerson } from '@/lib/opened-books'
 
 /** 읍·면이 넓은 시·군에서는 5km 안에 한두 곳뿐인 경우가 많다. 이때 반경을 넓히는 길을 바로 보여준다. */
 const FEW_LIBRARIES = 2
@@ -27,6 +29,8 @@ interface Props {
 export function LibraryStatus({ isbn, bookTitle }: Props) {
   const { location, isSet, isLoaded, temporary, pinnedLabel, kind } = useHoldingsReference()
   const libraryId = location.mode === 'library' ? location.libraryId : null
+  /** Opened by a person. Otherwise only stored answers are read until they press the check button. */
+  const asked = useOpenedByPerson(isbn)
   const [result, setResult] = useState<LinkedHoldingsResult | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [hasError, setHasError] = useState(false)
@@ -38,10 +42,12 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
     km: 5,
   })
   const radiusKm = radiusChoice.key === referenceKey ? radiusChoice.km : 5
-  const requestKey = `${referenceKey}:${radiusKm}:${retryCount}`
+  const requestKey = `${referenceKey}:${radiusKm}:${retryCount}:${asked}`
   const [resolvedKey, setResolvedKey] = useState('')
   const [resultRequestId, setResultRequestId] = useState('')
   const lastViewId = useRef('')
+  const pinnedRef = useRef<HTMLDivElement>(null)
+  const resultsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setRadiusChoice((previous) =>
@@ -66,7 +72,7 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
     void publicApiJson(
       `/books/${encodeURIComponent(isbn)}/holdings?lat=${location.lat}&lng=${location.lng}&radius=${radiusKm}${libraryId === null ? '' : `&libraryId=${libraryId}`}`,
       parseHoldings,
-      { timeoutMs: 15000, signal: controller.signal }
+      { timeoutMs: 15000, signal: controller.signal, ...(asked && { headers: { [HOLDINGS_CHECK_HEADER]: '1' } }) }
     )
       .then((next) => {
         if (!active) return
@@ -75,7 +81,7 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
         if (next.holdings.checkedCount > 0) markUsefulAction()
         setNow(Date.now())
         trackEvent('holdings_request_completed', {
-          ...holdingsOutcome(next),
+          ...holdingsOutcome(next, asked),
           isbn,
           requestId,
           radiusKm,
@@ -107,11 +113,13 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
       active = false
       controller.abort()
     }
-  }, [isbn, location.lat, location.lng, libraryId, isLoaded, radiusKm, retryCount, requestKey, kind])
+  }, [isbn, location.lat, location.lng, libraryId, isLoaded, radiusKm, retryCount, requestKey, kind, asked])
 
   const loading = !isLoaded || isLoading || resolvedKey !== requestKey
+  // Nobody has asked about these libraries yet. Not the same as asking and getting no answer.
+  const unchecked = !asked && !loading && !hasError && !!result && result.holdings.unknownCount > 0
   useEffect(() => {
-    if (loading || hasError || !result || lastViewId.current === resultRequestId) return
+    if (loading || hasError || !result || (unchecked && result.holdings.checkedCount === 0) || lastViewId.current === resultRequestId) return
     lastViewId.current = resultRequestId
     trackEvent('library_status_view', {
       isbn,
@@ -121,10 +129,15 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
       libraryCount: result.holdings.heldCount,
       ...holdingsOutcome(result),
     })
-  }, [loading, hasError, result, resultRequestId, isbn, radiusKm])
+  }, [loading, hasError, result, resultRequestId, isbn, radiusKm, unchecked])
   const current = result ? parseHoldings(result, now) : null
-  usePublishHoldings(loading ? 'loading' : hasError ? 'error' : 'ready', loading ? null : result)
-  const retry = () => setRetryCount((count) => count + 1)
+  usePublishHoldings(loading ? 'loading' : hasError ? 'error' : 'ready', loading ? null : result, unchecked)
+  // The pressed button goes away while checking, so focus waits where its answer will appear.
+  const retry = (answer: HTMLElement | null) => {
+    answer?.focus({ preventScroll: true })
+    markOpenedBook(isbn)
+    setRetryCount((count) => count + 1)
+  }
   // 답에 내 도서관이 없으면(예: 도서관 번호를 모르는 이전 API) 없음으로 보지 않고 확인 불가로 보여준다.
   const mine: LinkedHolding | null =
     loading || hasError || !current || location.mode !== 'library'
@@ -143,7 +156,7 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
           source: 'jeongbonaru:bookExist',
           stale: false,
         })
-  const hasAlternatives = !loading && (hasError || current?.holdings.availableCount === 0)
+  const hasAlternatives = !loading && !unchecked && (hasError || current?.holdings.availableCount === 0)
   const nearbyCount = loading || hasError ? null : (current?.holdings.nearbyCount ?? null)
   const widerRadius = nextHoldingRadius(radiusKm)
   const changeRadius = (km: HoldingRadius) => {
@@ -163,13 +176,18 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
           <LocationBar context="book" showDescription />
         )}
       </div>
-      {mine && pinnedLabel && (
-        <HoldingCard
-          isbn={isbn}
-          requestId={resultRequestId}
-          library={mine}
-          pinned={{ label: pinnedLabel, onRetry: retry }}
-        />
+      {pinnedLabel && (
+        <div ref={pinnedRef} tabIndex={-1} role="group" aria-label={`${pinnedLabel} 확인 결과`} className="outline-none">
+          {mine && (
+            <HoldingCard
+              isbn={isbn}
+              requestId={resultRequestId}
+              library={mine}
+              unchecked={unchecked}
+              pinned={{ label: pinnedLabel, onRetry: () => retry(pinnedRef.current) }}
+            />
+          )}
+        </div>
       )}
       {isLoaded && pinnedLabel && (
         <h3 className={`mb-3 font-semibold text-foreground ${mine ? 'mt-8' : 'mt-6'}`}>
@@ -215,24 +233,27 @@ export function LibraryStatus({ isbn, bookTitle }: Props) {
           )}
         </div>
       )}
-      <HoldingsView
-        isbn={isbn}
-        requestId={resultRequestId}
-        result={current}
-        loading={loading}
-        error={hasError}
-        onRetry={retry}
-        pinned={mine && pinnedLabel ? { id: mine.id, label: pinnedLabel } : undefined}
-        alternatives={
-          hasAlternatives ? (
-            <HoldingsAlternatives
-              bookTitle={bookTitle}
-              radiusKm={radiusKm}
-              onRadiusChange={changeRadius}
-            />
-          ) : undefined
-        }
-      />
+      <div ref={resultsRef} tabIndex={-1} role="group" aria-label="주변 도서관 확인 결과" className="outline-none">
+        <HoldingsView
+          isbn={isbn}
+          requestId={resultRequestId}
+          result={current}
+          loading={loading}
+          error={hasError}
+          unchecked={unchecked}
+          onRetry={() => retry(resultsRef.current)}
+          pinned={mine && pinnedLabel ? { id: mine.id, label: pinnedLabel } : undefined}
+          alternatives={
+            hasAlternatives ? (
+              <HoldingsAlternatives
+                bookTitle={bookTitle}
+                radiusKm={radiusKm}
+                onRadiusChange={changeRadius}
+              />
+            ) : undefined
+          }
+        />
+      </div>
     </section>
   )
 }
