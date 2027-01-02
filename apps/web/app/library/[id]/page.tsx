@@ -320,8 +320,9 @@ export default async function LibraryPage({
 
             {/* 위치 지도 */}
             {library.lat && library.lng && (
-              <section className="flex min-h-[430px] flex-1 flex-col overflow-hidden rounded-[1.5rem] border border-border bg-white shadow-card">
-                <div className="px-4 py-3 bg-white border-b border-border">
+              // 길찾기 목록이 카드 아래로 펼쳐지므로 overflow-hidden을 두지 않는다.
+              <section className="flex min-h-[430px] flex-1 flex-col rounded-[1.5rem] border border-border bg-white shadow-card">
+                <div className="rounded-t-[1.5rem] px-4 py-3 bg-white border-b border-border">
                   <h3 className="text-sm font-bold text-foreground">🗺 도서관 위치</h3>
                 </div>
                 <div className="min-h-0 flex-1">

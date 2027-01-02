@@ -211,6 +211,31 @@ it('GPS success is explicit and its restored value is called saved rather than c
   expect(current.location).toMatchObject({ mode: 'gps', label: '저장된 GPS 위치', isSaved: true })
   expect(gpsMock).toHaveBeenCalledTimes(1)
 })
+it('sends and stores a GPS position only to three decimals', async () => {
+  gpsMock.mockImplementation((ok) =>
+    ok({ coords: { latitude: 37.56654321, longitude: 126.97796543 } } as GeolocationPosition)
+  )
+  mount(h(LibrariesNearMe))
+  await act(async () => void (await current.requestGps()))
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain('/api/libraries/near?lat=37.567&lng=126.978&radius=5')
+  )
+  expect(current.toSearchParams()).toEqual({ lat: '37.567', lng: '126.978' })
+  expect(fetchMock.mock.calls.map(([url]) => String(url)).join()).not.toMatch(/37\.56654|126\.97796/)
+  expect(localStorage.getItem('nearbook_location_ctx')).not.toMatch(/37\.56654|126\.97796/)
+})
+it('shortens an exact GPS position stored earlier, and leaves a chosen library as it was', () => {
+  localStorage.setItem('nearbook_location_ctx', JSON.stringify({ mode: 'gps', lat: 37.56654321, lng: 126.97796543, label: '현재 GPS 위치' }))
+  const rendered = mount()
+  expect(current.location).toMatchObject({ mode: 'gps', lat: 37.567, lng: 126.978, isSaved: true })
+  expect(JSON.parse(localStorage.getItem('nearbook_location_ctx')!)).toMatchObject({ mode: 'gps', lat: 37.567, lng: 126.978 })
+  rendered.unmount()
+  const chosen = JSON.stringify({ mode: 'library', libraryId: 111314, libraryName: '서울도서관', lat: 37.566234, lng: 126.977812, label: '서울도서관' })
+  localStorage.setItem('nearbook_location_ctx', chosen)
+  mount()
+  expect(current.location).toMatchObject({ lat: 37.566234, lng: 126.977812 })
+  expect(localStorage.getItem('nearbook_location_ctx')).toBe(chosen)
+})
 it('searches and selects a library without GPS; closed modal never fetches library search', async () => {
   mount()
   expect(fetchMock).not.toHaveBeenCalled()

@@ -59,7 +59,15 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     mounted.current = true
     version.current++
     try {
-      setChoice(restoreChoice(localStorage.getItem(LOCATION_STORAGE_KEY)))
+      const saved = localStorage.getItem(LOCATION_STORAGE_KEY)
+      const restored = restoreChoice(saved)
+      setChoice(restored)
+      // 예전에 그대로 저장한 정밀한 GPS 좌표를 줄인 값으로 바꿔 둔다.
+      if (restored?.mode === 'gps') {
+        const { lat, lng } = JSON.parse(saved!)
+        if (lat !== restored.lat || lng !== restored.lng)
+          localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(restored))
+      }
     } catch {
       // ignore
     }

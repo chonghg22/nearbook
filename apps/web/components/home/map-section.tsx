@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
+import { coarseCoordinates } from '@/lib/location-state'
 import { LibraryMap } from './library-map'
 import { RegionSelector } from './region-selector'
 
@@ -13,8 +14,9 @@ export function MapSection() {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setUserLat(pos.coords.latitude)
-        setUserLng(pos.coords.longitude)
+        const { lat, lng } = coarseCoordinates(pos.coords.latitude, pos.coords.longitude)
+        setUserLat(lat)
+        setUserLng(lng)
       },
       () => {
         // 거부 또는 실패 → 서울 시청 default 유지

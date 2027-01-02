@@ -1,4 +1,4 @@
-import { validCoordinates } from './location-state'
+import { coarseCoordinates, validCoordinates } from './location-state'
 
 export type GpsErrorKind = 'denied' | 'unavailable' | 'timeout' | 'unsupported' | 'cancelled'
 export class GpsError extends Error {
@@ -16,7 +16,7 @@ export function gpsErrorMessage(error: unknown): string {
     return '이 브라우저에서는 GPS를 사용할 수 없습니다. 지역이나 도서관을 직접 선택해 주세요.'
   return '현재 위치를 확인하지 못했습니다. 다시 시도하거나 지역을 직접 선택해 주세요.'
 }
-/** Only invoked by the explicit GPS button, never at mount. */
+/** Only invoked by the explicit GPS button, never at mount. The exact position never leaves this function. */
 export function requestBrowserLocation(
   geolocation?: Pick<Geolocation, 'getCurrentPosition'>,
   signal?: AbortSignal
@@ -52,7 +52,7 @@ export function requestBrowserLocation(
             finish(undefined, new GpsError('unavailable'))
             return
           }
-          finish({ lat, lng })
+          finish(coarseCoordinates(lat, lng))
         },
         (error) =>
           finish(
