@@ -2,7 +2,7 @@
 
 SwiftUI로 만든 앱 화면 안에서 운영 웹(`www.near-book.com`)을 보여 준다. 방식을 고른 이유와 심사 위험은 [docs/ios-app.md](../../docs/ios-app.md)에 있다.
 
-- 번들 ID `com.nearbook.app`(Android와 같음, 아직 Apple에 등록하지 않음), 1.0.0 (1)
+- 번들 ID `com.near-book.app`(Android의 `com.nearbook.app`과 다름. Apple에서 그 이름을 쓸 수 없었다), 1.0.0 (1)
 - 최소 iOS·iPadOS 18.0, Xcode 26, Swift 6. 외부 라이브러리 없음
 - `package.json`이 없어 pnpm·turbo와 기존 CI·배포 대상에 들어가지 않는다. CI는 이 앱을 빌드하지 않는다.
 
@@ -29,7 +29,7 @@ Sign in with Apple과 푸시 권한은 `NearBook.entitlements`에 있다. 시뮬
 알림을 눌렀을 때는 시뮬레이터에서 볼 수 있다(알림을 먼저 허용해야 한다). 실제 알림처럼 `interruption-level`을 `passive`로 보내면 배너 없이 알림 센터에만 쌓인다.
 
 ```sh
-echo '{"aps":{"alert":{"title":"찜한 책을 빌릴 수 있어요"}},"path":"/me/wishlist?source=push"}' | xcrun simctl push <기기 ID> com.nearbook.app -
+echo '{"aps":{"alert":{"title":"찜한 책을 빌릴 수 있어요"}},"path":"/me/wishlist?source=push"}' | xcrun simctl push <기기 ID> com.near-book.app -
 ```
 
 흐름 시험은 웹의 E2E용 로컬 서버를 쓴다. 운영이나 정보나루로 요청하지 않는다.

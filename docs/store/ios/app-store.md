@@ -8,7 +8,7 @@
 | --- | --- |
 | 이름(30자) | 우리동네책 |
 | 부제(30자) | 찾는 책이 동네 도서관에 있는지 확인 |
-| 번들 ID | com.nearbook.app |
+| 번들 ID | com.near-book.app |
 | SKU | [오너] |
 | 기본 언어 | 한국어 |
 | 주 카테고리 / 보조 카테고리 | 도서 / 참고 |
@@ -163,7 +163,7 @@ Apple의 [등급 기준](https://developer.apple.com/help/app-store-connect/refe
 
 ## 6. 제출 전에 풀 것
 
-1. Apple 개발자 등록, 앱 ID에 Sign in with Apple과 푸시 켜기, APNs 키.
+1. App Store Connect에서 앱 만들기, Apple 로그인 키와 APNs 키. 개발자 등록, 번들 ID 등록, Sign in with Apple과 푸시 켜기는 끝났다.
 2. PR #84와 웹 앱 모드 배포, 실제 기기에서 Apple 로그인·알림·스캔 확인.
 3. 개인정보처리방침에 iOS 앱, Apple 로그인, 알림 토큰을 넣은 판 배포.
 4. 위 [오너] 값과 스크린샷.
