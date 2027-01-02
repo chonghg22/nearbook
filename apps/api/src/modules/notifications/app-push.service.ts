@@ -61,8 +61,8 @@ export interface WaitingBook {
 }
 
 /** Nobody can mail this account. Kakao and Apple sign-in store no address. */
-const NO_ADDRESS = sql`coalesce(${users.email}, '') = ''`
-const TODAY = sql`(date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')`
+const noAddress = () => sql`coalesce(${users.email}, '') = ''`
+const today = () => sql`(date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')`
 
 @Injectable()
 export class AppPushService {
@@ -212,7 +212,7 @@ export class AppPushService {
       .from(pushSubscriptions)
       .innerJoin(users, eq(users.id, pushSubscriptions.userId))
       .innerJoin(notificationPreferences, eq(notificationPreferences.userId, users.id))
-      .where(and(NO_ADDRESS, eq(notificationPreferences.emailOnAvailable, true), only))
+      .where(and(noAddress(), eq(notificationPreferences.emailOnAvailable, true), only))
   }
 
   /**
@@ -244,7 +244,7 @@ export class AppPushService {
       const windowDays = reader.frequency === 'weekly' ? 14 : 7
       const wished = (await db.execute(sql`
         SELECT w.isbn, b.title, extract(epoch FROM coalesce(c.checked_at, w.added_at::timestamptz))::float8 AS since,
-          coalesce(c.looked_up_at >= ${TODAY}, false) AS looked
+          coalesce(c.looked_up_at >= ${today()}, false) AS looked
         FROM nearbook.wishlists w
         LEFT JOIN nearbook.book_cache b ON b.isbn = w.isbn
         LEFT JOIN nearbook.wishlist_push_checks c ON c.isbn = w.isbn AND c.library_id = ${library.libraryId}
@@ -269,7 +269,7 @@ export class AppPushService {
   async lookupsLeft(): Promise<number> {
     if (!this.lookupLimit) return 0
     const [{ used }] = await db.select({ used: sql<number>`count(*)::int` }).from(wishlistPushChecks)
-      .where(sql`${wishlistPushChecks.lookedUpAt} >= ${TODAY}`)
+      .where(sql`${wishlistPushChecks.lookedUpAt} >= ${today()}`)
     return Math.max(0, this.lookupLimit - used)
   }
 
