@@ -118,7 +118,7 @@ test('an unknown answer and an API without libraryId never read as absence', asy
   await page.goto(`/book/${isbn}`)
   await expect(pinned(page, `내 도서관 ${mine}`)).toContainText('아직 확인하지 않음')
   await expect(pinned(page, `내 도서관 ${mine}`)).toContainText('책이 없다는 뜻은 아닙니다')
-  await pinned(page, `내 도서관 ${mine}`).getByRole('button', { name: '소장 확인' }).click()
+  await pinned(page, `내 도서관 ${mine}`).getByRole('button', { name: '소장 여부 확인하기' }).click()
   await expect(pinned(page, `내 도서관 ${mine}`)).toContainText('확인하지 못함')
   await expect(pinned(page, `내 도서관 ${mine}`)).toContainText('책이 없다는 뜻은 아닙니다')
   await request.post(`${fixture}/__reset`, { data: {} })

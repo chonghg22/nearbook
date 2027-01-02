@@ -56,13 +56,13 @@ it('opened from outside: says nobody has checked yet, never absence, and the but
   expect(event('holdings_request_completed')[0]).toMatchObject({ outcome: 'not_asked', checkedCount: 0 })
   expect(event('library_status_view')).toEqual([])
 
-  fireEvent.click(screen.getByRole('button', { name: '소장 확인' }))
+  fireEvent.click(screen.getByRole('button', { name: '소장 여부 확인하기' }))
   const results = screen.getByRole('group', { name: '주변 도서관 확인 결과' })
   expect(document.activeElement).toBe(results)
   expect(await screen.findByText(/상태 확인 3곳/)).toBeTruthy()
   expect(asked()).toEqual([false, true])
   expect(document.activeElement).toBe(results)
-  expect(screen.queryByRole('button', { name: '소장 확인' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '소장 여부 확인하기' })).toBeNull()
   expect(event('holdings_request_completed')[1]).toMatchObject({ outcome: 'complete' })
   expect(event('library_status_view')).toHaveLength(1)
 })
@@ -71,7 +71,7 @@ it('stored answers are shown as they are, and only what is missing waits for the
   stored = 3
   const view = mount()
   expect(await screen.findByText(/상태 확인 3곳/)).toBeTruthy()
-  expect(screen.queryByRole('button', { name: '소장 확인' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '소장 여부 확인하기' })).toBeNull()
   view.unmount()
   stored = 1
   mount()
@@ -94,10 +94,10 @@ it('a book opened inside the site asks at once, again after a reload, and anothe
 
 it('changing the radius before checking only changes the area; after checking it asks again', async () => {
   mount()
-  await screen.findByRole('button', { name: '소장 확인' })
+  await screen.findByRole('button', { name: '소장 여부 확인하기' })
   fireEvent.click(screen.getByRole('button', { name: '10km' }))
   await vi.waitFor(() => expect(asked()).toEqual([false, false]))
-  fireEvent.click(await screen.findByRole('button', { name: '소장 확인' }))
+  fireEvent.click(await screen.findByRole('button', { name: '소장 여부 확인하기' }))
   await screen.findByText(/상태 확인 3곳/)
   expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('radius=10')
   fireEvent.click(screen.getByRole('button', { name: '20km' }))

@@ -6,7 +6,7 @@ const title = '회귀 검증을 위한 책'
 const asked = async (request: APIRequestContext): Promise<boolean[]> =>
   (await (await request.get(`${fixture}/__state`)).json()).holdingsAsked ?? []
 const notYet = (page: Page) => page.getByText(/이 책이 있는지 아직 확인하지 않았습니다.*책이 없다는 뜻은 아닙니다/)
-const check = (page: Page) => page.getByRole('button', { name: '소장 확인', exact: true })
+const check = (page: Page) => page.getByRole('button', { name: '소장 여부 확인하기', exact: true })
 const answered = (page: Page) => page.getByText('대출 가능 1곳', { exact: false })
 const link = (page: Page) => page.getByRole('link', { name: new RegExp(title) }).first()
 

@@ -45,7 +45,7 @@ export function HoldingsView({ isbn, requestId, result, loading, error, unchecke
     </p>
     {unchecked && <div className="rounded-lg border border-border bg-white p-6 text-center">
       <p>{h.checkedCount === 0 ? '주변 도서관에 이 책이 있는지 아직 확인하지 않았습니다.' : '아직 확인하지 않은 도서관이 있습니다.'} 책이 없다는 뜻은 아닙니다.</p>
-      <button type="button" onClick={onRetry} className="mt-4 min-h-11 rounded-lg bg-primary px-5 py-2 text-white">소장 확인</button>
+      <button type="button" onClick={onRetry} className="mt-4 min-h-11 rounded-lg bg-primary px-5 py-2 text-white">소장 여부 확인하기</button>
     </div>}
     {message && <p className="rounded-lg border border-dashed p-6" role="status">{message}</p>}
     {alternatives}

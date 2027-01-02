@@ -132,7 +132,7 @@ export function LibraryCard({
                        bg-white border border-border text-muted-foreground
                        hover:border-primary/40 hover:text-primary transition-colors"
           >
-            {status === 'unchecked' ? '소장 확인' : '다시 확인'}
+            {status === 'unchecked' ? '소장 여부 확인하기' : '다시 확인'}
           </button>
         ) : directions && (
           <a
