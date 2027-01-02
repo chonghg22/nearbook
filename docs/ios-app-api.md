@@ -175,5 +175,5 @@ Apple 계정은 늘 새 계정이다. 같은 사람의 카카오 계정과 자�
 ## 7. 앱 프로젝트에 필요한 것
 
 - Capabilities: Sign in with Apple, Push Notifications.
-- 번들 ID `com.nearbook.app`. 서버는 이 값을 토큰의 대상(`aud`)과 APNs 주제(`apns-topic`)로 확인한다.
+- 번들 ID `com.near-book.app`. 서버는 이 값을 토큰의 대상(`aud`)과 APNs 주제(`apns-topic`)로 확인한다.
 - User-Agent에 `NearBookiOS/<버전>`. 웹은 이것으로만 앱을 알아본다.

@@ -6,13 +6,13 @@ const p256 = () => generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey
 
 /** Made for each test run; no real key or account is involved. */
 export const appleSettings = () => ({
-  APPLE_CLIENT_ID: 'com.nearbook.app',
+  APPLE_CLIENT_ID: 'com.near-book.app',
   APPLE_TEAM_ID: 'TEAM000001',
   APPLE_KEY_ID: 'KEY0000001',
   APPLE_PRIVATE_KEY: p256().replace(/\n/g, '\\n'),
   APPLE_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
 })
-export const apnsSettings = () => ({ APNS_TOPIC: 'com.nearbook.app', APNS_KEY_ID: 'KEY0000002', APNS_PRIVATE_KEY: p256() })
+export const apnsSettings = () => ({ APNS_TOPIC: 'com.near-book.app', APNS_KEY_ID: 'KEY0000002', APNS_PRIVATE_KEY: p256() })
 
 /** Stands in for appleid.apple.com and kapi.kakao.com behind `fetch`. Any other address fails the test. */
 export class FakeProviders {
@@ -50,7 +50,7 @@ export class FakeProviders {
     return this.jwt.signAsync({ iat: now, exp: now + 3600, ...claims }, {
       algorithm: 'RS256', keyid: options.kid ?? 'apple-1',
       privateKey: options.key ?? (this.signer.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string),
-      issuer: options.issuer ?? 'https://appleid.apple.com', audience: options.audience ?? 'com.nearbook.app',
+      issuer: options.issuer ?? 'https://appleid.apple.com', audience: options.audience ?? 'com.near-book.app',
     })
   }
 

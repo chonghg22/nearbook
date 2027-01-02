@@ -135,10 +135,10 @@ suite('iOS app on isolated PostgreSQL', () => {
       const [{ token_encrypted: sealed }] = await rows('SELECT token_encrypted FROM nearbook.apple_refresh_tokens')
       expect(sealed).not.toContain('refresh')
       const exchange = providers.called('/auth/token')[0].body
-      expect(exchange.get('client_id')).toBe('com.nearbook.app')
+      expect(exchange.get('client_id')).toBe('com.near-book.app')
       const [header, claims] = exchange.get('client_secret')!.split('.').slice(0, 2).map((part) => JSON.parse(Buffer.from(part, 'base64url').toString()))
       expect(header).toMatchObject({ alg: 'ES256', kid: 'KEY0000001' })
-      expect(claims).toMatchObject({ iss: 'TEAM000001', sub: 'com.nearbook.app', aud: 'https://appleid.apple.com' })
+      expect(claims).toMatchObject({ iss: 'TEAM000001', sub: 'com.near-book.app', aud: 'https://appleid.apple.com' })
     })
 
     it('refuses a token that is forged, for someone else, expired, stale or made for another nonce', async () => {
@@ -464,7 +464,7 @@ suite('iOS app on isolated PostgreSQL', () => {
       expect(pushes).toHaveLength(1)
       const [{ headers, body, token: target }] = pushes
       expect(target).toBe(token)
-      expect(headers).toMatchObject({ 'apns-topic': 'com.nearbook.app', 'apns-push-type': 'alert', 'apns-priority': '5' })
+      expect(headers).toMatchObject({ 'apns-topic': 'com.near-book.app', 'apns-push-type': 'alert', 'apns-priority': '5' })
       expect(String(headers.authorization)).toMatch(/^bearer eyJ/)
       expect(String(headers['apns-collapse-id']).length).toBeLessThanOrEqual(64)
       expect(body).toEqual({

@@ -69,10 +69,10 @@
 | 기능 | 환경변수 | 어디서 |
 | --- | --- | --- |
 | Apple 로그인 | `APPLE_TEAM_ID` | Apple 개발자 계정의 Membership |
-| | `APPLE_CLIENT_ID` | 앱의 번들 ID `com.nearbook.app` |
+| | `APPLE_CLIENT_ID` | 앱의 번들 ID `com.near-book.app`. Android의 `com.nearbook.app`과 다르다 |
 | | `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Keys에서 Sign in with Apple을 켠 키. `.p8`은 한 번만 받을 수 있다 |
 | | `APPLE_TOKEN_ENCRYPTION_KEY` | `openssl rand -base64 32`. 바꾸면 이미 저장한 토큰을 취소할 수 없다 |
-| 앱 알림 | `APNS_TOPIC` | 번들 ID와 같다 |
+| 앱 알림 | `APNS_TOPIC` | 번들 ID와 같은 `com.near-book.app` |
 | | `APNS_KEY_ID`, `APNS_PRIVATE_KEY` | Keys에서 APNs를 켠 키. 개발용과 운영용을 모두 쓸 수 있는 키로 만든다 |
 | 메일이 닿지 않는 회원의 찜 확인 | `WISHLIST_PUSH_DAILY_LOOKUPS` | 직접 넣는다. 운영 값은 `50`, 기본은 0 |
 | 카카오 연결 끊기 | `KAKAO_ADMIN_KEY` | 카카오 개발자 콘솔 → 앱 → 어드민 키 |
