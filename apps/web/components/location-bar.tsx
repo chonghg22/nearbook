@@ -1,6 +1,7 @@
 'use client'
 import { useState, useRef } from 'react'
 import { MapPin, ChevronDown } from 'lucide-react'
+import { useIosApp } from '@/lib/use-ios-app'
 import { useLocationContext } from '@/lib/use-location-context'
 import { LocationModal, changeButtonClass, clearButtonClass } from './location-modal'
 import { locationDescription } from '@/lib/location-state'
@@ -21,6 +22,7 @@ export function LocationBar({
   compact = false,
 }: Props) {
   const { location, isSet, isLoaded, saveFailed, clearLocation } = useLocationContext()
+  const place = useIosApp() ? '이 앱' : '이 브라우저'
   const [isModalOpen, setIsModalOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const description = locationDescription(location, isSet)
@@ -34,7 +36,7 @@ export function LocationBar({
 
   const detail =
     location.mode === 'library'
-      ? '책을 고르면 이 도서관을 먼저 확인합니다. 로그인 없이 이 브라우저에 저장됩니다.'
+      ? `책을 고르면 이 도서관을 먼저 확인합니다. 로그인 없이 ${place}에 저장됩니다.`
       : description.detail
 
   return (
@@ -57,7 +59,7 @@ export function LocationBar({
             <p className="mt-1 text-sm text-muted-foreground">
               {context === 'book'
                 ? `아래는 ${location.label} 기준 결과입니다. 내 동네를 고르면 그곳의 소장 여부를 먼저 보여드려요. 위치 권한은 없어도 됩니다.`
-                : `지금은 ${location.label} 기준으로 보여드려요. 한 번 고르면 로그인 없이 이 브라우저에 저장됩니다.`}
+                : `지금은 ${location.label} 기준으로 보여드려요. 한 번 고르면 로그인 없이 ${place}에 저장됩니다.`}
             </p>
           </div>
           <button
@@ -100,7 +102,7 @@ export function LocationBar({
           )}
           {saveFailed && !compact && (
             <p role="status" className="text-xs leading-5 text-amber-700">
-              이 브라우저에 저장하지 못했습니다. 화면을 새로 열면 다시 골라야 합니다.
+              {place}에 저장하지 못했습니다. 화면을 새로 열면 다시 골라야 합니다.
             </p>
           )}
         </div>

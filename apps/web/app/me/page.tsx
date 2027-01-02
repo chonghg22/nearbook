@@ -1,11 +1,15 @@
-import { getServerSession } from '@/lib/auth/server'
+import { headers } from 'next/headers'
 import Link from 'next/link'
+import { IosAccountActions } from '@/components/me/ios-account-actions'
+import { getServerSession } from '@/lib/auth/server'
+import { isIosAppUserAgent } from '@/lib/ios-app'
 
 export const metadata = { title: '마이페이지 | 우리동네책' }
 
 export default async function MePage() {
   const user = (await getServerSession())?.user
 
+  const iosApp = isIosAppUserAgent((await headers()).get('user-agent'))
   const nickname = user?.user_metadata.nickname ?? '독서가'
 
   return (
@@ -31,6 +35,7 @@ export default async function MePage() {
           <p className="text-sm text-gray-500 mt-1">자주 가는 도서관 등록</p>
         </Link>
       </div>
+      {iosApp && <IosAccountActions />}
     </div>
   )
 }

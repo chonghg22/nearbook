@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { Check, ChevronDown, MapPin } from 'lucide-react'
 import { useLocationContext } from '@/lib/use-location-context'
+import { useIosApp } from '@/lib/use-ios-app'
 import { validCoordinates } from '@/lib/location-state'
 import { LocationModal, changeButtonClass, clearButtonClass } from '@/components/location-modal'
 
@@ -16,6 +17,7 @@ type Props = {
 export function MyLibrarySetting({ library, loginHref }: Props) {
   const { location, isSet, isLoaded, saveFailed, selectLibrary, clearLocation } =
     useLocationContext()
+  const place = useIosApp() ? '이 앱' : '이 브라우저'
   const [isModalOpen, setIsModalOpen] = useState(false)
   // 설정·변경 버튼 중 지금 보이는 하나. 누른 버튼이 사라지면 새로 나온 버튼으로 초점을 옮긴다.
   const mainRef = useRef<HTMLButtonElement>(null)
@@ -51,7 +53,7 @@ export function MyLibrarySetting({ library, loginHref }: Props) {
       <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
         {isSet && location.mode === 'library'
           ? `지금 내 도서관은 ${location.libraryName}입니다. 누르면 이 도서관으로 바뀝니다.`
-          : '로그인 없이 이 브라우저에 저장됩니다. 책 상세에서 이 도서관을 먼저 확인합니다.'}
+          : `로그인 없이 ${place}에 저장됩니다. 책 상세에서 이 도서관을 먼저 확인합니다.`}
       </p>
     </div>
   )
@@ -92,8 +94,8 @@ export function MyLibrarySetting({ library, loginHref }: Props) {
       </div>
       <p className="mt-3 text-xs leading-5 text-muted-foreground">
         {saveFailed
-          ? '이 브라우저에 저장하지 못했습니다. 화면을 새로 열면 다시 설정해야 합니다.'
-          : '이 브라우저에만 저장됩니다.'}{' '}
+          ? `${place}에 저장하지 못했습니다. 화면을 새로 열면 다시 설정해야 합니다.`
+          : `${place}에만 저장됩니다.`}{' '}
         찜한 책 알림도 받으려면 로그인이 필요합니다.
       </p>
       <Link

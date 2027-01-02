@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { isIosAppUserAgent } from '@/lib/ios-app'
 import { SERVER_API_BASE_URL } from '@/lib/server-api'
 
 export const runtime = 'nodejs'
@@ -13,6 +14,7 @@ async function getAccessToken() {
 }
 
 export async function POST(req: NextRequest) {
+  if (isIosAppUserAgent(req.headers.get('user-agent'))) return NextResponse.json({ ok: true }, { status: 202 })
   try {
     const body = await req.json()
     const accessToken = await getAccessToken()

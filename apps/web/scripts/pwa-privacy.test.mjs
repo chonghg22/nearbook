@@ -227,7 +227,7 @@ test('token refresh does not reload and cleanup failure still drops mounted priv
 })
 test('registration, logout, BFCache and offline copy are privacy-wired', async () => {
   const reg = await readFile(new URL('../components/pwa/register-sw.tsx', import.meta.url), 'utf8')
-  const logout = await readFile(new URL('../components/layout/user-nav-menu.tsx', import.meta.url), 'utf8')
+  const logout = await readFile(new URL('../lib/auth/log-out.ts', import.meta.url), 'utf8')
   const offline = await readFile(new URL('../public/offline.html', import.meta.url), 'utf8')
   assert.match(reg, /onAuthStateChange/); assert.match(reg, /event.persisted/); assert.match(reg, /updateViaCache: 'none'/)
   assert.match(reg, /subscription.unsubscribe/); assert.match(reg, /accountLogout/)

@@ -53,6 +53,13 @@ const server = createServer(async (req, res) => {
   if (path === '/__health') return send({ ok: true })
   if (path === '/__reset' && req.method === 'POST') { state = { ...initialState(), ...JSON.parse(body || '{}') }; return send(state) }
   if (path === '/__state') return send(state)
+  // Stands in for the Umami tracker: like the real one it reads its own tag and reports the page once.
+  if (path === '/umami.js') {
+    state.umamiLoads = (state.umamiLoads ?? 0) + 1
+    res.setHeader('Content-Type', 'text/javascript')
+    return res.end("fetch('http://127.0.0.1:4101/umami-send?site=' + document.currentScript.dataset.websiteId, { mode: 'no-cors' })")
+  }
+  if (path === '/umami-send') { state.umamiSites = [...(state.umamiSites ?? []), searchParams.get('site')]; return send({}) }
   if (path === '/analytics/event' && req.method === 'POST') { state.events.push(JSON.parse(body)); return send({ ok: true }, 202) }
   if (path === '/auth/refresh' && req.method === 'POST') return send({ error: 'session_expired' }, 401)
   if (path === '/auth/logout' && req.method === 'POST') { res.statusCode = 204; res.end(); return }
